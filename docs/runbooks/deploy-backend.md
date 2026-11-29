@@ -105,7 +105,7 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 ### Etapa 7 — Smoke test funcional
 
 - [ ] _Script_ de smoke repetível (`pnpm --filter @comunidade/api smoke --base-url=https://<serviço>.onrender.com`, ver abaixo): registo, login, `GET /auth/me`, refresh (rotação, tolerância e reutilização), logout, recuperação (código e perguntas), cards (ETag/304), feed, criar partilha (idempotência), gostar, denunciar, `/sync` e `/sync/bootstrap`, limpeza.
-- [ ] Primeiro admin: **registar primeiro o utilizador pela API de produção**; depois `admin:promote <username>` a partir da máquina do operador com o `DATABASE_URL` de produção (directa, `comunidade_app`; testar a ligação antes, ver `ETIMEDOUT` de 2026-11-24); aprovar e rejeitar uma partilha.
+- [ ] Primeiro admin (`Gekko`), com `smoke:admin` e `admin:promote` (_script_ interactivo, segredos sem eco): `smoke:admin register` (cria a conta real e confirma `/admin/posts` = 403) → `admin:promote Gekko` a partir da máquina do operador com o `DATABASE_URL` de produção (directa, `comunidade_app`; testar a ligação antes, ver `ETIMEDOUT` de 2026-11-24) → `smoke:admin moderate` (cria duas partilhas que entram em revisão, aprova uma, rejeita outra, confirma feed público e registo de moderação e apaga-as). Guardar o código de recuperação do admin no cofre.
 - [ ] Limites: provocar um `429` num fluxo seguro.
 - [ ] Medir comandos Redis por fluxo na consola da Upstash (R3).
 

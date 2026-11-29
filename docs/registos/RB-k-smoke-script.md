@@ -14,3 +14,6 @@
 - **Também.** Comentário do CodeQL em `routes/posts.ts` passado para cima do `if` a que se refere.
 - **Validação.** `tsc` estrito e execução completa contra um servidor simulado (51 passos). **Por correr em
   produção**: o resultado real fecha o item da Etapa 7.
+- **Admin.** `apps/api/scripts/smoke-admin.ts` (`smoke:admin register|moderate`): parte manual da Etapa 7 (primeiro
+  admin, aprovar/rejeitar). Segredos pedidos sem eco (exige TTY). `moderate` só foi verificado com `tsc`; falta correr
+  em produção.
