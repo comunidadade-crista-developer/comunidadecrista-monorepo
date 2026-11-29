@@ -125,9 +125,9 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
 ### Etapa 8 — Operação ([servico-monitorizacao](servico-monitorizacao.md))
 
-- [ ] Cron de `/health` (14 min, 06:00–23:00 Europe/Lisbon) no cron-job.org, com notificação por falha. Decisão: **sem monitor extra** (R6); ver [servico-monitorizacao](servico-monitorizacao.md) §1 e §3.
-- [ ] Alertas por email: falha de `/health`, 5xx, quotas (Neon CU-horas, Upstash comandos, Render horas).
-- [ ] Backup diário com `pg_dump` num **repositório privado separado** (_workflow_ agendado; autorizado em 2026-11-29), cifrado com `age`, e **restauro testado** numa _branch_ da Neon. Passos: `backup_ro` ([servico-neon](servico-neon.md) §3.1), chaves `age`, segredos, primeira execução manual, restauro (README do repositório privado).
+- [x] Cron de `/health` (14 min, 06:00–23:00 Europe/Lisbon) no cron-job.org, com notificação por falha; _test run_ 200 OK (109 ms) em 2026-11-29 (a confirmar no histórico do cron-job.org, ao fim de um dia, que as execuções ocorrem de 14 em 14 min só na janela). Decisão: **sem monitor extra** (R6); ver [servico-monitorizacao](servico-monitorizacao.md) §1 e §3.
+- [ ] Alertas por email: falha de `/health` (**feito**: cron-job.org), avisos de deploy/serviço do Render (**feitos**: notificações ligadas em 2026-11-29); **por fazer**: quotas (Neon CU-horas, Upstash comandos a 70 %, Render horas) e 5xx.
+- [x] Backup diário com `pg_dump` num **repositório privado separado** (_workflow_ agendado; autorizado em 2026-11-29), cifrado com `age`, e **restauro testado** numa _branch_ da Neon. Passos: `backup_ro` ([servico-neon](servico-neon.md) §3.1), chaves `age`, segredos, primeira execução manual, restauro (README do repositório privado). **Feito em 2026-11-29**: execução manual verde, `sha256` OK, restauro numa _branch_ `restore-test` com contagens iguais às de produção em todas as 11 tabelas, e a API local com o URL dessa _branch_ deu `/health/deep` com `db: ok`; _branch_ apagada. Falta confirmar o primeiro backup agendado (03:17 UTC).
 - [ ] Procedimento de _rollback_ ensaiado ([servico-render](servico-render.md) §7).
 
 **Saída**: um restauro de backup e um _rollback_ ensaiados.

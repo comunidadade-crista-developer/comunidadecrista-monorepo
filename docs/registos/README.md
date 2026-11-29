@@ -40,3 +40,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-k  | [Etapa 7: _script_ de smoke repetível](RB-k-smoke-script.md)                                              | Feito  |
 | RB-n  | [Etapa 7 fechada: smoke e primeiro admin](RB-n-etapa7-fechada.md)                                         | Feito  |
 | RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
+| RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |

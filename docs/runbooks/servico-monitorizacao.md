@@ -56,4 +56,4 @@ A Neon gratuita só dá 6 horas de histórico e 1 _snapshot_ manual: **não cheg
 
 - [ ] O cron mantém a API acordada na janela (primeiro pedido da manhã < 1 s).
 - [ ] Um falhanço simulado (pausar o serviço) gera um alerta por email.
-- [ ] Um backup diário foi gerado e um restauro foi testado e registado.
+- [x] Um backup diário foi gerado e um restauro foi testado e registado (2026-11-29; RB-p).
