@@ -107,6 +107,9 @@ Segredo comprometido: revogar na origem → rodar → redeploy → procurar uso 
 | ---- | ---------------- | ------- | --------- | ------- |
 |      |                  |         |           |         |
 
+Os backups vivem como artefactos cifrados no repositório privado `comunidadecrista-backup` (artefactos de 7 e 28 dias); a
+chave privada `age` está só no cofre ([servico-monitorizacao](servico-monitorizacao.md) §4).
+
 Um backup sem restauro testado não conta como backup.
 
 ## 8. Calendário de revisões

@@ -39,3 +39,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-j  | [Etapa 6: IP real atrás do Render](RB-j-etapa6-ip-real.md)                                                | Feito  |
 | RB-k  | [Etapa 7: _script_ de smoke repetível](RB-k-smoke-script.md)                                              | Feito  |
 | RB-n  | [Etapa 7 fechada: smoke e primeiro admin](RB-n-etapa7-fechada.md)                                         | Feito  |
+| RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |

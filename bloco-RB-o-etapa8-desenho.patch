@@ -1,0 +1,139 @@
+diff --git a/docs/registos/RB-o-etapa8-backup.md b/docs/registos/RB-o-etapa8-backup.md
+new file mode 100644
+index 0000000..904681f
+--- /dev/null
++++ b/docs/registos/RB-o-etapa8-backup.md
+@@ -0,0 +1,11 @@
++# RB-o — Etapa 8: desenho do backup e da monitorização
++
++- **Decisões (2026-11-29).** Backup diário num **repositório GitHub privado separado**, cifrado com `age`, e
++  monitorização só pelos alertas do cron-job.org (sem monitor 24/7, por R6; o UptimeRobot gratuito parece
++  restringir-se a uso não comercial). Janela do cron mantida em 06:00–23:00 Europe/Lisbon até haver dados reais.
++- **Porquê privado.** O repositório principal é público: logs, segredos e artefactos do _workflow_ não devem estar nele.
++- **Role `backup_ro`** (só leitura, inclui o esquema `drizzle`): `servico-neon.md` §3.1.
++- **Validação local.** Num Postgres 16 com as 8 migrações: `pg_dump` com `backup_ro`, validação do TOC, cifra e
++  decifra com `age`, `pg_restore` para uma base limpa, contagens iguais. **Não** testado na Neon nem no GitHub.
++- **Em aberto.** Fixar `actions/upload-artifact` por SHA (comando no `backup.yml`); criar o repositório e os
++  segredos; primeira execução; restauro testado na Neon; alertas do cron-job.org e do Render; ensaio de _rollback_.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index ebb753e..33cbaf4 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -39,3 +39,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | RB-j  | [Etapa 6: IP real atrás do Render](RB-j-etapa6-ip-real.md)                                                | Feito  |
+ | RB-k  | [Etapa 7: _script_ de smoke repetível](RB-k-smoke-script.md)                                              | Feito  |
+ | RB-n  | [Etapa 7 fechada: smoke e primeiro admin](RB-n-etapa7-fechada.md)                                         | Feito  |
++| RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
+diff --git a/docs/runbooks/deploy-backend.md b/docs/runbooks/deploy-backend.md
+index 1677d7a..7b3c22d 100644
+--- a/docs/runbooks/deploy-backend.md
++++ b/docs/runbooks/deploy-backend.md
+@@ -125,9 +125,9 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
+ 
+ ### Etapa 8 — Operação ([servico-monitorizacao](servico-monitorizacao.md))
+ 
+-- [ ] Cron de `/health` (14 min, janela decidida) e monitor de disponibilidade.
++- [ ] Cron de `/health` (14 min, 06:00–23:00 Europe/Lisbon) no cron-job.org, com notificação por falha. Decisão: **sem monitor extra** (R6); ver [servico-monitorizacao](servico-monitorizacao.md) §1 e §3.
+ - [ ] Alertas por email: falha de `/health`, 5xx, quotas (Neon CU-horas, Upstash comandos, Render horas).
+-- [ ] Backup diário com `pg_dump` (_workflow_ do GitHub: precisa de autorização) e **restauro testado** num _branch_ da Neon.
++- [ ] Backup diário com `pg_dump` num **repositório privado separado** (_workflow_ agendado; autorizado em 2026-11-29), cifrado com `age`, e **restauro testado** numa _branch_ da Neon. Passos: `backup_ro` ([servico-neon](servico-neon.md) §3.1), chaves `age`, segredos, primeira execução manual, restauro (README do repositório privado).
+ - [ ] Procedimento de _rollback_ ensaiado ([servico-render](servico-render.md) §7).
+ 
+ **Saída**: um restauro de backup e um _rollback_ ensaiados.
+diff --git a/docs/runbooks/gestao-e-controlo.md b/docs/runbooks/gestao-e-controlo.md
+index 8289e3f..946357b 100644
+--- a/docs/runbooks/gestao-e-controlo.md
++++ b/docs/runbooks/gestao-e-controlo.md
+@@ -107,6 +107,9 @@ Segredo comprometido: revogar na origem → rodar → redeploy → procurar uso
+ | ---- | ---------------- | ------- | --------- | ------- |
+ |      |                  |         |           |         |
+ 
++Os backups vivem como artefactos cifrados no repositório privado `comunidadecrista-backup` (artefactos de 7 e 28 dias); a
++chave privada `age` está só no cofre ([servico-monitorizacao](servico-monitorizacao.md) §4).
++
+ Um backup sem restauro testado não conta como backup.
+ 
+ ## 8. Calendário de revisões
+diff --git a/docs/runbooks/servico-monitorizacao.md b/docs/runbooks/servico-monitorizacao.md
+index 607b46f..c5728f4 100644
+--- a/docs/runbooks/servico-monitorizacao.md
++++ b/docs/runbooks/servico-monitorizacao.md
+@@ -9,10 +9,10 @@ Cobre cron-job.org, o monitor de disponibilidade, os logs do Render e os backups
+ | --------- | -------------------------------------------------------------------------------------------- |
+ | URL       | `https://<servico>.onrender.com/health` (nunca `/health/deep`: acordaria a Neon e a Upstash) |
+ | Intervalo | 14 minutos (< 15 min de adormecer)                                                           |
+-| Janela    | A decidir (ver §2)                                                                           |
+-| Alertas   | Notificação por falha: confirmar a opção na consola e activar por email                      |
++| Janela    | 06:00–23:00 Europe/Lisbon até haver dados reais (ver §2)                                     |
++| Alertas   | Activar na consola a notificação por falha (e por recuperação) para o email de segurança     |
+ 
+-## 2. Janela activa — decisão pendente
++## 2. Janela activa — decisão provisória
+ 
+ O runbook original fixou **06:00–23:00 Europe/Lisbon**. Há público em vários fusos (Moçambique UTC+2, Portugal,
+ Brasil UTC−3): essa janela deixa o Brasil sem API acordada de madrugada, mas **cada hora acordada custa CU-horas na
+@@ -21,8 +21,10 @@ manter a janela do runbook.
+ 
+ ## 3. Monitor de disponibilidade
+ 
+-- **UptimeRobot (gratuito)**: intervalo fixo de 5 min; alertas por email. A pesquisa encontrou indicações
+-  contraditórias sobre o uso comercial do plano gratuito: **confirmar os termos actuais** antes de o usar.
++- **Decisão (2026-11-29): só os alertas do cron-job.org** (que já bate em `/health` na janela activa). Sem segundo
++  serviço: não acorda a API nem a Neon fora da janela (R6). O UptimeRobot gratuito não foi adoptado: a
++  pesquisa indica que os termos restringem o plano gratuito a uso pessoal/não comercial (**confirmar nos termos**
++  se for reconsiderado).
+ - **Conflito (R6)**: um monitor 24/7 em `/health` mantém a API acordada 24/7 (e a Neon, por causa do worker).
+   Configurar o monitor **só na janela activa** (se o serviço o permitir) ou usar apenas os alertas do cron-job.org.
+ - Monitor a `/health`; um segundo, de baixa frequência, a `/health/deep` (limite de 30 pedidos/min por IP).
+@@ -31,11 +33,15 @@ manter a janela do runbook.
+ 
+ A Neon gratuita só dá 6 horas de histórico e 1 _snapshot_ manual: **não chega**.
+ 
+-1. **Diário**: `pg_dump` em formato personalizado, com a ligação directa e um role só de leitura, para um destino
+-   fora da Neon (um _workflow_ agendado do GitHub com o artefacto cifrado, ou um bucket). O _workflow_ precisa de
+-   autorização e de um segredo no GitHub com o `DATABASE_URL` de leitura.
+-2. **Cifrar** os dumps antes de os guardar (contêm hashes e dados de utilizadores).
+-3. **Retenção**: 7 diários e 4 semanais; apagar o resto.
++1. **Diário**: `pg_dump` em formato personalizado, com a ligação directa e o role `backup_ro`
++   ([servico-neon](servico-neon.md) §3.1). **Decisão (2026-11-29): _workflow_ agendado num repositório GitHub
++   PRIVADO separado** (`comunidadecrista-backup`), não no repositório principal: este é público, e o segredo da base
++   de dados, os logs e os artefactos não devem estar nele. Ficheiros e passos de configuração e restauro: pacote
++   `backup-repo` (README do repositório privado). Corre às 03:17 UTC; valida o dump (tabelas essenciais e registo
++   de migrações), cifra e guarda como artefacto (7 dias; o de domingo 28 dias).
++   A falha do _workflow_ gera email para quem editou o `cron` por último.
++2. **Cifrar** com `age` (chave pública no GitHub, **privada só no cofre**): os dumps contêm hashes e dados de utilizadores.
++3. **Retenção**: 7 diários e 4 semanais, por `retention-days` de cada artefacto (não há nada para apagar à mão).
+ 4. **Restauro testado** (obrigatório antes de dar o backup por válido): restaurar num _branch_ novo da Neon e correr
+    `SELECT count(*)` por tabela mais um `/health/deep` apontado a esse _branch_.
+ 5. Documentar o resultado e a data do último restauro testado em [gestao-e-controlo](gestao-e-controlo.md) §7.
+diff --git a/docs/runbooks/servico-neon.md b/docs/runbooks/servico-neon.md
+index 2d75781..a1db5b8 100644
+--- a/docs/runbooks/servico-neon.md
++++ b/docs/runbooks/servico-neon.md
+@@ -58,6 +58,26 @@ Validado em Postgres 16 local: com este role, `INSERT`, `UPDATE`, `DELETE`, `SEL
+ | `db:migrate`                     | dono, ligação **directa**              |
+ | `admin:promote` / `admin:demote` | `comunidade_app` (só faz DML), directa |
+ 
++### 3.1 Role só de leitura para backups (`backup_ro`)
++
++Usado apenas pelo _workflow_ de backup ([servico-monitorizacao](servico-monitorizacao.md) §4), com ligação **directa**.
++Como dono, na _branch_ de produção (inclui o esquema `drizzle`, onde ficam as migrações aplicadas):
++
++```sql
++CREATE ROLE backup_ro LOGIN PASSWORD '<palavra-passe forte, só no cofre>';
++GRANT USAGE ON SCHEMA public, drizzle TO backup_ro;
++GRANT SELECT ON ALL TABLES IN SCHEMA public, drizzle TO backup_ro;
++GRANT SELECT ON ALL SEQUENCES IN SCHEMA public, drizzle TO backup_ro;
++ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO backup_ro;
++ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO backup_ro;
++ALTER DEFAULT PRIVILEGES IN SCHEMA drizzle GRANT SELECT ON TABLES TO backup_ro;
++ALTER DEFAULT PRIVILEGES IN SCHEMA drizzle GRANT SELECT ON SEQUENCES TO backup_ro;
++```
++
++Validado em Postgres 16 local com o esquema das migrações: o `pg_dump` com este role funciona e o restauro dá as
++mesmas contagens. Depois de **cada migração**, confirmar que o `backup_ro` continua a ler as tabelas novas (se o
++dono que migra não for o mesmo que correu os `ALTER DEFAULT PRIVILEGES`, repetir os `GRANT … ON ALL TABLES`).
++
+ ## 4. Migrações e atribuição de privilégios
+ 
+ Seguir «Migrações da base de dados» no [runbook principal](runbook.md) e, **logo a seguir a cada

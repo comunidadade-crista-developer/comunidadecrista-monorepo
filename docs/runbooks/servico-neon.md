@@ -58,6 +58,26 @@ Validado em Postgres 16 local: com este role, `INSERT`, `UPDATE`, `DELETE`, `SEL
 | `db:migrate`                     | dono, ligação **directa**              |
 | `admin:promote` / `admin:demote` | `comunidade_app` (só faz DML), directa |
 
+### 3.1 Role só de leitura para backups (`backup_ro`)
+
+Usado apenas pelo _workflow_ de backup ([servico-monitorizacao](servico-monitorizacao.md) §4), com ligação **directa**.
+Como dono, na _branch_ de produção (inclui o esquema `drizzle`, onde ficam as migrações aplicadas):
+
+```sql
+CREATE ROLE backup_ro LOGIN PASSWORD '<palavra-passe forte, só no cofre>';
+GRANT USAGE ON SCHEMA public, drizzle TO backup_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public, drizzle TO backup_ro;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public, drizzle TO backup_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO backup_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO backup_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA drizzle GRANT SELECT ON TABLES TO backup_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA drizzle GRANT SELECT ON SEQUENCES TO backup_ro;
+```
+
+Validado em Postgres 16 local com o esquema das migrações: o `pg_dump` com este role funciona e o restauro dá as
+mesmas contagens. Depois de **cada migração**, confirmar que o `backup_ro` continua a ler as tabelas novas (se o
+dono que migra não for o mesmo que correu os `ALTER DEFAULT PRIVILEGES`, repetir os `GRANT … ON ALL TABLES`).
+
 ## 4. Migrações e atribuição de privilégios
 
 Seguir «Migrações da base de dados» no [runbook principal](runbook.md) e, **logo a seguir a cada

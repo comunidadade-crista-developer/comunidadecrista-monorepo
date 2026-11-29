@@ -125,9 +125,9 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
 ### Etapa 8 — Operação ([servico-monitorizacao](servico-monitorizacao.md))
 
-- [ ] Cron de `/health` (14 min, janela decidida) e monitor de disponibilidade.
+- [ ] Cron de `/health` (14 min, 06:00–23:00 Europe/Lisbon) no cron-job.org, com notificação por falha. Decisão: **sem monitor extra** (R6); ver [servico-monitorizacao](servico-monitorizacao.md) §1 e §3.
 - [ ] Alertas por email: falha de `/health`, 5xx, quotas (Neon CU-horas, Upstash comandos, Render horas).
-- [ ] Backup diário com `pg_dump` (_workflow_ do GitHub: precisa de autorização) e **restauro testado** num _branch_ da Neon.
+- [ ] Backup diário com `pg_dump` num **repositório privado separado** (_workflow_ agendado; autorizado em 2026-11-29), cifrado com `age`, e **restauro testado** numa _branch_ da Neon. Passos: `backup_ro` ([servico-neon](servico-neon.md) §3.1), chaves `age`, segredos, primeira execução manual, restauro (README do repositório privado).
 - [ ] Procedimento de _rollback_ ensaiado ([servico-render](servico-render.md) §7).
 
 **Saída**: um restauro de backup e um _rollback_ ensaiados.
