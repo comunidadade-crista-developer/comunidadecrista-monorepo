@@ -38,3 +38,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-i  | [Etapa 5 fechada: Render, benchmark e branch da Neon](RB-i-etapa5-render.md)                              | Feito  |
 | RB-j  | [Etapa 6: IP real atrás do Render](RB-j-etapa6-ip-real.md)                                                | Feito  |
 | RB-k  | [Etapa 7: _script_ de smoke repetível](RB-k-smoke-script.md)                                              | Feito  |
+| RB-n  | [Etapa 7 fechada: smoke e primeiro admin](RB-n-etapa7-fechada.md)                                         | Feito  |

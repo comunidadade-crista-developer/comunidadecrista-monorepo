@@ -1,6 +1,6 @@
 # Plano de deploy do backend
 
-**Estado** (2026-11-25): decisões aprovadas em 2026-11-20; **Etapas 0 a 6 fechadas** (API no Render, IP real validado); **próxima: Etapa 7**; execução por etapas. Cada etapa tem critério de
+**Estado** (2026-11-29): decisões aprovadas em 2026-11-20; **Etapas 0 a 7 fechadas** (API no Render, IP real validado, smoke funcional e primeiro admin); **próxima: Etapa 8**; execução por etapas. Cada etapa tem critério de
 saída: só se avança com ele cumprido. Os runbooks por serviço estão ligados em cada etapa; o controlo
 contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
@@ -102,12 +102,14 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
 **Saída**: o limite por IP é por cliente, não global, e não é contornável com cabeçalhos forjados. **Repetir o teste** se a plataforma, o domínio ou a borda mudarem.
 
-### Etapa 7 — Smoke test funcional
+### Etapa 7 — Smoke test funcional ✅
 
-- [ ] _Script_ de smoke repetível (`pnpm --filter @comunidade/api smoke --base-url=https://<serviço>.onrender.com`, ver abaixo): registo, login, `GET /auth/me`, refresh (rotação, tolerância e reutilização), logout, recuperação (código e perguntas), cards (ETag/304), feed, criar partilha (idempotência), gostar, denunciar, `/sync` e `/sync/bootstrap`, limpeza.
-- [ ] Primeiro admin (`Gekko`), com `smoke:admin` e `admin:promote` (_script_ interactivo, segredos sem eco): `smoke:admin register` (cria a conta real e confirma `/admin/posts` = 403) → `admin:promote Gekko` a partir da máquina do operador com o `DATABASE_URL` de produção (directa, `comunidade_app`; testar a ligação antes, ver `ETIMEDOUT` de 2026-11-24) → `smoke:admin moderate` (cria duas partilhas que entram em revisão, aprova uma, rejeita outra, confirma feed público e registo de moderação e apaga-as). Guardar o código de recuperação do admin no cofre.
-- [ ] Limites: provocar um `429` num fluxo seguro.
-- [ ] Medir comandos Redis por fluxo na consola da Upstash (R3).
+- [x] _Script_ de smoke repetível, 51 passos OK em produção em 2026-11-28 (`pnpm --filter @comunidade/api smoke --base-url=https://<serviço>.onrender.com`, ver abaixo): registo, login, `GET /auth/me`, refresh (rotação, tolerância e reutilização), logout, recuperação (código e perguntas), cards (ETag/304), feed, criar partilha (idempotência), gostar, denunciar, `/sync` e `/sync/bootstrap`, limpeza.
+- [x] Primeiro admin (`Gekko`), 13 passos OK em 2026-11-29 (a primeira tentativa do `admin:promote` falhou por apontar à base local, não à de produção; corrigido com o `DATABASE_URL` de produção só nessa linha de comando), com `smoke:admin` e `admin:promote` (_script_ interactivo, segredos sem eco): `smoke:admin register` (cria a conta real e confirma `/admin/posts` = 403) → `admin:promote Gekko` a partir da máquina do operador com o `DATABASE_URL` de produção (directa, `comunidade_app`; testar a ligação antes, ver `ETIMEDOUT` de 2026-11-24) → `smoke:admin moderate` (cria duas partilhas que entram em revisão, aprova uma, rejeita outra, confirma feed público e registo de moderação e apaga-as). Guardar o código de recuperação do admin no cofre.
+- [x] Limites: `429` em `/gospel-cards` aos 120 pedidos, com `Retry-After` (`smoke --rate-limit`).
+- [x] Redis (R3): 1,2 mil de 500 mil comandos no mês depois de duas execuções completas do smoke e dos testes anteriores (871 escritas, 340 leituras; 60 KB de largura de banda; 1 KB de armazenamento). Medição **agregada**; o custo por fluxo isolado fica para o acompanhamento da Etapa 9 (leituras diárias do contador).
+
+**Saída**: smoke e admin verdes em produção; contas descartáveis purgadas pelo _job_ a partir de 2026-12-28; o admin `Gekko` é a conta real (código de recuperação no cofre).
 
 **Como correr o _script_** (`apps/api/scripts/smoke.ts`, a partir da máquina do operador; não precisa de variáveis do projecto):
 
