@@ -134,8 +134,23 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
 ### Etapa 9 — Go/no-go e observação (48 h)
 
+Detalhe das métricas, onde ler cada uma e os pontos de revisão da lógica: [revisao-pos-lancamento](revisao-pos-lancamento.md).
+
+**Condições para o _go_** (todas; as que falharem ficam escritas no registo com a decisão):
+
+- [ ] Etapa 8 fechada: alertas de quota e de 5xx, _rollback_ ensaiado, primeiro backup agendado confirmado e histórico do cron verificado.
+- [ ] Conteúdo final dos cards do Evangelho no _seed_ de produção (hoje há **1** card; confirmar que é conteúdo real e não de teste).
 - [ ] Lista de [versoes-e-seguranca](versoes-e-seguranca.md) §5 cumprida e pesquisa de versões repetida.
-- [ ] Revisão ao fim de 48 h e de 7 dias: `token_reuse`, 5xx, `rate_limited`, _cold starts_, consumo das quotas (R1 a R3).
+- [ ] Política de privacidade e termos de utilização visíveis para quem se regista (ou decisão registada de os publicar antes de abrir ao público; confirmar com quem de direito os requisitos legais locais).
+- [ ] Pelo menos 2 pessoas com a recuperação de conta explicada (código guardado) e 1 admin com o código no cofre (feito para `Gekko`).
+- [ ] Decisão sobre as ligações nas partilhas registada (manter a recusa no arranque é uma decisão válida; ver a secção própria no documento de revisão).
+- [ ] Plano de moderação: quem aprova a fila `pending_review`, em quanto tempo, e o que fazer se o único admin estiver indisponível.
+
+**Observação (48 h e 7 dias):**
+
+- [ ] Revisão às 48 h e aos 7 dias: `token_reuse`, 5xx, `rate_limited`, _cold starts_, consumo das quotas (R1 a R3).
+- [ ] Revisão dos pontos de lógica do documento de revisão (limites por IP em redes móveis, _outbox_ e CU-horas, falsos positivos do filtro, _sync_ offline, purga de contas).
+- [ ] Confirmar a primeira purga das contas `smoke-*` (prevista a partir de 2026-12-28).
 - [ ] Decisão registada: manter o plano gratuito ou activar um gatilho de subida.
 
 **Saída**: registo `docs/registos/` da primeira semana em produção.
