@@ -19,6 +19,7 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 
 ## Índice
 
+<<<<<<< HEAD
 | Fase                    | Assunto                                                                                                   | Estado                                     |
 | ----------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | E3                      | [Gospel cards e cache](E3-gospel-cards-cache.md)                                                          | Feito                                      |
@@ -92,3 +93,28 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 - [E12.B.2 — Identidade linguística e comunicação](E12-b2-identidade-linguistica.md): preparada para validação local.
 - [E12.C — Revisão do frontend](E12-c-revisao-frontend.md): autenticação, conta e sessões.
 - [Colaboração assistida por IA](../equipa-sintetica/README.md).
+=======
+| Fase  | Assunto                                                                                                   | Estado |
+| ----- | --------------------------------------------------------------------------------------------------------- | ------ |
+| E3    | [Gospel cards e cache](E3-gospel-cards-cache.md)                                                          | Feito  |
+| E4-a  | [Base de posts, denúncias e filtro](E4a-base-posts-denuncias.md)                                          | Feito  |
+| E4-b  | [Repositórios e serviços de posts](E4b-servicos-posts.md)                                                 | Feito  |
+| E4-c  | [Rotas, cache do feed e /sync](E4c-rotas-cache-sync.md)                                                   | Feito  |
+| E4-d  | [Documentação: ADRs, arquitectura, API](E4d-documentacao.md)                                              | Feito  |
+| E5+E6 | [`/sync`, worker e administração (ADR-015)](E5-E6-sync-worker-admin.md)                                   | Feito  |
+| RB-a  | [Endurecimento do backend](RB-a-hardening.md)                                                             | Feito  |
+| RB-b  | [Migrações em produção e tolerância no refresh](RB-b-migracoes-refresh.md)                                | Feito  |
+| RB-c  | [Revisão do backend](RB-revisao-backend.md) e [versões para o deploy](../runbooks/versoes-e-seguranca.md) | Feito  |
+| RB-d  | [Plano de deploy, runbooks por serviço e gestão](RB-d-plano-deploy.md)                                    | Feito  |
+| RB-e  | [Postgres 17 e contacto de segurança](RB-e-postgres17.md)                                                 | Feito  |
+| RB-f  | [CI, CodeQL e build do web](RB-f-ci-codeql-build-web.md)                                                  | Feito  |
+| RB-g  | [Diagnóstico do seed e estado do deploy](RB-g-seed-diagnostico-estado-deploy.md)                          | Feito  |
+| RB-h  | [Logging do worker e benchmark do argon2](RB-h-logging-worker-benchmark-argon2.md)                        | Feito  |
+| RB-i  | [Etapa 5 fechada: Render, benchmark e branch da Neon](RB-i-etapa5-render.md)                              | Feito  |
+| RB-j  | [Etapa 6: IP real atrás do Render](RB-j-etapa6-ip-real.md)                                                | Feito  |
+| RB-k  | [Etapa 7: _script_ de smoke repetível](RB-k-smoke-script.md)                                              | Feito  |
+| RB-n  | [Etapa 7 fechada: smoke e primeiro admin](RB-n-etapa7-fechada.md)                                         | Feito  |
+| RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
+| RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |
+| RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
+>>>>>>> 4d2a994 (review etapa 9)
