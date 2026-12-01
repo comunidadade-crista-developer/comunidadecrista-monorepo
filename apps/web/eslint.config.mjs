@@ -1,3 +1,10 @@
-import base from "@comunidade/config/eslint";
+import base from '@comunidade/config/eslint';
 
-export default base;
+export default [
+  ...base,
+  {
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
+];
