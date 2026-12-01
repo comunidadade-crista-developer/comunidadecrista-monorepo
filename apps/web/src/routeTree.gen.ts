@@ -10,20 +10,28 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as ComposeRouteImport } from './routes/compose'
 import { Route as ContributeRouteImport } from './routes/contribute'
 import { Route as DevRouteImport } from './routes/dev'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SupportRouteImport } from './routes/support'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as GospelIndexRouteImport } from './routes/gospel.index'
 import { Route as GospelSlugRouteImport } from './routes/gospel.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComposeRoute = ComposeRouteImport.update({
@@ -56,6 +64,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -64,6 +77,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const SupportRoute = SupportRouteImport.update({
   id: '/support',
   path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GospelIndexRoute = GospelIndexRouteImport.update({
@@ -79,41 +97,50 @@ const GospelSlugRoute = GospelSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/gospel/': typeof GospelIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/gospel': typeof GospelIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/support': typeof SupportRoute
+  '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/gospel/': typeof GospelIndexRoute
 }
@@ -121,54 +148,66 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/compose'
     | '/contribute'
     | '/dev'
     | '/explore'
     | '/home'
     | '/login'
+    | '/privacy'
     | '/profile'
     | '/support'
+    | '/terms'
     | '/gospel/$slug'
     | '/gospel/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/compose'
     | '/contribute'
     | '/dev'
     | '/explore'
     | '/home'
     | '/login'
+    | '/privacy'
     | '/profile'
     | '/support'
+    | '/terms'
     | '/gospel/$slug'
     | '/gospel'
   id:
     | '__root__'
     | '/'
+    | '/about'
     | '/compose'
     | '/contribute'
     | '/dev'
     | '/explore'
     | '/home'
     | '/login'
+    | '/privacy'
     | '/profile'
     | '/support'
+    | '/terms'
     | '/gospel/$slug'
     | '/gospel/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
   ComposeRoute: typeof ComposeRoute
   ContributeRoute: typeof ContributeRoute
   DevRoute: typeof DevRoute
   ExploreRoute: typeof ExploreRoute
   HomeRoute: typeof HomeRoute
   LoginRoute: typeof LoginRoute
+  PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   SupportRoute: typeof SupportRoute
+  TermsRoute: typeof TermsRoute
   GospelSlugRoute: typeof GospelSlugRoute
   GospelIndexRoute: typeof GospelIndexRoute
 }
@@ -180,6 +219,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compose': {
@@ -224,6 +270,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
@@ -236,6 +289,13 @@ declare module '@tanstack/react-router' {
       path: '/support'
       fullPath: '/support'
       preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/gospel/': {
@@ -257,14 +317,17 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
   ComposeRoute: ComposeRoute,
   ContributeRoute: ContributeRoute,
   DevRoute: DevRoute,
   ExploreRoute: ExploreRoute,
   HomeRoute: HomeRoute,
   LoginRoute: LoginRoute,
+  PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   SupportRoute: SupportRoute,
+  TermsRoute: TermsRoute,
   GospelSlugRoute: GospelSlugRoute,
   GospelIndexRoute: GospelIndexRoute,
 }
