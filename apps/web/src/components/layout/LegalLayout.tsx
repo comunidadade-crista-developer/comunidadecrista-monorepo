@@ -57,7 +57,6 @@ export function LegalLayout({ title, subtitle, lastUpdated, children }: LegalLay
             <Link to="/terms">Termos</Link>
             <Link to="/privacy">Privacidade</Link>
             <Link to="/about">Sobre</Link>
-            <Link to="/contribute">Contribuir</Link>
             <a href={`mailto:${CONTACT_EMAIL}`}>Contacto</a>
           </nav>
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">

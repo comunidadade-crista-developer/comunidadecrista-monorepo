@@ -42,7 +42,7 @@ export function useAuth() {
     await tokenStorage.setAccess(res.accessToken);
     await tokenStorage.setRefresh(res.refreshToken);
     useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
-    return res.user;
+    return res;
   }, []);
 
   const register = useCallback(
