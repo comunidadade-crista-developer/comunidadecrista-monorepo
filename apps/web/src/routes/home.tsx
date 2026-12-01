@@ -1,11 +1,20 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { SectionCard } from '@/components/sections/SectionCard';
 import { ExternalVideoCard } from '@/components/sections/ExternalVideoCard';
 
 export const Route = createFileRoute('/home')({
-  component: HomePage,
+  component: HomePageGuarded,
 });
+
+function HomePageGuarded() {
+  return (
+    <RequireAuth>
+      <HomePage />
+    </RequireAuth>
+  );
+}
 
 function HomePage() {
   return (

@@ -49,6 +49,7 @@ export const UserPublic = z.object({
   username: z.string(),
   role: z.enum(["user", "admin"]),
 });
+export type UserPublic = z.infer<typeof UserPublic>;
 
 export const RegisterRequest = z
   .object({
@@ -106,6 +107,7 @@ export const RefreshResponse = z.object({
 export type RefreshResponse = z.infer<typeof RefreshResponse>;
 
 export const LogoutRequest = z.object({ refreshToken: z.string().min(1) });
+export type LogoutRequest = z.infer<typeof LogoutRequest>;
 
 export const MeResponse = z.object({
   user: UserPublic.extend({ createdAt: z.iso.datetime() }),

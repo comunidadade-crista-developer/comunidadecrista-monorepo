@@ -1,10 +1,19 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { GospelCard } from '@/components/sections/GospelCard';
 
 export const Route = createFileRoute('/gospel/')({
-  component: GospelListPage,
+  component: GospelListPageGuarded,
 });
+
+function GospelListPageGuarded() {
+  return (
+    <RequireAuth>
+      <GospelListPage />
+    </RequireAuth>
+  );
+}
 
 const MOCK = [
   {

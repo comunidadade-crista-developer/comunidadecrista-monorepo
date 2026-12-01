@@ -2,6 +2,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { router } from './app/router';
+import { BootstrapGate } from './components/BootstrapGate';
 import { useTheme } from './lib/hooks/useTheme';
 import './styles/globals.css';
 
@@ -16,6 +17,8 @@ if (!rootEl) throw new Error('#root not found');
 createRoot(rootEl).render(
   <StrictMode>
     <ThemeInit />
-    <RouterProvider router={router} />
+    <BootstrapGate>
+      <RouterProvider router={router} />
+    </BootstrapGate>
   </StrictMode>,
 );

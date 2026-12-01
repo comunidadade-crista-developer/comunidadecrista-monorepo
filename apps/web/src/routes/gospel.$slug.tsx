@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -6,8 +7,16 @@ import { Card } from '@/components/Card';
 import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
 
 export const Route = createFileRoute('/gospel/$slug')({
-  component: StudyPage,
+  component: StudyPageGuarded,
 });
+
+function StudyPageGuarded() {
+  return (
+    <RequireAuth>
+      <StudyPage />
+    </RequireAuth>
+  );
+}
 
 function StudyPage() {
   const { slug } = Route.useParams();

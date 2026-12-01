@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
+import { useAuth } from '@/lib/hooks/useAuth';
 
 export const Route = createFileRoute('/')({
   component: Splash,
@@ -7,19 +8,21 @@ export const Route = createFileRoute('/')({
 
 function Splash() {
   const navigate = useNavigate();
+  const { status } = useAuth();
   const [showText, setShowText] = useState(false);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setShowText(true), 100);
-    const t2 = setTimeout(() => {
-      // E8: verifica auth. E7: vai para home.
-      navigate({ to: '/home' });
-    }, 1500);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [navigate]);
+    const t = setTimeout(() => setShowText(true), 100);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (status === 'idle' || status === 'loading') return;
+    const t = setTimeout(() => {
+      navigate({ to: status === 'authenticated' ? '/home' : '/login' });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [status, navigate]);
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center bg-[color:var(--color-bg)] px-4">
