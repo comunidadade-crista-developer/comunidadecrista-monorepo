@@ -16,6 +16,7 @@ import { Route as ContributeRouteImport } from './routes/contribute'
 import { Route as DevRouteImport } from './routes/dev'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as HomeRouteImport } from './routes/home'
+import { Route as IntroRouteImport } from './routes/intro'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -60,6 +61,11 @@ const ExploreRoute = ExploreRouteImport.update({
 const HomeRoute = HomeRouteImport.update({
   id: '/home',
   path: '/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IntroRoute = IntroRouteImport.update({
+  id: '/intro',
+  path: '/intro',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -121,6 +127,7 @@ export interface FileRoutesByFullPath {
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
+  '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
@@ -140,6 +147,7 @@ export interface FileRoutesByTo {
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
+  '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
@@ -160,6 +168,7 @@ export interface FileRoutesById {
   '/dev': typeof DevRoute
   '/explore': typeof ExploreRoute
   '/home': typeof HomeRoute
+  '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
@@ -181,6 +190,7 @@ export interface FileRouteTypes {
     | '/dev'
     | '/explore'
     | '/home'
+    | '/intro'
     | '/login'
     | '/privacy'
     | '/profile'
@@ -200,6 +210,7 @@ export interface FileRouteTypes {
     | '/dev'
     | '/explore'
     | '/home'
+    | '/intro'
     | '/login'
     | '/privacy'
     | '/profile'
@@ -219,6 +230,7 @@ export interface FileRouteTypes {
     | '/dev'
     | '/explore'
     | '/home'
+    | '/intro'
     | '/login'
     | '/privacy'
     | '/profile'
@@ -239,6 +251,7 @@ export interface RootRouteChildren {
   DevRoute: typeof DevRoute
   ExploreRoute: typeof ExploreRoute
   HomeRoute: typeof HomeRoute
+  IntroRoute: typeof IntroRoute
   LoginRoute: typeof LoginRoute
   PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
@@ -300,6 +313,13 @@ declare module '@tanstack/react-router' {
       path: '/home'
       fullPath: '/home'
       preLoaderRoute: typeof HomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/intro': {
+      id: '/intro'
+      path: '/intro'
+      fullPath: '/intro'
+      preLoaderRoute: typeof IntroRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -383,6 +403,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevRoute: DevRoute,
   ExploreRoute: ExploreRoute,
   HomeRoute: HomeRoute,
+  IntroRoute: IntroRoute,
   LoginRoute: LoginRoute,
   PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,

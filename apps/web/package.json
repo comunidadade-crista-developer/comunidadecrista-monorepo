@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "echo 'no unit tests yet' && exit 0",
-    "test:ci": "echo 'no unit tests yet' && exit 0"
+    "test:ci": "echo 'no unit tests yet' && exit 0",
+    "test:e2e": "playwright test",
   },
   "dependencies": {
     "@comunidade/shared": "workspace:*",
