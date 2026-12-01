@@ -1,0 +1,63 @@
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { SectionCard } from '@/components/sections/SectionCard';
+import { ExternalVideoCard } from '@/components/sections/ExternalVideoCard';
+
+export const Route = createFileRoute('/home')({
+  component: HomePage,
+});
+
+function HomePage() {
+  return (
+    <AppLayout>
+      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6">
+        <ExternalVideoCard
+          youtubeId="dQw4w9WgXcQ"
+          title="A história da Bíblia"
+          description="Do Génesis ao Apocalipse, em 13 minutos."
+          href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        />
+
+        <SectionCard
+          title="Ensinamentos de Cristo"
+          subtitle="Novo Testamento: Mateus, Marcos, Lucas e João"
+          description="Partilha o teu entendimento. Edifica-te com o entendimento dos irmãos."
+          cta={
+            <Link
+              to="/gospel"
+              className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium hover:bg-[color:var(--color-primary-hover)]"
+            >
+              Deixar o teu entendimento
+            </Link>
+          }
+        />
+
+        <SectionCard
+          title="Explorar"
+          description="A comunhão dos irmãos para além dos Evangelhos."
+          cta={
+            <Link
+              to="/explore"
+              className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium hover:bg-[color:var(--color-primary-hover)]"
+            >
+              Ver a comunhão
+            </Link>
+          }
+        />
+
+        <SectionCard
+          title="Apoio"
+          description="Apoia-nos a manter esta obra acessível a todos."
+          cta={
+            <Link
+              to="/contribute"
+              className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium hover:bg-[color:var(--color-primary-hover)]"
+            >
+              Como contribuir
+            </Link>
+          }
+        />
+      </div>
+    </AppLayout>
+  );
+}

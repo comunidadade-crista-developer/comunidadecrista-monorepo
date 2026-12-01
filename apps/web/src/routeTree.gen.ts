@@ -10,11 +10,30 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ComposeRouteImport } from './routes/compose'
+import { Route as ContributeRouteImport } from './routes/contribute'
 import { Route as DevRouteImport } from './routes/dev'
+import { Route as ExploreRouteImport } from './routes/explore'
+import { Route as HomeRouteImport } from './routes/home'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as SupportRouteImport } from './routes/support'
+import { Route as GospelIndexRouteImport } from './routes/gospel.index'
+import { Route as GospelSlugRouteImport } from './routes/gospel.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ComposeRoute = ComposeRouteImport.update({
+  id: '/compose',
+  path: '/compose',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContributeRoute = ContributeRouteImport.update({
+  id: '/contribute',
+  path: '/contribute',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevRoute = DevRouteImport.update({
@@ -22,31 +41,136 @@ const DevRoute = DevRouteImport.update({
   path: '/dev',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ExploreRoute = ExploreRouteImport.update({
+  id: '/explore',
+  path: '/explore',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeRoute = HomeRouteImport.update({
+  id: '/home',
+  path: '/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GospelIndexRoute = GospelIndexRouteImport.update({
+  id: '/gospel/',
+  path: '/gospel/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GospelSlugRoute = GospelSlugRouteImport.update({
+  id: '/gospel/$slug',
+  path: '/gospel/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/compose': typeof ComposeRoute
+  '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
+  '/explore': typeof ExploreRoute
+  '/home': typeof HomeRoute
+  '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/gospel/$slug': typeof GospelSlugRoute
+  '/gospel/': typeof GospelIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/compose': typeof ComposeRoute
+  '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
+  '/explore': typeof ExploreRoute
+  '/home': typeof HomeRoute
+  '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/gospel/$slug': typeof GospelSlugRoute
+  '/gospel': typeof GospelIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/compose': typeof ComposeRoute
+  '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
+  '/explore': typeof ExploreRoute
+  '/home': typeof HomeRoute
+  '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
+  '/support': typeof SupportRoute
+  '/gospel/$slug': typeof GospelSlugRoute
+  '/gospel/': typeof GospelIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/dev'
+  fullPaths:
+    | '/'
+    | '/compose'
+    | '/contribute'
+    | '/dev'
+    | '/explore'
+    | '/home'
+    | '/login'
+    | '/profile'
+    | '/support'
+    | '/gospel/$slug'
+    | '/gospel/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/dev'
-  id: '__root__' | '/' | '/dev'
+  to:
+    | '/'
+    | '/compose'
+    | '/contribute'
+    | '/dev'
+    | '/explore'
+    | '/home'
+    | '/login'
+    | '/profile'
+    | '/support'
+    | '/gospel/$slug'
+    | '/gospel'
+  id:
+    | '__root__'
+    | '/'
+    | '/compose'
+    | '/contribute'
+    | '/dev'
+    | '/explore'
+    | '/home'
+    | '/login'
+    | '/profile'
+    | '/support'
+    | '/gospel/$slug'
+    | '/gospel/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ComposeRoute: typeof ComposeRoute
+  ContributeRoute: typeof ContributeRoute
   DevRoute: typeof DevRoute
+  ExploreRoute: typeof ExploreRoute
+  HomeRoute: typeof HomeRoute
+  LoginRoute: typeof LoginRoute
+  ProfileRoute: typeof ProfileRoute
+  SupportRoute: typeof SupportRoute
+  GospelSlugRoute: typeof GospelSlugRoute
+  GospelIndexRoute: typeof GospelIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,6 +182,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compose': {
+      id: '/compose'
+      path: '/compose'
+      fullPath: '/compose'
+      preLoaderRoute: typeof ComposeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contribute': {
+      id: '/contribute'
+      path: '/contribute'
+      fullPath: '/contribute'
+      preLoaderRoute: typeof ContributeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dev': {
       id: '/dev'
       path: '/dev'
@@ -65,12 +203,70 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DevRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/explore': {
+      id: '/explore'
+      path: '/explore'
+      fullPath: '/explore'
+      preLoaderRoute: typeof ExploreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home': {
+      id: '/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof HomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gospel/': {
+      id: '/gospel/'
+      path: '/gospel'
+      fullPath: '/gospel/'
+      preLoaderRoute: typeof GospelIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gospel/$slug': {
+      id: '/gospel/$slug'
+      path: '/gospel/$slug'
+      fullPath: '/gospel/$slug'
+      preLoaderRoute: typeof GospelSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ComposeRoute: ComposeRoute,
+  ContributeRoute: ContributeRoute,
   DevRoute: DevRoute,
+  ExploreRoute: ExploreRoute,
+  HomeRoute: HomeRoute,
+  LoginRoute: LoginRoute,
+  ProfileRoute: ProfileRoute,
+  SupportRoute: SupportRoute,
+  GospelSlugRoute: GospelSlugRoute,
+  GospelIndexRoute: GospelIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

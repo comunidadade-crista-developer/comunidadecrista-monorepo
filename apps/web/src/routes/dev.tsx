@@ -14,6 +14,12 @@ import { Spinner } from '@/components/Spinner';
 import { Textarea } from '@/components/Textarea';
 import { useToast } from '@/components/Toast';
 import { Tooltip } from '@/components/Tooltip';
+import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
+import { GospelCard } from '@/components/sections/GospelCard';
+import { SectionCard } from '@/components/sections/SectionCard';
+import { ExternalVideoCard } from '@/components/sections/ExternalVideoCard';
+import { PostCard } from '@/components/sections/PostCard';
+import { useState as useReactState } from 'react';
 
 export const Route = createFileRoute('/dev')({
   component: DevPage,
@@ -22,6 +28,8 @@ export const Route = createFileRoute('/dev')({
 function DevPage() {
   const toast = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [read, setRead] = useReactState(false);
+  const [understood, setUnderstood] = useReactState(false);
 
   return (
     <main className="p-6 max-w-4xl mx-auto flex flex-col gap-8">
@@ -123,6 +131,61 @@ function DevPage() {
           <Button variant="secondary">Passa o rato</Button>
         </Tooltip>
       </Section>
+
+      <Section title="StudyCheckboxes">
+  <StudyCheckboxes
+    read={read}
+    understood={understood}
+    onReadChange={setRead}
+    onUnderstoodChange={setUnderstood}
+  />
+</Section>
+
+<Section title="GospelCard">
+  <GospelCard
+    slug="o-nascimento-de-jesus"
+    title="O Nascimento de Jesus"
+    gospelReference="Mateus 2"
+    summary="O nascimento de Jesus em Belém, cumprindo as profecias do Antigo Testamento sobre o Messias prometido."
+  />
+</Section>
+
+<Section title="SectionCard">
+  <SectionCard
+    title="Exemplo"
+    subtitle="Subtítulo opcional"
+    description="Texto descritivo do card."
+    cta={<Button>CTA</Button>}
+  />
+</Section>
+
+<Section title="ExternalVideoCard">
+  <ExternalVideoCard
+    youtubeId="dQw4w9WgXcQ"
+    title="A história da Bíblia"
+    description="Do Génesis ao Apocalipse."
+    href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+  />
+</Section>
+
+ <Section title="PostCard">
+   <PostCard
+     post={{
+       id: '00000000-0000-0000-0000-000000000001',
+       category: 'entendimento',
+       title: 'Sobre o amor de Deus',
+       content: 'Texto de exemplo para visualizar o card.',
+       status: 'published',
+       likesCount: 12,
+       isLiked: false,
+      isMine: false,
+      author: { username: 'João Silva' },
+       gospelCardSlug: 'o-nascimento-de-jesus',
+       createdAt: new Date().toISOString(),
+       publishedAt: new Date().toISOString(),
+     }}
+   />
+ </Section>
     </main>
   );
 }
