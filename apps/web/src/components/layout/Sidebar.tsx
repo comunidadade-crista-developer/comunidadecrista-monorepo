@@ -26,7 +26,7 @@ export function Sidebar() {
           <span
             className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color:var(--color-primary)]"
             aria-hidden >
-            <img src="/favicon.svg" alt="Logo" className="w-full h-full" />
+            <img src="/favicon.png" alt="Logo" className="w-full h-full" />
           </span>
           {!collapsed && (
             <span className="truncate font-medium">Comunidade Cristã</span>

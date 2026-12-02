@@ -1,27 +1,30 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Card } from '@/components/Card';
+import { ErrorState } from '@/components/ErrorState';
+import { Skeleton } from '@/components/Skeleton';
 import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
+import { useCard } from '@/lib/hooks/queries/useCard';
+import { useReadState } from '@/lib/hooks/useReadState';
 
 export const Route = createFileRoute('/gospel/$slug')({
   component: StudyPageGuarded,
 });
 
 function StudyPageGuarded() {
+  const { slug } = Route.useParams();
   return (
     <RequireAuth>
-      <StudyPage />
+      <StudyPage slug={slug} />
     </RequireAuth>
   );
 }
 
-function StudyPage() {
-  const { slug } = Route.useParams();
-  const [read, setRead] = useState(false);
-  const [understood, setUnderstood] = useState(false);
+function StudyPage({ slug }: { slug: string }) {
+  const { data: card, isLoading, isError, refetch } = useCard(slug);
+  const { read, understood, setRead, setUnderstood } = useReadState(slug);
 
   return (
     <AppLayout>
@@ -30,41 +33,65 @@ function StudyPage() {
           <ArrowLeft size={16} aria-hidden />
           Voltar
         </Link>
-        <h1 className="font-serif text-[length:var(--fs-2xl)] capitalize">
-          {slug.replace(/-/g, ' ')}
-        </h1>
 
-        <Card className="flex flex-col gap-4">
-          <section>
-            <h2 className="font-semibold mb-2">Leia os versículos</h2>
-            <div className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)] space-y-2">
-              <p><strong>Antigo Testamento:</strong> Isaías 7:14; Isaías 9:6-7; Miqueias 5:2</p>
-              <p><strong>Novo Testamento:</strong> Mateus 1:18-25; Mateus 2:1-12; Lucas 2:1-20</p>
+        {isLoading && (
+          <>
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-64 w-full" />
+          </>
+        )}
+
+        {isError && <ErrorState onRetry={() => refetch()} />}
+
+        {card && (
+          <>
+            <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
+
+            <Card className="flex flex-col gap-4">
+              <section>
+                <h2 className="font-semibold mb-2">Leia os versículos</h2>
+                <div className="text-[length:var(--fs-sm)] space-y-3">
+                  {card.otReferences.length > 0 && (
+                    <p>
+                      <strong>Antigo Testamento:</strong> {card.otReferences.join('; ')}
+                    </p>
+                  )}
+                  {card.ntReferences.length > 0 && (
+                    <p>
+                      <strong>Novo Testamento:</strong> {card.ntReferences.join('; ')}
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <section>
+                <h2 className="font-semibold mb-2">O teu progresso</h2>
+                <StudyCheckboxes
+                  read={read}
+                  understood={understood}
+                  onReadChange={setRead}
+                  onUnderstoodChange={setUnderstood}
+                />
+              </section>
+            </Card>
+
+            <div className="flex flex-col gap-2">
+              <Link
+                to="/compose"
+                className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
+              >
+                Deixar o teu entendimento
+              </Link>
+              <Link
+                to="/explore"
+                search={{ gospelCardId: card.slug } as never}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium"
+              >
+                Ler os entendimentos dos irmãos
+              </Link>
             </div>
-          </section>
-
-          <StudyCheckboxes
-            read={read}
-            understood={understood}
-            onReadChange={setRead}
-            onUnderstoodChange={setUnderstood}
-          />
-        </Card>
-
-        <div className="flex flex-col gap-2">
-          <Link
-            to="/compose"
-            className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
-          >
-            Deixar o teu entendimento
-          </Link>
-          <Link
-            to="/explore"
-            className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium"
-          >
-            Ler os entendimentos dos irmãos
-          </Link>
-        </div>
+          </>
+        )}
       </div>
     </AppLayout>
   );

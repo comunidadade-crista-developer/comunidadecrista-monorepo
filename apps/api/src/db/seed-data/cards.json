@@ -1,11 +1,641 @@
 [
   {
+    "slug": "profecias-da-vinda-do-messias",
+    "title": "Profecias da Vinda do Messias",
+    "gospelReference": "Antigo Testamento",
+    "summary": "Profecias do Antigo Testamento que apontam para a vinda do Messias prometido, incluindo a sua genealogia e origem em Belém.",
+    "otReferences": ["Isaías 7:14", "Isaías 9:6-7", "Miquéias 5:2", "Gênesis 3:15", "Gênesis 49:10", "Números 24:17", "Daniel 9:25-26", "Zacarias 9:9"],
+    "ntReferences": ["Mateus 1:1-17"],
+    "orderIndex": 1
+  },
+  {
+    "slug": "anuncio-do-nascimento-de-jesus",
+    "title": "Anúncio do Nascimento de Jesus",
+    "gospelReference": "Lucas 1",
+    "summary": "O anjo Gabriel anuncia a Maria e a Zacarias o nascimento do Messias. Isabel concebe João Batista; Maria concebe Jesus pelo Espírito Santo.",
+    "otReferences": ["Gênesis 3:15", "2 Samuel 7:12-16", "Salmos 132:11", "Isaías 7:14"],
+    "ntReferences": ["Lucas 1:5-80"],
+    "orderIndex": 2
+  },
+  {
     "slug": "o-nascimento-de-jesus",
     "title": "O Nascimento de Jesus",
-    "gospelReference": "Mateus 2",
-    "summary": "O nascimento de Jesus em Belém, cumprindo as profecias do Antigo Testamento sobre o Messias prometido.",
+    "gospelReference": "Mateus 2; Lucas 2",
+    "summary": "O nascimento de Jesus em Belém, cumprindo as profecias do Antigo Testamento sobre o Messias prometido. Visita dos magos e adoração dos pastores.",
     "otReferences": ["Isaías 7:14", "Isaías 9:6-7", "Miquéias 5:2"],
-    "ntReferences": ["Mateus 1:18-25", "Mateus 2:1-12", "Lucas 2:1-20"],
-    "orderIndex": 1
+    "ntReferences": ["Mateus 1:18-25", "Mateus 2:1-12", "Lucas 2:1-20", "João 1:1-14"],
+    "orderIndex": 3
+  },
+  {
+    "slug": "a-fuga-para-o-egito-e-volta",
+    "title": "A Fuga para o Egito e a Volta",
+    "gospelReference": "Mateus 2; Lucas 2",
+    "summary": "José é avisado em sonho para fugir para o Egito e escapar de Herodes. À morte de Herodes, voltam e assentam-se em Nazaré. Jesus aos 12 anos no Templo.",
+    "otReferences": ["Oséias 11:1", "Jeremias 31:15"],
+    "ntReferences": ["Mateus 2:13-23", "Lucas 2:39-52"],
+    "orderIndex": 4
+  },
+  {
+    "slug": "joao-batista",
+    "title": "João Batista",
+    "gospelReference": "Marcos 1; Lucas 3; Mateus 3; João 1",
+    "summary": "João Batista prega no deserto da Judeia, chamando ao arrependimento. Identifica-se como voz que clama no deserto, preparando o caminho do Senhor.",
+    "otReferences": ["Isaías 40:3-5", "Malaquias 3:1"],
+    "ntReferences": ["Marcos 1:1-8", "Lucas 3:1-20", "Mateus 3:1-12", "João 1:15-34"],
+    "orderIndex": 5
+  },
+  {
+    "slug": "o-batismo-e-a-tentacao-de-jesus",
+    "title": "O Batismo e a Tentação de Jesus",
+    "gospelReference": "Mateus 3-4; Marcos 1; Lucas 3-4",
+    "summary": "Jesus é batizado por João no Jordão, e o Espírito desce sobre Ele. É levado ao deserto onde resiste às tentações de Satanás durante 40 dias.",
+    "otReferences": ["Deuteronômio 6:13", "Deuteronômio 8:3", "Deuteronômio 6:16", "Salmos 2:7", "Isaías 42:1"],
+    "ntReferences": ["Mateus 3:13-17", "Mateus 4:1-11", "Lucas 3:21-22", "Lucas 4:1-13", "Marcos 1:9-13"],
+    "orderIndex": 6
+  },
+  {
+    "slug": "os-primeiros-discipulos",
+    "title": "Os Primeiros Discípulos",
+    "gospelReference": "João 1",
+    "summary": "André, Filipe, Pedro e outros seguem Jesus. Jesus chama os primeiros discípulos com as palavras 'Vinde e vede'.",
+    "otReferences": [],
+    "ntReferences": ["João 1:35-51", "Mateus 4:18-22", "Marcos 1:16-20", "Lucas 5:1-11"],
+    "orderIndex": 7
+  },
+  {
+    "slug": "jesus-transforma-agua-em-vinho",
+    "title": "Jesus Transforma Água em Vinho",
+    "gospelReference": "João 2",
+    "summary": "Em Caná da Galileia, Jesus realiza o primeiro sinal, transformando água em vinho durante uma festa de casamento.",
+    "otReferences": [],
+    "ntReferences": ["João 2:1-12"],
+    "orderIndex": 8
+  },
+  {
+    "slug": "a-primeira-pascoa-limpeza-do-templo",
+    "title": "A Primeira Páscoa / Limpeza do Templo",
+    "gospelReference": "João 2",
+    "summary": "Jesus vai a Jerusalém para a Páscoa e expulsa os vendedores do Templo, dizendo 'Destruí este santuário e em três dias o levantarei'.",
+    "otReferences": ["Isaías 56:7", "Jeremias 7:11"],
+    "ntReferences": ["João 2:13-25"],
+    "orderIndex": 9
+  },
+  {
+    "slug": "nicodemos",
+    "title": "Nicodemos",
+    "gospelReference": "João 3",
+    "summary": "Nicodemos, fariseu e doutor da lei, visita Jesus à noite e pergunta sobre o reino. Jesus fala do nascimento de novo e do amor de Deus.",
+    "otReferences": [],
+    "ntReferences": ["João 3:1-21"],
+    "orderIndex": 10
+  },
+  {
+    "slug": "ministerio-na-judeia-joao-batista-testemunha",
+    "title": "Ministério na Judeia / João Batista Testemunha",
+    "gospelReference": "João 3",
+    "summary": "Jesus e seus discípulos batizam na Judeia. João Batista declara 'Ele tem de crescer, mas eu tenho de diminuir'.",
+    "otReferences": [],
+    "ntReferences": ["João 3:22-36"],
+    "orderIndex": 11
+  },
+  {
+    "slug": "a-mulher-samaritana",
+    "title": "A Mulher Samaritana",
+    "gospelReference": "João 4",
+    "summary": "Jesus conversa com a mulher samaritana junto ao poço de Jacó, falando da água viva. Muitos samaritanos creem nEle.",
+    "otReferences": [],
+    "ntReferences": ["João 4:1-42"],
+    "orderIndex": 12
+  },
+  {
+    "slug": "cura-do-filho-do-oficial-de-cafarnaum",
+    "title": "Cura do Filho do Oficial de Cafarnaum",
+    "gospelReference": "João 4",
+    "summary": "Jesus cura à distância o filho do oficial real de Cafarnaum, dizendo 'Vai, o teu filho vive'. Segundo sinal em Caná.",
+    "otReferences": [],
+    "ntReferences": ["João 4:43-54"],
+    "orderIndex": 13
+  },
+  {
+    "slug": "jesus-e-rejeitado-em-nazare",
+    "title": "Jesus é Rejeitado em Nazaré",
+    "gospelReference": "Lucas 4",
+    "summary": "Jesus prega na sinagoga de Nazaré, citando Isaías. A multidão o rejeita e tenta precipitá-lo do penhasco.",
+    "otReferences": ["Isaías 61:1-2"],
+    "ntReferences": ["Lucas 4:14-30"],
+    "orderIndex": 14
+  },
+  {
+    "slug": "a-cura-do-endemoniado-e-da-sogra-de-pedro",
+    "title": "A Cura do Endemoniado e da Sogra de Pedro",
+    "gospelReference": "Marcos 1; Lucas 4; Mateus 8",
+    "summary": "Jesus expulsa um demônio na sinagoga de Cafarnaum e cura a sogra de Pedro da febre. No fim do dia cura muitos enfermos.",
+    "otReferences": [],
+    "ntReferences": ["Marcos 1:21-35", "Lucas 4:31-44", "Mateus 8:14-17"],
+    "orderIndex": 15
+  },
+  {
+    "slug": "a-cura-de-um-leproso",
+    "title": "A Cura de um Leproso",
+    "gospelReference": "Marcos 1; Mateus 8; Lucas 5",
+    "summary": "Um leproso se prostra diante de Jesus e pede ser limpo. Jesus estende a mão, toca-o e diz 'Quero, fica limpo'. A lepra desaparece imediatamente.",
+    "otReferences": ["Levítico 13:1-45", "Levítico 14:1-9"],
+    "ntReferences": ["Mateus 8:1-4", "Marcos 1:40-45", "Lucas 5:12-16"],
+    "orderIndex": 16
+  },
+  {
+    "slug": "a-cura-de-um-paralitico",
+    "title": "A Cura de um Paralítico",
+    "gospelReference": "Marcos 2; Mateus 9; Lucas 5",
+    "summary": "Quatro homens abrem o telhado e descem um paralítico diante de Jesus. Jesus perdoa os seus pecados e depois manda 'Levanta-te, toma a tua maca e vai para casa'.",
+    "otReferences": [],
+    "ntReferences": ["Marcos 2:1-12", "Mateus 9:1-8", "Lucas 5:17-26"],
+    "orderIndex": 17
+  },
+  {
+    "slug": "a-vocacao-de-mateus",
+    "title": "A Vocação de Mateus",
+    "gospelReference": "Mateus 9; Marcos 2; Lucas 5",
+    "summary": "Jesus passa e vê Mateus (Levi) sentado no banco dos impostos. Diz-lhe 'Segue-me'. Mateus deixa tudo e o segue. Jesus o recebe à mesa com publicanos e pecadores.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 9:9-13", "Marcos 2:13-17", "Lucas 5:27-32"],
+    "orderIndex": 18
+  },
+  {
+    "slug": "o-jejum",
+    "title": "O Jejum",
+    "gospelReference": "Lucas 5; Marcos 2; Mateus 9",
+    "summary": "Os discípulos de João e os fariseus perguntam por que os discípulos de Jesus não jejuam. Jesus responde com as parábolas do pano novo e do vinho novo.",
+    "otReferences": ["Levítico 16:29-31", "Isaías 58:3-9"],
+    "ntReferences": ["Lucas 5:33-39", "Marcos 2:18-22", "Mateus 9:14-17"],
+    "orderIndex": 19
+  },
+  {
+    "slug": "jesus-e-o-senhor-do-sabado",
+    "title": "Jesus é o Senhor do Sábado",
+    "gospelReference": "Lucas 6; Marcos 2; Mateus 12",
+    "summary": "Os discípulos colhem espigas no sábado. Os fariseus os acusam. Jesus responde: 'O sábado foi feito por causa do homem, e não o homem por causa do sábado'.",
+    "otReferences": ["Êxodo 20:8-11", "Deuteronômio 5:12-15"],
+    "ntReferences": ["Lucas 6:1-5", "Marcos 2:23-28", "Mateus 12:1-8"],
+    "orderIndex": 20
+  },
+  {
+    "slug": "a-cura-da-mao-seca-no-sabado",
+    "title": "A Cura da Mão Seca no Sábado",
+    "gospelReference": "Mateus 12; Marcos 3; Lucas 6",
+    "summary": "Na sinagoga no sábado, Jesus manda um homem de mão seca estendê-la. É curado. Os fariseus saem e conspiram contra Jesus.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 12:9-14", "Marcos 3:1-6", "Lucas 6:6-11"],
+    "orderIndex": 21
+  },
+  {
+    "slug": "a-cura-no-tanque-de-betesda",
+    "title": "A Cura no Tanque de Betesda (2.ª Páscoa)",
+    "gospelReference": "João 5",
+    "summary": "Em Jerusalém, junto ao tanque de Betesda, Jesus cura um homem enfermo há 38 anos: 'Levanta-te, toma a tua cama e anda'. Os judeus perseguem Jesus por curar no sábado.",
+    "otReferences": [],
+    "ntReferences": ["João 5:1-47"],
+    "orderIndex": 22
+  },
+  {
+    "slug": "jesus-nomeia-os-doze-apostolos",
+    "title": "Jesus Nomeia os Doze Apóstolos",
+    "gospelReference": "Mateus 10; Marcos 3; Lucas 6",
+    "summary": "Jesus sobe ao monte, passa a noite em oração e escolhe doze homens, a quem chama apóstolos, para estarem com Ele e serem enviados a pregar.",
+    "otReferences": ["Ezequiel 47:21-23", "Zacarias 12:1-6"],
+    "ntReferences": ["Mateus 10:1-4", "Marcos 3:13-19", "Lucas 6:12-16"],
+    "orderIndex": 23
+  },
+  {
+    "slug": "sermao-do-monte",
+    "title": "Sermão do Monte / Sermão da Planície",
+    "gospelReference": "Mateus 5-7; Lucas 6",
+    "summary": "O grande discurso de Jesus: as Bem-aventuranças, o Pai-Nosso, o amor aos inimigos, a oração, o juízo e as parábolas da casa sobre a rocha e das duas portas.",
+    "otReferences": ["Salmos 1:1-3", "Salmos 37:1-11", "Salmos 51:1-2", "Deuteronômio 6:4-5", "Levítico 19:18"],
+    "ntReferences": ["Mateus 5:1-7:29", "Lucas 6:20-49"],
+    "orderIndex": 24
+  },
+  {
+    "slug": "a-cura-do-servo-do-centuriao",
+    "title": "A Cura do Servo do Centurião",
+    "gospelReference": "Mateus 8; Lucas 7",
+    "summary": "Um centurião romano pede a Jesus que cure o seu servo. Jesus admira a sua fé: 'Em Israel não encontrei tamanha fé'. O servo é curado à distância.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 8:5-13", "Lucas 7:1-10"],
+    "orderIndex": 25
+  },
+  {
+    "slug": "a-ressurreicao-do-filho-da-viuva-de-naim",
+    "title": "A Ressurreição do Filho da Viúva de Naim",
+    "gospelReference": "Lucas 7",
+    "summary": "Jesus entra em Naim e encontra um funeral. Um jovem, filho único de uma viúva, é carregado. Jesus toca o caixão e diz 'Jovem, eu te mando: levanta-te'. O morto ressuscita.",
+    "otReferences": ["1 Reis 17:17-24", "2 Reis 4:32-37"],
+    "ntReferences": ["Lucas 7:11-17"],
+    "orderIndex": 26
+  },
+  {
+    "slug": "a-pergunta-de-joao-batista",
+    "title": "A Pergunta de João Batista / O Batista na Prisão",
+    "gospelReference": "Mateus 11; Marcos 6; Lucas 7",
+    "summary": "João Batista, preso por Herodes, envia discípulos a perguntar: 'És tu o que havia de vir, ou esperamos outro?' Jesus responde apontando os milagres. Depois fala da sua grandeza e da morte de João.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 11:1-19", "Marcos 6:17-29", "Lucas 7:18-35"],
+    "orderIndex": 27
+  },
+  {
+    "slug": "a-cura-da-mulher-encurvada-no-sabado",
+    "title": "A Cura da Mulher Encurvada no Sábado",
+    "gospelReference": "Lucas 13",
+    "summary": "Numa sinagoga no sábado, Jesus cura uma mulher encurvada há 18 anos. O chefe da sinagoga o repreende, mas Jesus o chama hipócrita.",
+    "otReferences": [],
+    "ntReferences": ["Lucas 13:10-17"],
+    "orderIndex": 28
+  },
+  {
+    "slug": "a-multiplicacao-dos-cinco-paes",
+    "title": "A Multiplicação dos Cinco Pães e Dois Peixes",
+    "gospelReference": "Mateus 14; Marcos 6; Lucas 9; João 6",
+    "summary": "Jesus multiplica cinco pães e dois peixes para alimentar mais de 5000 homens. Sobram doze cestos. A multidão quer fazê-lo rei, mas Jesus se retira ao monte.",
+    "otReferences": ["2 Reis 4:42-44"],
+    "ntReferences": ["Mateus 14:13-21", "Marcos 6:30-44", "Lucas 9:10-17", "João 6:1-14"],
+    "orderIndex": 29
+  },
+  {
+    "slug": "jesus-anda-sobre-as-aguas",
+    "title": "Jesus Anda sobre as Águas",
+    "gospelReference": "Mateus 14; Marcos 6",
+    "summary": "De noite, Jesus vai ao encontro dos discípulos no barco, andando sobre o mar. Pedro também anda sobre as águas antes de afundar. Jesus o salva e acalma a tempestade.",
+    "otReferences": ["Salmos 77:19", "Salmos 114:3"],
+    "ntReferences": ["Mateus 14:22-33", "Marcos 6:45-52"],
+    "orderIndex": 30
+  },
+  {
+    "slug": "a-transfiguracao",
+    "title": "A Transfiguração",
+    "gospelReference": "Mateus 17; Marcos 9; Lucas 9",
+    "summary": "Jesus sobe ao monte com Pedro, Tiago e João. O seu rosto brilha como o sol e as suas vestes ficam brancas. Moisés e Elias aparecem falando com Ele. Uma voz do céu diz: 'Este é o meu Filho amado, ouvi-o'.",
+    "otReferences": ["Êxodo 24:16", "Deuteronômio 34:10"],
+    "ntReferences": ["Mateus 17:1-8", "Marcos 9:2-8", "Lucas 9:28-36"],
+    "orderIndex": 31
+  },
+  {
+    "slug": "a-cura-do-menino-endemoniado",
+    "title": "A Cura do Menino Endemoniado (Epilético)",
+    "gospelReference": "Mateus 17; Marcos 9; Lucas 9",
+    "summary": "Um pai traz o seu filho endemoniado aos discípulos, que não conseguem curá-lo. Jesus repreende o demônio e cura o menino. Depois ensina: 'Com fé como um grão de mostarda, nada é impossível'.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 17:14-21", "Marcos 9:14-29", "Lucas 9:37-43"],
+    "orderIndex": 32
+  },
+  {
+    "slug": "segunda-predicao-da-paixao",
+    "title": "Segunda Predição da Paixão",
+    "gospelReference": "Mateus 17; Marcos 9; Lucas 9",
+    "summary": "Jesus anuncia pela segunda vez que será entregue aos homens, morto e ressuscitado ao terceiro dia. Os discípulos têm medo, mas perguntam por que os escribas dizem que Elias tem de vir primeiro.",
+    "otReferences": ["Malachas 4:5-6"],
+    "ntReferences": ["Mateus 17:22-23", "Marcos 9:30-32", "Lucas 9:43b-45"],
+    "orderIndex": 33
+  },
+  {
+    "slug": "o-ensinamento-sobre-o-divorcio",
+    "title": "O Ensinamento sobre o Divórcio",
+    "gospelReference": "Mateus 19; Marcos 10",
+    "summary": "Os fariseus perguntam se é lícito repudiar a mulher. Jesus responde: 'O que Deus uniu, o homem não o separe'. Quem se divorciar e casar com outra comete adultério.",
+    "otReferences": ["Gênesis 1:27", "Gênesis 2:24"],
+    "ntReferences": ["Mateus 19:1-12", "Marcos 10:1-12"],
+    "orderIndex": 34
+  },
+  {
+    "slug": "jesus-abencoa-as-criancas",
+    "title": "Jesus Abençoa as Crianças",
+    "gospelReference": "Mateus 19; Marcos 10; Lucas 18",
+    "summary": "As pessoas trazem crianças a Jesus, mas os discípulos as repreendem. Jesus diz: 'Deixai vir a mim os meninos, porque dos tais é o reino de Deus' e as abençoa, pondo-las as mãos.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 19:13-15", "Marcos 10:13-16", "Lucas 18:15-17"],
+    "orderIndex": 35
+  },
+  {
+    "slug": "o-jovem-rico",
+    "title": "O Jovem Rico",
+    "gospelReference": "Mateus 19; Marcos 10; Lucas 18",
+    "summary": "Um jovem pergunta o que deve fazer para ter a vida eterna. Jesus manda-o vender tudo, dar aos pobres e segui-lo. O jovem vai triste porque é muito rico. Jesus diz que é mais fácil um camelo passar pelo fundo de uma agulha.",
+    "otReferences": ["Salmos 15:1-5", "Provérbios 30:8-9"],
+    "ntReferences": ["Mateus 19:16-26", "Marcos 10:17-31", "Lucas 18:18-27"],
+    "orderIndex": 36
+  },
+  {
+    "slug": "terceira-predicao-da-paixao",
+    "title": "Terceira Predição da Paixão",
+    "gospelReference": "Mateus 20; Marcos 10; Lucas 18",
+    "summary": "Subindo a Jerusalém, Jesus anuncia pela terceira vez: 'Seremos entregues aos gentios, será zombado, açoitado e morto, e ao terceiro dia ressuscitará'. Os discípulos ficam pasmos.",
+    "otReferences": ["Isaías 53:3-5"],
+    "ntReferences": ["Mateus 20:17-19", "Marcos 10:32-34", "Lucas 18:31-34"],
+    "orderIndex": 37
+  },
+  {
+    "slug": "a-cura-dos-cegos-de-jerico",
+    "title": "A Cura de Bartimeu / Dois Cegos de Jericó",
+    "gospelReference": "Mateus 20; Marcos 10; Lucas 18",
+    "summary": "Cegos clamam pela misericórdia de Jesus na saída de Jericó. Jesus pergunta 'Que queres que te faça?' — 'Rabi, que eu veja'. São curados e seguem-no pelo caminho.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 20:29-34", "Marcos 10:46-52", "Lucas 18:35-43"],
+    "orderIndex": 38
+  },
+  {
+    "slug": "zaqueu",
+    "title": "Zaqueu",
+    "gospelReference": "Lucas 19",
+    "summary": "Zaqueu, chefe dos publicanos, sobe a uma árvore para ver Jesus. Jesus vai à sua casa. Zaqueu promete restituir o quádruplo e dar metade dos seus bens aos pobres. 'Hoje veio a salvação a esta casa'.",
+    "otReferences": ["Levítico 19:13", "Números 5:6-7"],
+    "ntReferences": ["Lucas 19:1-10"],
+    "orderIndex": 39
+  },
+  {
+    "slug": "a-ressurreicao-de-lazaro",
+    "title": "A Ressurreição de Lázaro",
+    "gospelReference": "João 11",
+    "summary": "Lázaro, amigo de Jesus, está morto há quatro dias. Jesus chora, depois ordena: 'Lázaro, vem para fora'. Lázaro sai vivo do túmulo. Muitos judeus creem, mas os principais conselham matar também Jesus.",
+    "otReferences": ["Ezequiel 37:1-14", "Daniel 12:2"],
+    "ntReferences": ["João 11:1-44"],
+    "orderIndex": 40
+  },
+  {
+    "slug": "a-entrada-triunfal-em-jerusalem",
+    "title": "A Entrada Triunfal em Jerusalém (Domingo de Ramos)",
+    "gospelReference": "Mateus 21; Marcos 11; Lucas 19; João 12",
+    "summary": "Jesus entra em Jerusalém montado num jumentinho, cumprindo Zacarias 9:9. A multidão estende mantos e ramos no caminho, aclamando: 'Hosana ao Filho de Davi! Bendito o que vem em nome do Senhor!'",
+    "otReferences": ["Zacarias 9:9"],
+    "ntReferences": ["Mateus 21:1-11", "Marcos 11:1-11", "Lucas 19:28-40", "João 12:12-19"],
+    "orderIndex": 41
+  },
+  {
+    "slug": "a-maldicao-da-figueira",
+    "title": "A Maldição da Figueira",
+    "gospelReference": "Mateus 21; Marcos 11",
+    "summary": "Jesus, com fome, maldiz uma figueira sem fruto que seca imediatamente. Ensina sobre a fé: 'Tendes fé em Deus... tudo o que pedirdes em oração, crede que o recebestes'.",
+    "otReferences": ["Oséias 9:10", "Joel 1:7"],
+    "ntReferences": ["Mateus 21:18-22", "Marcos 11:12-14, 20-25"],
+    "orderIndex": 42
+  },
+  {
+    "slug": "a-autoridade-questionada",
+    "title": "A Autoridade Questionada / Parábola dos Lavradores Malignos",
+    "gospelReference": "Mateus 21; Marcos 11; Lucas 20",
+    "summary": "Os principais sacerdotes questionam a autoridade de Jesus. Ele responde com a parábola dos lavradores que matam o filho do proprietário: 'A pedra que os edificadores rejeitaram tornou-se a pedra angular'.",
+    "otReferences": ["Salmos 118:22-23", "Isaías 5:1-7"],
+    "ntReferences": ["Mateus 21:23-22:14", "Marcos 11:27-12:12", "Lucas 20:1-19"],
+    "orderIndex": 43
+  },
+  {
+    "slug": "discurso-do-olivete",
+    "title": "Os Últimos Dias no Templo / Discurso do Olivete",
+    "gospelReference": "Mateus 23-25; Marcos 12-13; Lucas 20-21",
+    "summary": "Jesus pronuncia o grande discurso escatológico: a destruição do Templo, os sinais da vinda, a necessidade de vigilância e perseverança. Inclui as parábolas das dez virgens, dos talentos e a descrição do Juízo Final.",
+    "otReferences": ["Daniel 9:24-27", "Daniel 12:1-4", "Zacarias 14:1-9"],
+    "ntReferences": ["Mateus 23:1-25:46", "Marcos 12:38-13:37", "Lucas 20:45-21:36"],
+    "orderIndex": 44
+  },
+  {
+    "slug": "a-trairao-de-judas",
+    "title": "A Traição de Judas",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22; João 13",
+    "summary": "Judas Iscariotes vai aos principais sacerdotes e oferece entregar Jesus por trinta moedas de prata. O Espírito de Satanás o move. Jesus diz na ceia: 'Um de vós me há de trair'.",
+    "otReferences": ["Zacarias 11:12-13"],
+    "ntReferences": ["Mateus 26:14-16", "Marcos 14:10-11", "Lucas 22:3-6", "João 13:21-30"],
+    "orderIndex": 45
+  },
+  {
+    "slug": "gregos-buscam-jesus",
+    "title": "Gregos Buscam Jesus / 'A Hora Chegou'",
+    "gospelReference": "João 12",
+    "summary": "Alguns gregos pedem ver Jesus. Jesus anuncia: 'Chegou a hora de o Filho do Homem ser glorificado'. Fala do grão de trigo que morre para dar fruto e da sua morte como juízo para o mundo.",
+    "otReferences": ["Isaías 6:10", "Isaías 52:13-53:12"],
+    "ntReferences": ["João 12:20-50"],
+    "orderIndex": 46
+  },
+  {
+    "slug": "a-ultima-ceia",
+    "title": "A Última Ceia",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22",
+    "summary": "Na noite da Páscoa, Jesus partilha o pão e o vinho com os discípulos: 'Isto é o meu corpo... este é o meu sangue da nova aliança, derramado por vós'. Anuncia a traição e a negação de Pedro.",
+    "otReferences": ["Êxodo 12:1-14", "Salmos 41:9", "Jeremias 31:31-34"],
+    "ntReferences": ["Mateus 26:17-30", "Marcos 14:12-26", "Lucas 22:7-38"],
+    "orderIndex": 47
+  },
+  {
+    "slug": "a-lavagem-dos-pes",
+    "title": "A Lavagem dos Pés",
+    "gospelReference": "João 13",
+    "summary": "Jesus levanta-se da ceia, envolve-se num lenço e lava os pés dos discípulos. Dá-lhes o exemplo: 'Se eu, sendo Senhor, vos lavei os pés, vós também deveis lavar os pés uns dos outros'.",
+    "otReferences": [],
+    "ntReferences": ["João 13:1-30"],
+    "orderIndex": 48
+  },
+  {
+    "slug": "discurso-de-despedida",
+    "title": "Discurso de Despedida",
+    "gospelReference": "João 14-16",
+    "summary": "Jesus consola os discípulos: 'Eu sou o caminho, a verdade e a vida'. Promete enviar o Espírito Santo (Paráclito). Fala da videira e dos ramos, do amor mútuo e da paz que Ele dá.",
+    "otReferences": [],
+    "ntReferences": ["João 14:1-16:33"],
+    "orderIndex": 49
+  },
+  {
+    "slug": "oracao-sacerdotal",
+    "title": "A Oração Sacerdotal",
+    "gospelReference": "João 17",
+    "summary": "Jesus ergue os olhos ao céu e ora: 'Pai, chegou a hora; glorifica o teu Filho'. Ora por si, pelos discípulos e por todos os que crerão nEle pela palavra deles. Pede unidade: 'Para que todos sejam um, como tu, Pai, és em mim e eu em ti'.",
+    "otReferences": ["Levítico 21:10-23", "Salmos 69:4, 9"],
+    "ntReferences": ["João 17:1-26"],
+    "orderIndex": 50
+  },
+  {
+    "slug": "o-getsemani",
+    "title": "O Getsêmani (Oração no Jardim)",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22; João 18",
+    "summary": "Jesus vai ao jardim de Getsêmani e ora com angústia: 'Pai, se é possível, passe de mim este cálice; todavia, não se faça a minha vontade, mas a tua'. O seu suor torna-se como gotas de sangue. Os discípulos adormecem.",
+    "otReferences": ["Salmos 42:5-6", "Salmos 42:11"],
+    "ntReferences": ["Mateus 26:36-46", "Marcos 14:32-42", "Lucas 22:39-46", "João 18:1"],
+    "orderIndex": 51
+  },
+  {
+    "slug": "a-prisao-de-jesus",
+    "title": "A Prisão de Jesus",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22; João 18",
+    "summary": "Judas chega com uma multidão e beija Jesus como sinal. Pedro corta a orelha de Malco. Jesus cura o servo e diz: 'Deixa o gládio na sua bainha'. Todos os discípulos fogem.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 26:47-56", "Marcos 14:43-52", "Lucas 22:47-53", "João 18:2-12"],
+    "orderIndex": 52
+  },
+  {
+    "slug": "o-julgamento-perante-o-sinedrio",
+    "title": "O Julgamento perante o Sinédrio / Caifás",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22; João 18",
+    "summary": "Os sacerdotes e anciãos interrogam Jesus de noite. Caifás rasga as vestes: 'Blasfemou!'. Condenam-no à morte. Jesus responde: 'A partir d'ora vereis o Filho do Homem assentado à direita do Poder'.",
+    "otReferences": ["Levítico 24:16", "Salmos 110:1"],
+    "ntReferences": ["Mateus 26:57-68", "Marcos 14:53-72", "Lucas 22:54-71", "João 18:13-27"],
+    "orderIndex": 53
+  },
+  {
+    "slug": "a-negacao-de-pedro",
+    "title": "A Negação de Pedro",
+    "gospelReference": "Mateus 26; Marcos 14; Lucas 22; João 18",
+    "summary": "Pedro nega três vezes que conhece Jesus. No instante da terceira negação, um galo canta. Pedro lembra-se das palavras de Jesus e chora amargamente.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 26:69-75", "Marcos 14:66-72", "Lucas 22:54-62", "João 18:15-27"],
+    "orderIndex": 54
+  },
+  {
+    "slug": "o-julgamento-perante-pilatos",
+    "title": "O Julgamento perante Pilatos",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 18-19",
+    "summary": "Pilatos interroga Jesus: 'És tu o Rei dos Judeus?' — 'O meu reino não é deste mundo'. Pilatos não encontra culpa. Oferece Barabás à multidão, que grita 'Crucifica-o!'. Pilatos lava as mãos.",
+    "otReferences": ["Salmos 22:7-8"],
+    "ntReferences": ["Mateus 27:1-2, 11-14, 18-21", "Marcos 15:1-5, 9-11, 15-20", "Lucas 23:1-5, 13, 18-25", "João 18:28-19:16"],
+    "orderIndex": 55
+  },
+  {
+    "slug": "o-julgamento-perante-herodes",
+    "title": "O Julgamento perante Herodes",
+    "gospelReference": "Lucas 23",
+    "summary": "Pilatos envia Jesus a Herodes Antipas, que está em Jerusalém. Herodes o interroga, zomba dele, veste-o de roupa branca e devolve-o a Pilatos. Pilatos e Herodes tornam-se amigos naquele dia.",
+    "otReferences": [],
+    "ntReferences": ["Lucas 23:6-12"],
+    "orderIndex": 56
+  },
+  {
+    "slug": "a-flagelacao-e-a-coroa-de-espinhos",
+    "title": "A Flagelação e a Coroa de Espinhos",
+    "gospelReference": "Mateus 27; Marcos 15; João 19",
+    "summary": "Os soldados açoitam Jesus, coroam-no de espinhos, vestem-no de púrpura e batem-no na cabeça, zombando: 'Salve, Rei dos Judeus!'. Pilatos o apresenta à multidão: 'Eis o homem!' (Ecce Homo).",
+    "otReferences": ["Isaías 50:6"],
+    "ntReferences": ["Mateus 27:26-31", "Marcos 15:15-20", "João 19:1-5"],
+    "orderIndex": 57
+  },
+  {
+    "slug": "o-caminho-do-calvario",
+    "title": "O Caminho do Calvário (Vía Dolorosa)",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 19",
+    "summary": "Jesus carrega a sua cruz ao lugar chamado Calvário (Gólgota). Simão Cirineu é forçado a ajudar. No caminho, Jesus consola as mulheres de Jerusalém: 'Filhas de Jerusalém, não choreis por mim'.",
+    "otReferences": ["Isaías 53:4"],
+    "ntReferences": ["Mateus 27:32", "Marcos 15:21", "Lucas 23:26-32", "João 19:17"],
+    "orderIndex": 58
+  },
+  {
+    "slug": "a-crucificacao",
+    "title": "A Crucificação",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 19",
+    "summary": "Jesus é pregado na cruz entre dois ladrões. Dividem as suas vestes por sorteio, cumprindo o Salmo 22. Um ladrão o insulta, o outro pede: 'Jesus, lembra-te de mim quando entrares no teu reino'.",
+    "otReferences": ["Salmos 22:16-18", "Isaías 53:12"],
+    "ntReferences": ["Mateus 27:33-50", "Marcos 15:22-41", "Lucas 23:33-46", "João 19:18-37"],
+    "orderIndex": 59
+  },
+  {
+    "slug": "a-morte-de-jesus",
+    "title": "A Morte de Jesus / O Véu Rasgado",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 19",
+    "summary": "Às três horas, Jesus clama: 'Eli, Eli, lamá sabactâni?' (Meu Deus, por que me abandonaste?). Depois: 'Está consummado!' (Tetelestai). O véu do Templo se rasga de alto a baixo, a terra treme e as rochas se fendem.",
+    "otReferences": ["Salmos 22:1", "Salmos 31:6", "Joel 2:30-31"],
+    "ntReferences": ["Mateus 27:47-54", "Marcos 15:37-38", "Lucas 23:44-46", "João 19:28-30"],
+    "orderIndex": 60
+  },
+  {
+    "slug": "a-confissao-do-centuriao",
+    "title": "A Confissão do Centurião",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23",
+    "summary": "O centurião romano, vendo Jesus morrer, declara: 'Verdadeiramente este era Filho de Deus'. Cumpre a profecia de que os gentios crerão.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 27:54", "Marcos 15:39", "Lucas 23:47"],
+    "orderIndex": 61
+  },
+  {
+    "slug": "as-mulheres-ao-pe-da-cruz",
+    "title": "As Mulheres ao Pé da Cruz / João Junto à Cruz",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 19",
+    "summary": "Maria, a mãe de Jesus, e Maria Madalena estão ao pé da cruz. Jesus diz à sua mãe: 'Mulher, eis o teu filho', e a João: 'Eis a tua mãe'. João a recebe em sua casa.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 27:55-56", "Marcos 15:40-41", "Lucas 23:49", "João 19:25-27"],
+    "orderIndex": 62
+  },
+  {
+    "slug": "a-sepultura-de-jesus",
+    "title": "A Sepultura de Jesus",
+    "gospelReference": "Mateus 27; Marcos 15; Lucas 23; João 19",
+    "summary": "José de Arimateia pede o corpo a Pilatos. Com Nicodemos, enrolam-no em lençóis com mirra e aloés e o põem num sepulcro novo, cortado na rocha. Rolam uma pedra à entrada.",
+    "otReferences": ["Êxodo 30:23"],
+    "ntReferences": ["Mateus 27:57-61", "Marcos 15:42-47", "Lucas 23:50-56", "João 19:38-42"],
+    "orderIndex": 63
+  },
+  {
+    "slug": "os-guardas-no-tumulo",
+    "title": "Os Guardas no Túmulo",
+    "gospelReference": "Mateus 27",
+    "summary": "Os principais sacerdotes pedem a Pilatos que guarde o túmulo, temendo que os discípulos roubem o corpo. Pilatos manda pôr selo e guarda. (Exclusivo de Mateus.)",
+    "otReferences": [],
+    "ntReferences": ["Mateus 27:62-66"],
+    "orderIndex": 64
+  },
+  {
+    "slug": "o-tumulo-vazio",
+    "title": "O Túmulo Vazio (Manhã do 3.º Dia)",
+    "gospelReference": "Mateus 28; Marcos 16; Lucas 24; João 20",
+    "summary": "Ao raiar do primeiro dia da semana, Maria Madalena e outras mulheres vão ao túmulo. Um anjo faz rolar a pedra e anuncia: 'Não está aqui, ressuscitou como tinha dito'. As mulheres correm para anunciar aos discípulos.",
+    "otReferences": ["Salmos 16:10", "Isaías 25:8"],
+    "ntReferences": ["Mateus 28:1-8", "Marcos 16:1-8", "Lucas 24:1-12", "João 20:1-10"],
+    "orderIndex": 65
+  },
+  {
+    "slug": "apariicao-a-maria-madalena",
+    "title": "Aparição a Maria Madalena",
+    "gospelReference": "Mateus 28; João 20",
+    "summary": "Jesus aparece a Maria Madalena no jardim. Ela o toma por jardineiro. Ele chama-a pelo nome: 'Maria!'. Ela responde 'Raboni!' (Meu Senhor). Ele manda: 'Não me segures, porque ainda não subi para o meu Pai'.",
+    "otReferences": [],
+    "ntReferences": ["Mateus 28:9-10", "João 20:11-18"],
+    "orderIndex": 66
+  },
+  {
+    "slug": "apariicao-no-caminho-de-emaus",
+    "title": "Aparição no Caminho de Emaús",
+    "gospelReference": "Lucas 24",
+    "summary": "Dois discípulos caminham para Emaús, tristes. Jesus se aproxima e lhes explica as Escrituras. Ao partir o pão, os seus olhos se abrem e o reconhecem. Ele desaparece. Correm de volta a Jerusalém.",
+    "otReferences": [],
+    "ntReferences": ["Lucas 24:13-35"],
+    "orderIndex": 67
+  },
+  {
+    "slug": "apariicao-aos-onze",
+    "title": "Aparição aos Onze (Tomás Ausente)",
+    "gospelReference": "Mateus 28; Marcos 16; Lucas 24; João 20",
+    "summary": "Jesus aparece aos onze reunidos, portas fechadas: 'A paz esteja convosco'. Mostra as mãos e os pés. Come peixe diante deles. Dá-lhes o Espírito Santo e a missão: 'Ide por todo o mundo e pregai o evangelho a toda criatura'.",
+    "otReferences": ["Salmos 2:8"],
+    "ntReferences": ["Mateus 28:16-20", "Marcos 16:14-18", "Lucas 24:36-49", "João 20:19-23"],
+    "orderIndex": 68
+  },
+  {
+    "slug": "apariicao-a-tome",
+    "title": "Aparição a Tomé",
+    "gospelReference": "João 20",
+    "summary": "Oito dias depois, Jesus aparece novamente com Tomé presente. Diz-lhe: 'Estende aqui o teu dedo e vê as minhas mãos'. Tomé responde: 'Senhor meu e Deus meu!' Jesus: 'Bem-aventurados os que não viram e creram'.",
+    "otReferences": [],
+    "ntReferences": ["João 20:24-29"],
+    "orderIndex": 69
+  },
+  {
+    "slug": "apariicao-no-mar-de-tiberiades",
+    "title": "Aparição no Mar de Tiberíades / Pedro 'Senhor, Sim'",
+    "gospelReference": "João 21",
+    "summary": "Sete discípulos pescam a noite toda sem nada. Jesus aparece na praia e diz: 'Arrojai a rede do lado direito'. Pescam 153 peixes. À beira do fogo, Jesus pergunta três vezes a Pedro: 'Simão, filho de João, amas-me mais do que estes?' — 'Senhor, tu sabes tudo; tu sabes que eu te amo'.",
+    "otReferences": ["Ezequiel 34:15-16"],
+    "ntReferences": ["João 21:1-23"],
+    "orderIndex": 70
+  },
+  {
+    "slug": "a-ascensao",
+    "title": "A Ascensão",
+    "gospelReference": "Lucas 24; Marcos 16; Atos 1",
+    "summary": "Jesus leva os discípulos a Betânia, ergue as mãos e os abençoa. Enquanto os abençoa, é elevado ao céu. Eles o adoram e voltam a Jerusalém com grande alegria, permanecendo no cenáculo esperando o Espírito Santo.",
+    "otReferences": ["Salmos 110:1", "Daniel 7:13-14"],
+    "ntReferences": ["Lucas 24:50-53", "Marcos 16:19-20", "Atos 1:6-11"],
+    "orderIndex": 71
   }
-]
+]   

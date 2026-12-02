@@ -10,7 +10,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <div className="flex flex-col items-center gap-2">
           <span className="inline-flex items-center justify-center w-14 h-14 rounded-full"
             aria-hidden>
-            <img src="/favicon.svg" alt="Logo" className="w-full h-full" />
+            <img src="/favicon.png" alt="Logo" className="w-full h-full" />
           </span>   
           <h1 className="font-serif text-[length:var(--fs-2xl)]">Comunidade Cristã</h1>
         </div>
