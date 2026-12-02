@@ -3,7 +3,7 @@ export const TERMS_SECTIONS = [
     number: '1',
     title: 'Identificação',
     body: [
-      'Comunidade Cristã é um projeto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers. O código-fonte está disponível em https://github.com/gekko-dreamers/comunidade-crista sob a licença AGPL-3.0.',
+      'Comunidade Cristã é um projeto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers. O código-fonte está disponível em https://github.com/comunidadade-crista-developer/comunidadecrista-monorepo sob a licença AGPL-3.0.',
     ],
   },
   {

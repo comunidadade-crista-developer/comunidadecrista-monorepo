@@ -12,10 +12,9 @@ export function Header() {
     >
       <Link to="/home" className="flex items-center gap-2 min-w-0">
         <span
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] text-[length:var(--fs-sm)] font-semibold"
-          aria-hidden
-        >
-          ✝
+          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color:var(--color-primary)]"
+          aria-hidden >
+          <img src="/favicon.svg" alt="Logo" className="w-full h-full" />
         </span>
         <span className="truncate font-medium text-[length:var(--fs-base)]">Comunidade Cristã</span>
       </Link>

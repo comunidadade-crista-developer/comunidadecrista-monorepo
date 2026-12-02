@@ -110,7 +110,6 @@ function AboutPage() {
         <p>
           Vê também:{' '}
           <Link to="/terms">Termos</Link>, <Link to="/privacy">Privacidade</Link>,{' '}
-          <Link to="/contribute">Contribuir</Link>.
         </p>
       </div>
     </LegalLayout>

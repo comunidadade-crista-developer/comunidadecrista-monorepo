@@ -69,7 +69,7 @@ export const PRIVACY_SECTIONS = [
       '8.1. Acesso: podes ver todos os teus dados no perfil.',
       '8.2. Rectificação: podes alterar nome de utilizador.',
       '8.3. Apagamento: podes apagar a conta no perfil.',
-      '8.4. Reclamação: contacta-nos por email. Se residires na UE, podes também apresentar reclamação à autoridade de protecção de dados do teu país (em Portugal, a CNPD).',
+      '8.4. Reclamação: contacta-nos por email.',
     ],
   },
   {

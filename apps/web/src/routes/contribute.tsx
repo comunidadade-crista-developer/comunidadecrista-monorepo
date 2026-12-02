@@ -132,7 +132,7 @@ function ContributePage() {
               </li>
               <li>
                 <strong>Alternativa imediata</strong>: usa a aplicação, partilha com a tua
-                igreja, reporta bugs. Vale mais do que dinheiro neste momento.
+                igreja, reporta bugs.
               </li>
             </ul>
             <p className="mt-3 text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
