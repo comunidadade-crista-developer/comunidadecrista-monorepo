@@ -1,0 +1,32 @@
+import { ListPostsResponse } from '@comunidade/shared';
+import type { z } from 'zod';
+import { apiRequest } from './client';
+
+export type Post = z.infer<typeof ListPostsResponse>['posts'][number];
+export type PostFilter = 'recent' | 'top' | 'liked';
+export type PostCategory = 'entendimento' | 'ensinamento' | 'letra_cancao';
+
+export interface FetchPostsParams {
+  filter?: PostFilter;
+  category?: PostCategory;
+  gospelCardId?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface PostsPage {
+  posts: Post[];
+  nextCursor: string | null;
+}
+
+export async function fetchPosts(params: FetchPostsParams = {}): Promise<PostsPage> {
+  const search = new URLSearchParams();
+  if (params.filter) search.set('filter', params.filter);
+  if (params.category) search.set('category', params.category);
+  if (params.gospelCardId) search.set('gospelCardId', params.gospelCardId);
+  if (params.cursor) search.set('cursor', params.cursor);
+  if (params.limit) search.set('limit', String(params.limit));
+
+  const qs = search.toString();
+  return apiRequest(`/posts${qs ? `?${qs}` : ''}`, { schema: ListPostsResponse });
+}

@@ -1,16 +1,40 @@
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  plugins: [TanStackRouterVite(), react()],
-  build: {
-    // O alvo por omissão do Vite 6 inclui `safari14`, que o esbuild 0.28 já não consegue compilar
-    // (destructuring em Safari <= 14.0, iOS <= 14.4). `safari14.1` (iOS 14.5+, iPhone 6s e
-    // posteriores) é o mínimo que compila; os outros valores abrangem Android antigo.
-    target: ["es2020", "chrome80", "edge80", "firefox78", "safari14.1"],
-  },
- resolve: {
+  plugins: [
+    TanStackRouterVite(),
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.svg'],
+      manifest: {
+        name: 'Comunidade Cristã',
+        short_name: 'CC',
+        description: 'Estudo e partilha dos ensinamentos de Cristo.',
+        theme_color: '#8b5a2b',
+        background_color: '#fafaf9',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '/',
+        icons: [
+          { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api/],
+        cleanupOutdatedCaches: true,
+      },
+      devOptions: {
+        enabled: false,
+      },
+    }),
+  ],
+  resolve: {
     alias: {
       '@': new URL('./src', import.meta.url).pathname,
     },
@@ -18,8 +42,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": {
-        target: "http://localhost:3000",
+      '/api': {
+        target: 'http://localhost:3000',
         changeOrigin: true,
       },
     },

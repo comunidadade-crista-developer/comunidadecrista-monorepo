@@ -1,5 +1,6 @@
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
+import { registerSW } from 'virtual:pwa-register';
 import { createRoot } from 'react-dom/client';
 import { router } from './app/router';
 import { BootstrapGate } from './components/BootstrapGate';
@@ -22,3 +23,7 @@ createRoot(rootEl).render(
     </BootstrapGate>
   </StrictMode>,
 );
+
+if ('serviceWorker' in navigator) {
+  registerSW({ immediate: true });
+}
