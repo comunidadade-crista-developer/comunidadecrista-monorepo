@@ -1,4 +1,5 @@
 import { Check, PenLine } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 export interface StudyCheckboxesProps {
@@ -40,24 +41,21 @@ function Checkbox({
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
-  icon: React.ReactNode;
+  icon: ReactNode;
   label: string;
 }) {
   return (
-    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="inline-flex items-center gap-2 bg-transparent text-left select-none cursor-pointer"
+    >
       <span
-        role="checkbox"
-        aria-checked={checked}
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === ' ' || e.key === 'Enter') {
-            e.preventDefault();
-            onChange(!checked);
-          }
-        }}
-        onClick={() => onChange(!checked)}
+        aria-hidden
         className={cn(
-          'inline-flex items-center justify-center w-6 h-6 rounded-[var(--radius-sm)] border transition-colors',
+          'inline-flex items-center justify-center w-6 h-6 rounded-[var(--radius-sm)] border transition-colors shrink-0',
           checked
             ? 'bg-[color:var(--color-primary)] border-[color:var(--color-primary)] text-[color:var(--color-primary-fg)]'
             : 'border-[color:var(--color-border)] bg-[color:var(--color-surface)]',
@@ -66,6 +64,6 @@ function Checkbox({
         {checked && icon}
       </span>
       <span className="text-[length:var(--fs-sm)]">{label}</span>
-    </label>
+    </button>
   );
 }

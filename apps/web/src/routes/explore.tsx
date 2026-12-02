@@ -46,7 +46,7 @@ function ExplorePage() {
           onChange={setFilter}
           ariaLabel="Filtrar partilhas"
         />
-
+x 
         <PostList
           posts={posts}
           loading={query.isLoading}

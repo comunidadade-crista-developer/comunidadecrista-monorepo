@@ -2,11 +2,13 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@ta
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { authCache } from '@/lib/auth/authCache';
 import { ToastProvider } from '@/components/Toast';
 import { TooltipProvider } from '@/components/Tooltip';
 
 function handleSessionExpired(err: unknown) {
   if (err instanceof ApiError && err.code === 'session_expired') {
+    authCache.clear();
     useAuthStore.getState().clear();
   }
 }

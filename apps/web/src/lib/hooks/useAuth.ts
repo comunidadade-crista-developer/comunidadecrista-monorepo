@@ -1,13 +1,20 @@
-import type { RegisterRequest, UserPublic } from '@comunidade/shared';
+import type { UserPublic as UserPublicSchema, RegisterRequest } from '@comunidade/shared';
 import { useCallback } from 'react';
 import * as authApi from '../api/auth';
+import { authCache } from '../auth/authCache';
 import { tokenStorage } from '../auth/tokenStorage';
 import { useAuthStore } from '../stores/authStore';
+
+type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
 
 export interface RegisterResult {
   recoveryCode: string;
   recoveryCodeWarning: string;
   user: UserPublic;
+}
+
+function isNetworkError(err: unknown): boolean {
+  return err instanceof TypeError;
 }
 
 export function useAuth() {
@@ -27,12 +34,23 @@ export function useAuth() {
       await tokenStorage.setRefresh(newRefresh);
 
       const { user } = await authApi.me();
-      useAuthStore.getState().setAuthenticated(
-        { id: user.id, username: user.username, role: user.role },
-        accessToken,
-      );
-    } catch {
+      const publicUser: UserPublic = {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+      };
+      authCache.set(publicUser);
+      useAuthStore.getState().setAuthenticated(publicUser, accessToken);
+    } catch (err) {
+      if (isNetworkError(err)) {
+        const cached = authCache.get();
+        if (cached) {
+          useAuthStore.getState().setAuthenticated(cached, '');
+          return;
+        }
+      }
       await tokenStorage.clear();
+      authCache.clear();
       useAuthStore.getState().setUnauthenticated();
     }
   }, []);
@@ -41,6 +59,7 @@ export function useAuth() {
     const res = await authApi.login(username, password);
     await tokenStorage.setAccess(res.accessToken);
     await tokenStorage.setRefresh(res.refreshToken);
+    authCache.set(res.user);
     useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
     return res;
   }, []);
@@ -50,6 +69,7 @@ export function useAuth() {
       const res = await authApi.register(payload);
       await tokenStorage.setAccess(res.accessToken);
       await tokenStorage.setRefresh(res.refreshToken);
+      authCache.set(res.user);
       useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
       return {
         recoveryCode: res.recoveryCode,
@@ -62,14 +82,14 @@ export function useAuth() {
 
   const logout = useCallback(async () => {
     const refreshToken = await tokenStorage.getRefresh();
-    // Limpar localmente mesmo se o servidor falhar
     await tokenStorage.clear();
+    authCache.clear();
     useAuthStore.getState().clear();
     if (refreshToken) {
       try {
         await authApi.logout(refreshToken);
       } catch {
-        /* offline ou servidor em baixo — local já está limpo */
+        /* offline ou servidor em baixo */
       }
     }
   }, []);

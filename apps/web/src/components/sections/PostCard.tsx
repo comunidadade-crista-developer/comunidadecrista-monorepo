@@ -49,7 +49,7 @@ export function PostCard({
   const authorName = post.author?.username ?? '[removido]';
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card className="flex flex-col gap-3" data-testid="post-card">
       <header className="flex items-center gap-3">
         <Avatar username={authorName} size="md" />
         <div className="flex-1 min-w-0">

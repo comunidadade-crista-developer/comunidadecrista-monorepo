@@ -11,7 +11,10 @@
     "lint": "eslint src --max-warnings 0",
     "test": "echo 'no unit tests yet' && exit 0",
     "test:ci": "echo 'no unit tests yet' && exit 0",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:auth": "playwright test auth.spec.ts",
+    "test:e2e:offline": "playwright test offline.spec.ts"
   },
   "dependencies": {
     "@comunidade/shared": "workspace:*",
