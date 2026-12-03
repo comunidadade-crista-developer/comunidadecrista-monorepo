@@ -7,16 +7,41 @@ export interface CachedCard extends GospelCard {
 }
 
 export interface CachedFeed {
-  key: string;             // PK: `${filter}|${category}|${cardId}|${cursor}`
+  key: string;
   posts: Post[];
   nextCursor: string | null;
   cachedAt: number;
 }
 
 export interface ReadState {
-  slug: string;            // PK = gospel card slug
+  slug: string;
   read: boolean;
   understood: boolean;
+  updatedAt: number;
+}
+
+export type OutboxOpType =
+  | 'post.create'
+  | 'post.delete'
+  | 'post.like'
+  | 'post.unlike'
+  | 'post.report'
+  | 'post.unreport';
+
+export type OutboxStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'rejected';
+
+export interface OutboxOp {
+  id: string;
+  idempotencyKey: string;
+  type: OutboxOpType;
+  payload: Record<string, unknown>;
+  /** Para post.create: post optimista mostrado enquanto pendente. */
+  localPost?: Post;
+  status: OutboxStatus;
+  attempts: number;
+  nextAttemptAt: number;
+  lastError?: { code: string; message?: string };
+  createdAt: number;
   updatedAt: number;
 }
 
@@ -24,12 +49,20 @@ const db = new Dexie('comunidade-crista') as Dexie & {
   cards: EntityTable<CachedCard, 'slug'>;
   feeds: EntityTable<CachedFeed, 'key'>;
   readState: EntityTable<ReadState, 'slug'>;
+  outbox: EntityTable<OutboxOp, 'id'>;
 };
 
 db.version(1).stores({
   cards: 'slug, orderIndex, cachedAt',
   feeds: 'key, cachedAt',
   readState: 'slug, updatedAt',
+});
+
+db.version(2).stores({
+  cards: 'slug, orderIndex, cachedAt',
+  feeds: 'key, cachedAt',
+  readState: 'slug, updatedAt',
+  outbox: 'id, status, nextAttemptAt, createdAt',
 });
 
 export { db };

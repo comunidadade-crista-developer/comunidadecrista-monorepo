@@ -5,10 +5,10 @@ import { Tooltip } from '../Tooltip';
 import { cn } from '@/lib/utils/cn';
 
 export function StatusIndicator() {
-  const { status } = useSyncStatus();
+  const { status, pendingCount, failedCount } = useSyncStatus();
   const { theme, toggle } = useTheme();
 
-  if (status === 'online') {
+  if (status === 'online' && pendingCount === 0) {
     return (
       <Tooltip content={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}>
         <button
@@ -22,20 +22,29 @@ export function StatusIndicator() {
     );
   }
 
-  const meta = {
-    loading: { icon: Loader2, label: 'A carregar', tone: 'muted', spin: true },
-    syncing: { icon: RefreshCw, label: 'A sincronizar', tone: 'info', spin: true },
-    offline: { icon: WifiOff, label: 'Offline', tone: 'warning', spin: false },
-    sync_error: { icon: AlertTriangle, label: 'Falha', tone: 'danger', spin: false },
-  } as const;
+  const isSyncing = status === 'syncing';
+  const isOffline = status === 'offline';
+  const hasFailed = failedCount > 0;
 
-  const { icon: Icon, label, tone, spin } = meta[status];
-  const toneClass = {
-    muted: 'text-[color:var(--color-text-muted)]',
-    info: 'text-[color:var(--color-info)]',
-    warning: 'text-[color:var(--color-warning)]',
-    danger: 'text-[color:var(--color-danger)]',
-  }[tone];
+  let icon = <Loader2 size={16} className="animate-spin" aria-hidden />;
+  let label = 'A sincronizar';
+  let toneClass = 'text-[color:var(--color-info)]';
+
+  if (isOffline) {
+    icon = <WifiOff size={16} aria-hidden />;
+    label = pendingCount > 0 ? `${pendingCount} offline` : 'Offline';
+    toneClass = 'text-[color:var(--color-warning)]';
+  } else if (hasFailed) {
+    icon = <AlertTriangle size={16} aria-hidden />;
+    label = `${failedCount} falharam`;
+    toneClass = 'text-[color:var(--color-danger)]';
+  } else if (isSyncing) {
+    label = pendingCount > 0 ? `A sincronizar (${pendingCount})` : 'A sincronizar';
+  } else if (pendingCount > 0) {
+    icon = <RefreshCw size={16} aria-hidden />;
+    label = `${pendingCount} pendentes`;
+    toneClass = 'text-[color:var(--color-text-muted)]';
+  }
 
   return (
     <div
@@ -43,7 +52,7 @@ export function StatusIndicator() {
       role="status"
       aria-live="polite"
     >
-      <Icon size={16} className={spin ? 'animate-spin' : undefined} aria-hidden />
+      {icon}
       <span className="hidden sm:inline">{label}</span>
     </div>
   );

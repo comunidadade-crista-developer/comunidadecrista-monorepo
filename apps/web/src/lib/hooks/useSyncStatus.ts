@@ -1,17 +1,45 @@
+import { useEffect } from 'react';
+import { useSyncStore, type SyncStatusValue } from '../stores/syncStore';
 import { useOnline } from './useOnline';
 
 export type SyncStatus = 'online' | 'syncing' | 'offline' | 'sync_error';
 
-export function useSyncStatus(): {
+export interface SyncStatusResult {
   status: SyncStatus;
-  outboxCount: number;
+  pendingCount: number;
+  failedCount: number;
   retry: () => void;
-} {
-  // Stub em E7. Implementação real em E10 (outbox Dexie + healthcheck).
-  const online = useOnline();
+}
+
+export function useSyncStatus(): SyncStatusResult {
+  const isOnline = useOnline();
+  const storeStatus = useSyncStore((s) => s.status);
+  const pendingCount = useSyncStore((s) => s.pendingCount);
+  const failedCount = useSyncStore((s) => s.failedCount);
+  const setOnline = useSyncStore((s) => s.setOnline);
+
+  useEffect(() => {
+    setOnline(isOnline);
+  }, [isOnline, setOnline]);
+
+  let status: SyncStatus;
+  if (!isOnline) status = 'offline';
+  else if (storeStatus === 'syncing') status = 'syncing';
+  else if (failedCount > 0) status = 'sync_error';
+  else status = 'online';
+
   return {
-    status: online ? 'online' : 'offline',
-    outboxCount: 0,
-    retry: () => {},
+    status,
+    pendingCount,
+    failedCount,
+    retry: () => {
+      // Import dinâmico para evitar ciclo (syncManager importa store)
+      void import('../sync/syncManager').then(({ syncManager }) => {
+        void syncManager.syncNow();
+      });
+    },
   };
 }
+
+// Export para uso em testes manuais
+export type { SyncStatusValue };

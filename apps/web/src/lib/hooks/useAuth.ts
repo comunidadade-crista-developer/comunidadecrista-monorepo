@@ -4,6 +4,7 @@ import * as authApi from '../api/auth';
 import { authCache } from '../auth/authCache';
 import { tokenStorage } from '../auth/tokenStorage';
 import { useAuthStore } from '../stores/authStore';
+import { syncManager } from '../sync/syncManager';
 
 type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
 
@@ -41,6 +42,7 @@ export function useAuth() {
       };
       authCache.set(publicUser);
       useAuthStore.getState().setAuthenticated(publicUser, accessToken);
+      syncManager.start()
     } catch (err) {
       if (isNetworkError(err)) {
         const cached = authCache.get();
@@ -61,6 +63,7 @@ export function useAuth() {
     await tokenStorage.setRefresh(res.refreshToken);
     authCache.set(res.user);
     useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
+    syncManager.start();
     return res;
   }, []);
 
@@ -71,6 +74,7 @@ export function useAuth() {
       await tokenStorage.setRefresh(res.refreshToken);
       authCache.set(res.user);
       useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
+      syncManager.start();
       return {
         recoveryCode: res.recoveryCode,
         recoveryCodeWarning: res.recoveryCodeWarning,
@@ -81,6 +85,7 @@ export function useAuth() {
   );
 
   const logout = useCallback(async () => {
+    syncManager.stop();
     const refreshToken = await tokenStorage.getRefresh();
     await tokenStorage.clear();
     authCache.clear();
