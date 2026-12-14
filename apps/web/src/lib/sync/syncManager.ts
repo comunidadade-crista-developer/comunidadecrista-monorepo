@@ -28,6 +28,7 @@ export type SyncEvent =
 class SyncManager {
   private started = false;
   private isSyncing = false;
+  private syncRequested = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<Listener>();
   private onlineHandler: (() => void) | null = null;
@@ -62,6 +63,7 @@ class SyncManager {
 
   stop(): void {
     this.started = false;
+    this.syncRequested = false;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -96,13 +98,21 @@ class SyncManager {
   }
 
   async syncNow(): Promise<void> {
-    if (!this.started || this.isSyncing) return;
+    if (!this.started) return;
+
+    if (this.isSyncing) {
+      this.syncRequested = true;
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       useSyncStore.getState().setOnline(false);
       return;
     }
 
+    this.syncRequested = false;
     this.isSyncing = true;
+
     useSyncStore.getState().setStatus('syncing');
     this.emit({ type: 'sync.started' });
 
@@ -140,10 +150,24 @@ class SyncManager {
       useSyncStore.getState().setStatus('error');
       useSyncStore.getState().setLastError(message);
       this.emit({ type: 'sync.failed', error: message });
+
     } finally {
-      this.isSyncing = false;
-      await this.refreshCounts();
-      this.scheduleNext();
+      try {
+        await this.refreshCounts();
+      } finally {
+        this.isSyncing = false;
+
+        const shouldSyncAgain =
+          this.started && this.syncRequested;
+
+        this.syncRequested = false;
+
+        if (shouldSyncAgain) {
+          void this.syncNow();
+        } else {
+          this.scheduleNext();
+        }
+      }
     }
   }
 

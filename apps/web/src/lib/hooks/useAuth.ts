@@ -43,18 +43,23 @@ export function useAuth() {
       authCache.set(publicUser);
       useAuthStore.getState().setAuthenticated(publicUser, accessToken);
       syncManager.start()
+    
     } catch (err) {
       if (isNetworkError(err)) {
         const cached = authCache.get();
+
         if (cached) {
           useAuthStore.getState().setAuthenticated(cached, '');
+          syncManager.start();
           return;
         }
       }
+
       await tokenStorage.clear();
       authCache.clear();
       useAuthStore.getState().setUnauthenticated();
     }
+
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
