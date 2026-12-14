@@ -4,8 +4,13 @@ import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { FilterTabs } from '@/components/content/FilterTabs';
 import { PostList } from '@/components/content/PostList';
+import { ComposerTrigger } from '@/components/compose/ComposerTrigger';
 import { usePosts } from '@/lib/hooks/queries/usePosts';
 import { useAuth } from '@/lib/hooks/useAuth';
+import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
+import { useLikePost } from '@/lib/hooks/mutations/useLikePost';
+import { useDeletePost } from '@/lib/hooks/mutations/useDeletePost';
+import { retryOp, removeOp } from '@/lib/sync/enqueue';
 
 export const Route = createFileRoute('/explore')({
   component: () => (
@@ -20,6 +25,9 @@ type Filter = 'recent' | 'top' | 'liked';
 function ExplorePage() {
   const { isAuthenticated } = useAuth();
   const [filter, setFilter] = useState<Filter>('recent');
+  const pending = usePendingPosts();
+  const like = useLikePost();
+  const del = useDeletePost();
 
   const tabs: { value: Filter; label: string }[] = [
     { value: 'recent', label: 'Mais recente' },
@@ -30,7 +38,6 @@ function ExplorePage() {
   ];
 
   const query = usePosts({ filter });
-
   const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
 
   return (
@@ -40,24 +47,28 @@ function ExplorePage() {
           Comunhão
         </h1>
 
+        <ComposerTrigger />
+
         <FilterTabs
           tabs={tabs}
           value={filter}
           onChange={setFilter}
           ariaLabel="Filtrar partilhas"
         />
-x 
+
         <PostList
           posts={posts}
+          pending={filter === 'recent' ? pending : []}
           loading={query.isLoading}
           error={query.error as Error | null}
-          emptyTitle="Ainda não há partilhas"
-          emptyDescription="Sê o primeiro a partilhar um entendimento."
           hasNextPage={query.hasNextPage}
           isFetchingNextPage={query.isFetchingNextPage}
           onLoadMore={() => query.fetchNextPage()}
           onRetry={() => query.refetch()}
-          readOnly
+          onLike={like}
+          onDelete={del}
+          onPendingRetry={retryOp}
+          onPendingDiscard={removeOp}
         />
       </div>
     </AppLayout>

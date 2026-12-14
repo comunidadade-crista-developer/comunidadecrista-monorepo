@@ -4,10 +4,13 @@ import { EmptyState } from '../EmptyState';
 import { ErrorState } from '../ErrorState';
 import { Skeleton } from '../Skeleton';
 import { PostCard } from '../sections/PostCard';
+import { PendingPostCard } from '../sections/PendingPostCard';
 import type { Post } from '@/lib/api/posts';
+import type { PendingPost } from '@/lib/hooks/usePendingPosts';
 
 export interface PostListProps {
   posts: Post[];
+  pending?: PendingPost[];
   loading?: boolean;
   error?: Error | null;
   emptyTitle?: string;
@@ -16,11 +19,16 @@ export interface PostListProps {
   isFetchingNextPage?: boolean;
   onLoadMore?: () => void;
   onRetry?: () => void;
+  onLike?: (post: Post) => void;
+  onDelete?: (post: Post) => void;
+  onPendingRetry?: (opId: string) => void;
+  onPendingDiscard?: (opId: string) => void;
   readOnly?: boolean;
 }
 
 export function PostList({
   posts,
+  pending = [],
   loading,
   error,
   emptyTitle = 'Sem partilhas ainda',
@@ -29,6 +37,10 @@ export function PostList({
   isFetchingNextPage,
   onLoadMore,
   onRetry,
+  onLike,
+  onDelete,
+  onPendingRetry,
+  onPendingDiscard,
   readOnly,
 }: PostListProps) {
   if (loading) {
@@ -41,19 +53,37 @@ export function PostList({
     );
   }
 
-  if (error) {
+  if (error && posts.length === 0 && pending.length === 0) {
     return <ErrorState onRetry={onRetry} />;
   }
 
-  if (posts.length === 0) {
+  if (posts.length === 0 && pending.length === 0) {
     return <EmptyState icon={Inbox} title={emptyTitle} description={emptyDescription} />;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {posts.map((p) => (
-        <PostCard key={p.id} post={p} readOnly={readOnly} />
+      {pending.map((p) => (
+        <PendingPostCard
+          key={p.opId}
+          post={p.post}
+          status={p.status}
+          error={p.error}
+          onRetry={() => onPendingRetry?.(p.opId)}
+          onDiscard={() => onPendingDiscard?.(p.opId)}
+        />
       ))}
+
+      {posts.map((p) => (
+        <PostCard
+          key={p.id}
+          post={p}
+          readOnly={readOnly}
+          onLike={() => onLike?.(p)}
+          onDelete={() => onDelete?.(p)}
+        />
+      ))}
+
       {hasNextPage && (
         <Button
           variant="secondary"

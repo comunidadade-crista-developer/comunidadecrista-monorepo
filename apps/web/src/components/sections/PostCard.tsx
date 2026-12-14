@@ -1,8 +1,9 @@
-import { Heart, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
 import type { PostPublic } from '@comunidade/shared';
 import { Avatar } from '../Avatar';
 import { Badge } from '../Badge';
 import { Card } from '../Card';
+import { LikeButton } from './LikeButton';
+import { PostMenu } from './PostMenu';
 
 const STATUS_LABEL: Record<
   string,
@@ -31,8 +32,6 @@ export interface PostCardProps {
   showStatus?: boolean;
   readOnly?: boolean;
   onLike?: () => void;
-  onShare?: () => void;
-  onReport?: () => void;
   onDelete?: () => void;
 }
 
@@ -41,8 +40,6 @@ export function PostCard({
   showStatus,
   readOnly,
   onLike,
-  onShare,
-  onReport,
   onDelete,
 }: PostCardProps) {
   const status = STATUS_LABEL[post.status];
@@ -63,15 +60,7 @@ export function PostCard({
             {formatRelative(post.createdAt)}
           </p>
         </div>
-        {!readOnly && post.isMine && (
-          <button
-            onClick={onDelete}
-            aria-label="Apagar partilha"
-            className="p-2 rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
-          >
-            <Trash2 size={16} aria-hidden />
-          </button>
-        )}
+        {!readOnly && <PostMenu isMine={post.isMine} onDelete={onDelete} />}
       </header>
 
       <div>
@@ -82,36 +71,12 @@ export function PostCard({
       </div>
 
       {!readOnly && (
-        <footer className="flex items-center gap-1 pt-2 border-t border-[color:var(--color-border)]">
-          <button
-            onClick={onLike}
-            className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[length:var(--fs-sm)]"
-            aria-pressed={post.isLiked}
-          >
-            <Heart
-              size={16}
-              fill={post.isLiked ? 'currentColor' : 'none'}
-              className={post.isLiked ? 'text-[color:var(--color-primary)]' : undefined}
-              aria-hidden
-            />
-            <span>{post.likesCount}</span>
-          </button>
-          <button
-            onClick={onShare}
-            className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[length:var(--fs-sm)]"
-          >
-            <Share2 size={16} aria-hidden />
-            <span>Partilhar</span>
-          </button>
-          {!post.isMine && (
-            <button
-              onClick={onReport}
-              aria-label="Denunciar"
-              className="px-3 h-9 inline-flex items-center justify-center rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
-            >
-              <MoreHorizontal size={16} aria-hidden />
-            </button>
-          )}
+        <footer className="flex items-center pt-2 border-t border-[color:var(--color-border)]">
+          <LikeButton
+            isLiked={post.isLiked}
+            count={post.likesCount}
+            onToggle={() => onLike?.()}
+          />
         </footer>
       )}
     </Card>

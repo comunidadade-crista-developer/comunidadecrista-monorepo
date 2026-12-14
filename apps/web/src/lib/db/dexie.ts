@@ -65,4 +65,11 @@ db.version(2).stores({
   outbox: 'id, status, nextAttemptAt, createdAt',
 });
 
+db.version(3).stores({
+  cards: 'slug, orderIndex, cachedAt',
+  feeds: 'key, cachedAt',
+  readState: 'slug, updatedAt',
+  outbox: 'id, status, type, nextAttemptAt, createdAt',
+});
+
 export { db };

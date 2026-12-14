@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/Skeleton';
 import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
 import { useCard } from '@/lib/hooks/queries/useCard';
 import { useReadState } from '@/lib/hooks/useReadState';
+import { useComposerStore } from '@/lib/stores/composerStore';
 
 export const Route = createFileRoute('/gospel/$slug')({
   component: StudyPageGuarded,
@@ -25,7 +26,8 @@ function StudyPageGuarded() {
 function StudyPage({ slug }: { slug: string }) {
   const { data: card, isLoading, isError, refetch } = useCard(slug);
   const { read, understood, setRead, setUnderstood } = useReadState(slug);
-
+  const openComposer = useComposerStore((s) => s.open);
+  
   return (
     <AppLayout>
       <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
@@ -76,12 +78,15 @@ function StudyPage({ slug }: { slug: string }) {
             </Card>
 
             <div className="flex flex-col gap-2">
-              <Link
-                to="/compose"
+              <button
+                type="button"
+                onClick={() =>
+                  openComposer({ gospelCardSlug: card.slug, title: card.title })
+                }
                 className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
               >
                 Deixar o teu entendimento
-              </Link>
+              </button>
               <Link
                 to="/explore"
                 search={{ gospelCardId: card.slug } as never}

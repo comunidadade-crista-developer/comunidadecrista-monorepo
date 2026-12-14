@@ -1,9 +1,10 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { authCache } from '@/lib/auth/authCache';
 import { syncManager } from '@/lib/sync/syncManager'
+import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
 import { ToastProvider } from '@/components/Toast';
 import { TooltipProvider } from '@/components/Tooltip';
 
@@ -34,6 +35,13 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
 
+  useEffect(() => {
+    const unsubscribe = subscribeSyncInvalidation(client);
+    return () => {
+      unsubscribe();
+    };
+  }, [client]);
+  
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>

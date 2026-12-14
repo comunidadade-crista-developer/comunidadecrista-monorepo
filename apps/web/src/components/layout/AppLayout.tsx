@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useSidebar } from '@/lib/hooks/useSidebar';
+import { ComposerSheet } from '@/components/compose/ComposerSheet';
 import { Header } from './Header';
 import { Navbar } from './Navbar';
 import { Sidebar } from './Sidebar';
@@ -23,6 +24,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </main>
       </div>
       <Navbar />
+      <ComposerSheet />
     </div>
   );
 }
