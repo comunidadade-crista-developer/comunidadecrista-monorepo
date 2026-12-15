@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import { tokenStorage } from '../auth/tokenStorage';
 import { refreshAccessToken } from './auth';
+import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
 
@@ -23,28 +24,53 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
   signal?: AbortSignal;
   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
   skipAuth?: boolean;
+  /** Não enviar uma operação persistida com credenciais de outra conta. */
+  expectedOwnerId?: string;
 }
 
-let refreshPromise: Promise<string> | null = null;
+// Coalescer refresh apenas para o mesmo token, nunca entre sessões diferentes.
+const refreshes = new Map<string, Promise<string>>();
 
-async function ensureRefreshed(): Promise<string> {
-  if (refreshPromise) return refreshPromise;
+async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
+  const refresh = await tokenStorage.getRefresh();
+  const access = await tokenStorage.getAccess();
+  if (expectedOwnerId && (
+    getActiveOwnerId() !== expectedOwnerId ||
+    accessTokenSubject(access) !== expectedOwnerId
+  )) {
+    throw new ApiError(0, 'account_changed');
+  }
+  if (!refresh) throw new ApiError(401, 'session_expired');
 
-  refreshPromise = (async () => {
+  const existing = refreshes.get(refresh);
+  if (existing) return existing;
+
+  const promise = (async () => {
     try {
-      const { accessToken, refreshToken } = await refreshAccessToken();
-      await tokenStorage.setAccess(accessToken);
-      await tokenStorage.setRefresh(refreshToken);
+      const { accessToken, refreshToken } = await refreshAccessToken(refresh);
+      if (expectedOwnerId && (
+        getActiveOwnerId() !== expectedOwnerId ||
+        accessTokenSubject(accessToken) !== expectedOwnerId
+      )) {
+        throw new ApiError(0, 'account_changed');
+      }
+      if (!tokenStorage.commitRefresh(refresh, accessToken, refreshToken)) {
+        throw new ApiError(0, 'account_changed');
+      }
       return accessToken;
     } catch (err) {
-      await tokenStorage.clear();
+      if (err instanceof ApiError && err.code === 'account_changed') throw err;
+      if (!tokenStorage.clearIfRefreshMatches(refresh)) {
+        throw new ApiError(0, 'account_changed');
+      }
       throw err;
     } finally {
-      refreshPromise = null;
+      refreshes.delete(refresh);
     }
   })();
 
-  return refreshPromise;
+  refreshes.set(refresh, promise);
+  return promise;
 }
 
 export async function apiRequest<TSchema extends z.ZodTypeAny>(
@@ -59,6 +85,12 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
 
     if (!opts.skipAuth) {
       const access = overrideAccess ?? (await tokenStorage.getAccess());
+      if (opts.expectedOwnerId && (
+        getActiveOwnerId() !== opts.expectedOwnerId ||
+        accessTokenSubject(access) !== opts.expectedOwnerId
+      )) {
+        throw new ApiError(0, 'account_changed');
+      }
       if (access) headers.Authorization = `Bearer ${access}`;
     }
 
@@ -76,9 +108,10 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
 
     try {
-      const newAccess = await ensureRefreshed();
+      const newAccess = await ensureRefreshed(opts.expectedOwnerId);
       res = await doFetch(newAccess);
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'account_changed') throw err;
       throw new ApiError(401, 'session_expired');
     }
   }

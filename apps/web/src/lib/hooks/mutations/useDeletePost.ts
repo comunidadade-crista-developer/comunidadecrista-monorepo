@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/Toast';
 import type { Post } from '@/lib/api/posts';
 import { enqueueOp } from '@/lib/sync/enqueue';
+import { useAuthStore } from '@/lib/stores/authStore';
+import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 
 interface PostPage {
   posts: Post[];
@@ -13,8 +15,10 @@ type PostsInfinite = InfiniteData<PostPage>;
 export function useDeletePost() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const ownerId = useAuthStore((s) => s.user?.id ?? null);
 
   return (post: Post) => {
+    if (!ownerId || getActiveOwnerId() !== ownerId) return;
     // Optimistic: remove do feed
     queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
       if (!old) return old;
@@ -28,9 +32,11 @@ export function useDeletePost() {
     });
 
     void enqueueOp({
+      ownerId,
       type: 'post.delete',
       payload: { postId: post.id },
     }).catch(() => {
+      if (getActiveOwnerId() !== ownerId) return;
       toast.push('error', 'Não foi possível apagar.');
     });
   };

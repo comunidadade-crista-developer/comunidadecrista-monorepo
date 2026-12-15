@@ -32,6 +32,8 @@ export type OutboxStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'reject
 
 export interface OutboxOp {
   id: string;
+  /** null: operação legada sem proprietário verificável. */
+  ownerId: string | null;
   idempotencyKey: string;
   type: OutboxOpType;
   payload: Record<string, unknown>;
@@ -71,5 +73,13 @@ db.version(3).stores({
   readState: 'slug, updatedAt',
   outbox: 'id, status, type, nextAttemptAt, createdAt',
 });
+
+// Operações antigas não têm prova de propriedade. Preservá-las, sem reenviar.
+db.version(4).stores({
+  cards: 'slug, orderIndex, cachedAt',
+  feeds: 'key, cachedAt',
+  readState: 'slug, updatedAt',
+  outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
+}).upgrade((tx) => tx.table('outbox').toCollection().modify({ ownerId: null }));
 
 export { db };

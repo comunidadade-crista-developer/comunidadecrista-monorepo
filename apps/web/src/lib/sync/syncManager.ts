@@ -1,5 +1,7 @@
 import type { SyncOperation } from '@comunidade/shared';
 import { ApiError } from '../api/client';
+import { getActiveOwnerId } from '../auth/sessionOwner';
+import { ownedOutbox } from '../db/ownedOutbox';
 import { postSync } from '../api/sync';
 import { db, type OutboxOp } from '../db/dexie';
 import { useSyncStore } from '../stores/syncStore';
@@ -29,6 +31,7 @@ class SyncManager {
   private started = false;
   private isSyncing = false;
   private syncRequested = false;
+  private generation = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<Listener>();
   private onlineHandler: (() => void) | null = null;
@@ -63,6 +66,7 @@ class SyncManager {
 
   stop(): void {
     this.started = false;
+    this.generation += 1;
     this.syncRequested = false;
     if (this.timer) {
       clearTimeout(this.timer);
@@ -76,7 +80,7 @@ class SyncManager {
     this.onlineHandler = null;
     this.offlineHandler = null;
     this.focusHandler = null;
-    this.isSyncing = false;
+    // O ciclo em curso conserva o lock até sair do seu finally.
     useSyncStore.getState().reset();
   }
 
@@ -88,6 +92,7 @@ class SyncManager {
   }
 
   private emit(event: SyncEvent): void {
+    if ('op' in event && (!event.op.ownerId || event.op.ownerId !== getActiveOwnerId())) return;
     for (const l of this.listeners) {
       try {
         l(event);
@@ -97,8 +102,15 @@ class SyncManager {
     }
   }
 
+  private isCurrent(ownerId: string, generation: number): boolean {
+    return this.started && this.generation === generation && getActiveOwnerId() === ownerId;
+  }
+
   async syncNow(): Promise<void> {
     if (!this.started) return;
+    const ownerId = getActiveOwnerId();
+    if (!ownerId) return;
+    const generation = this.generation;
 
     if (this.isSyncing) {
       this.syncRequested = true;
@@ -123,15 +135,18 @@ class SyncManager {
       // Loop até não haver mais batches elegíveis
       // Limite de segurança para não loop infinito em estados estranhos
       for (let i = 0; i < 10; i++) {
-        const batch = await this.pickBatch();
-        if (batch.length === 0) break;
+        if (!this.isCurrent(ownerId, generation)) break;
+        const batch = await this.pickBatch(ownerId);
+        if (batch.length === 0 || !this.isCurrent(ownerId, generation)) break;
 
-        const { applied, rejectedCount, hadError: batchHadError } = await this.processBatch(batch);
+        const { applied, rejectedCount, hadError: batchHadError, sessionChanged } =
+          await this.processBatch(batch, ownerId, generation);
+        if (sessionChanged || !this.isCurrent(ownerId, generation)) break;
         appliedTotal = appliedTotal.concat(applied);
         if (batchHadError) hadError = true;
 
         // Se ainda há mais ops elegíveis, espera 1s antes do próximo batch
-        const more = await this.hasMoreEligible();
+        const more = await this.hasMoreEligible(ownerId);
         if (more) {
           await new Promise((r) => setTimeout(r, BETWEEN_BATCHES_MS));
         } else {
@@ -141,11 +156,13 @@ class SyncManager {
         if (rejectedCount > 0 && !more) break;
       }
 
+      if (!this.isCurrent(ownerId, generation)) return;
       useSyncStore.getState().setLastSyncAt(Date.now());
       useSyncStore.getState().setStatus(hadError ? 'error' : 'idle');
       useSyncStore.getState().setLastError(hadError ? 'Algumas operações falharam' : null);
       this.emit({ type: 'sync.finished', applied: appliedTotal });
     } catch (err) {
+      if (!this.isCurrent(ownerId, generation)) return;
       const message = err instanceof Error ? err.message : String(err);
       useSyncStore.getState().setStatus('error');
       useSyncStore.getState().setLastError(message);
@@ -171,12 +188,11 @@ class SyncManager {
     }
   }
 
-  private async pickBatch(): Promise<OutboxOp[]> {
+  private async pickBatch(ownerId: string): Promise<OutboxOp[]> {
     const now = Date.now();
     // Lê todas as ops em estado não-terminal e filtra elegíveis
-    const candidates = await db.outbox
-      .where('status')
-      .anyOf(['pending', 'failed'])
+    const candidates = await ownedOutbox(ownerId)
+      .filter((op) => op.status === 'pending' || op.status === 'failed')
       .toArray();
     const eligible = candidates
       .filter((op) => isEligible(op, now))
@@ -185,19 +201,23 @@ class SyncManager {
     return eligible;
   }
 
-  private async hasMoreEligible(): Promise<boolean> {
+  private async hasMoreEligible(ownerId: string): Promise<boolean> {
     const now = Date.now();
-    const candidates = await db.outbox
-      .where('status')
-      .anyOf(['pending', 'failed'])
+    const candidates = await ownedOutbox(ownerId)
+      .filter((op) => op.status === 'pending' || op.status === 'failed')
       .toArray();
     return candidates.some((op) => isEligible(op, now));
   }
 
-  private async processBatch(batch: OutboxOp[]): Promise<{
+  private async processBatch(
+    batch: OutboxOp[],
+    ownerId: string,
+    generation: number,
+  ): Promise<{
     applied: string[];
     rejectedCount: number;
     hadError: boolean;
+    sessionChanged?: boolean;
   }> {
     // Marca como syncing
     const now = Date.now();
@@ -222,7 +242,10 @@ class SyncManager {
     let hadError = false;
 
     try {
-      const { results } = await postSync(operations);
+      if (!this.isCurrent(ownerId, generation)) {
+        throw new ApiError(0, 'account_changed');
+      }
+      const { results } = await postSync(operations, ownerId);
 
       for (let i = 0; i < batch.length; i++) {
         const op = batch[i]!;
@@ -239,7 +262,9 @@ class SyncManager {
           case 'duplicate':
             await this.markSynced(op);
             applied.push(op.id);
-            this.emit({ type: 'op.applied', op, result: result.result });
+            if (this.isCurrent(ownerId, generation)) {
+              this.emit({ type: 'op.applied', op, result: result.result });
+            }
             break;
           case 'rejected':
             await this.markRejected(op, {
@@ -247,11 +272,13 @@ class SyncManager {
               message: result.error?.message,
             });
             rejectedCount += 1;
-            this.emit({
-              type: 'op.rejected',
-              op,
-              error: { code: result.error?.code ?? 'rejected', message: result.error?.message },
-            });
+            if (this.isCurrent(ownerId, generation)) {
+              this.emit({
+                type: 'op.rejected',
+                op,
+                error: { code: result.error?.code ?? 'rejected', message: result.error?.message },
+              });
+            }
             break;
           case 'deferred':
             // Reagenda com delay curto
@@ -266,6 +293,19 @@ class SyncManager {
     } catch (err) {
       hadError = true;
       if (err instanceof ApiError) {
+        if (err.code === 'account_changed') {
+          // Não punir a fila por uma troca de sessão; preservar a idempotência.
+          await db.outbox.bulkUpdate(batch.map((op) => ({
+            key: op.id,
+            changes: {
+              status: op.status,
+              attempts: op.attempts,
+              nextAttemptAt: op.nextAttemptAt,
+              updatedAt: Date.now(),
+            },
+          })));
+          return { applied: [], rejectedCount: 0, hadError: false, sessionChanged: true };
+        }
         if (err.status === 429) {
           // Rate limit do /sync — backoff longo
           for (const op of batch) {
@@ -275,7 +315,9 @@ class SyncManager {
               updatedAt: Date.now(),
             });
           }
-          this.emit({ type: 'sync.failed', error: 'rate_limited' });
+          if (this.isCurrent(ownerId, generation)) {
+            this.emit({ type: 'sync.failed', error: 'rate_limited' });
+          }
           return { applied: [], rejectedCount: 0, hadError: true };
         }
         if (err.status === 401) {
@@ -287,7 +329,9 @@ class SyncManager {
               updatedAt: Date.now(),
             });
           }
-          this.emit({ type: 'sync.failed', error: 'session_expired' });
+          if (this.isCurrent(ownerId, generation)) {
+            this.emit({ type: 'sync.failed', error: 'session_expired' });
+          }
           return { applied: [], rejectedCount: 0, hadError: true };
         }
       }
@@ -341,9 +385,15 @@ class SyncManager {
   }
 
   private async refreshCounts(): Promise<void> {
-    const pending = await db.outbox.where('status').anyOf(['pending', 'syncing']).count();
-    const failed = await db.outbox.where('status').equals('failed').count();
-    useSyncStore.getState().setCounts(pending, failed);
+    const ownerId = getActiveOwnerId();
+    const generation = this.generation;
+    if (!ownerId || !this.started) return;
+    const ops = await ownedOutbox(ownerId).toArray();
+    if (!this.isCurrent(ownerId, generation)) return;
+    useSyncStore.getState().setCounts(
+      ops.filter((op) => op.status === 'pending' || op.status === 'syncing').length,
+      ops.filter((op) => op.status === 'failed').length,
+    );
   }
 
   private scheduleNext(): void {

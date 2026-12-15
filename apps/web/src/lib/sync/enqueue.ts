@@ -1,35 +1,54 @@
 import type { Post } from '../api/posts';
+import { getActiveOwnerId } from '../auth/sessionOwner';
 import { db, type OutboxOpType } from '../db/dexie';
 import { syncManager } from './syncManager';
 import { makeOutboxOp } from './outboxHelpers';
 
 export interface EnqueueParams {
+  ownerId: string;
   type: OutboxOpType;
   payload: Record<string, unknown>;
   localPost?: Post;
 }
 
-/** Adiciona op ao outbox e dispara sync imediato (se online). */
+/** Guarda sempre com o proprietário capturado pela acção do utilizador. */
 export async function enqueueOp(params: EnqueueParams): Promise<string> {
+  if (getActiveOwnerId() !== params.ownerId) {
+    throw new Error('Sessão alterada. Inicia sessão novamente.');
+  }
   const op = makeOutboxOp(params);
   await db.outbox.put(op);
   void syncManager.syncNow();
   return op.id;
 }
 
-/** Remove op (após rejeição ou decisão do utilizador). */
+/** Não permite apagar operações de outra conta ou em trânsito. */
 export async function removeOp(id: string): Promise<void> {
-  await db.outbox.delete(id);
+  const ownerId = getActiveOwnerId();
+  if (!ownerId) return;
+  await db.transaction('rw', db.outbox, async () => {
+    const op = await db.outbox.get(id);
+    if (getActiveOwnerId() !== ownerId || op?.ownerId !== ownerId) return;
+    if (op.status !== 'failed' && op.status !== 'rejected') return;
+    await db.outbox.delete(id);
+  });
 }
 
-/** Forçar retry manual. */
+/** Forçar retry manual da própria operação falhada. */
 export async function retryOp(id: string): Promise<void> {
-  await db.outbox.update(id, {
-    status: 'pending',
-    attempts: 0,
-    nextAttemptAt: Date.now(),
-    lastError: undefined,
-    updatedAt: Date.now(),
+  const ownerId = getActiveOwnerId();
+  if (!ownerId) return;
+  await db.transaction('rw', db.outbox, async () => {
+    const op = await db.outbox.get(id);
+    if (getActiveOwnerId() !== ownerId || op?.ownerId !== ownerId) return;
+    if (op.status !== 'failed') return;
+    await db.outbox.update(id, {
+      status: 'pending',
+      attempts: 0,
+      nextAttemptAt: Date.now(),
+      lastError: undefined,
+      updatedAt: Date.now(),
+    });
   });
   void syncManager.syncNow();
 }

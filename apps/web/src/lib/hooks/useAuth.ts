@@ -64,6 +64,7 @@ export function useAuth() {
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await authApi.login(username, password);
+    syncManager.stop();
     await tokenStorage.setAccess(res.accessToken);
     await tokenStorage.setRefresh(res.refreshToken);
     authCache.set(res.user);
@@ -75,6 +76,7 @@ export function useAuth() {
   const register = useCallback(
     async (payload: RegisterRequest): Promise<RegisterResult> => {
       const res = await authApi.register(payload);
+      syncManager.stop();
       await tokenStorage.setAccess(res.accessToken);
       await tokenStorage.setRefresh(res.refreshToken);
       authCache.set(res.user);

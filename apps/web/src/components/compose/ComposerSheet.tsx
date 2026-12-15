@@ -95,6 +95,7 @@ export function ComposerSheet() {
       };
 
       await enqueueOp({
+        ownerId: user.id,
         type: 'post.create',
         payload: {
           category: parsed.data.category,

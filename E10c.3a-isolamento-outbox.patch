@@ -1,0 +1,1046 @@
+diff --git a/apps/web/e2e/account-isolation.spec.ts b/apps/web/e2e/account-isolation.spec.ts
+new file mode 100644
+index 0000000..9c45a75
+--- /dev/null
++++ b/apps/web/e2e/account-isolation.spec.ts
+@@ -0,0 +1,233 @@
++import { expect, test, type Page } from '@playwright/test';
++import { createTestUser, type TestUser } from './helpers';
++
++test.describe.configure({ timeout: 120_000 });
++test.use({ baseURL: 'http://localhost:4173' });
++
++async function signIn(page: Page, user: TestUser) {
++  await page.goto('/login');
++  await page.getByLabel('Nome de utilizador').fill(user.username);
++  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
++  await page.getByRole('button', { name: 'Entrar' }).click();
++  await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
++}
++
++async function login(page: Page, user: TestUser) {
++  await signIn(page, user);
++  await page.goto('/explore');
++  await expect(page.getByRole('heading', { name: 'Comunhão' })).toBeVisible({ timeout: 20_000 });
++}
++
++async function publish(page: Page, title: string) {
++  await page.getByRole('button', { name: /No que estás a pensar/ }).click();
++  await page.getByLabel('Título').fill(title);
++  await page.getByLabel('Conteúdo').fill('Partilha para testar o isolamento da fila.');
++  await page.getByRole('button', { name: 'Publicar' }).click();
++  await expect(page.getByRole('dialog', { name: 'Criar partilha' })).not.toBeVisible();
++}
++
++function publishedPost(page: Page, title: string) {
++  return page.getByTestId('post-card').filter({
++    has: page.getByRole('heading', { name: title, exact: true }),
++  });
++}
++
++// A UI de logout pertence a E11. Simular apenas a perda da sessão local,
++// mantendo o mesmo contexto e o mesmo IndexedDB (não usar clear()).
++async function clearLocalSession(page: Page) {
++  await page.evaluate(() => {
++    localStorage.removeItem('cc:access');
++    localStorage.removeItem('cc:refresh');
++    localStorage.removeItem('cc:user');
++  });
++  await page.reload();
++  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
++}
++
++async function readQueuedPost(page: Page, title: string) {
++  return page.evaluate((title) => new Promise<{
++    id: string;
++    ownerId: string | null;
++    idempotencyKey: string;
++    status: string;
++  } | null>((resolve, reject) => {
++    const open = indexedDB.open('comunidade-crista');
++    open.onupgradeneeded = () => open.transaction?.abort();
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const database = open.result;
++      const tx = database.transaction('outbox', 'readonly');
++      const req = tx.objectStore('outbox').getAll();
++      tx.oncomplete = () => database.close();
++      tx.onerror = () => { database.close(); reject(tx.error); };
++      req.onsuccess = () => {
++        const row = req.result.find((op) => op.payload?.title === title);
++        resolve(row ? {
++          id: row.id,
++          ownerId: row.ownerId,
++          idempotencyKey: row.idempotencyKey,
++          status: row.status,
++        } : null);
++      };
++      req.onerror = () => reject(req.error);
++    };
++  }), title);
++}
++
++// Não observar apenas o texto na UI: inspeccionar também o pedido /sync.
++function syncContainsTitle(request: import('@playwright/test').Request, title: string) {
++  if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/sync') return false;
++  const body = request.postDataJSON() as { operations?: { payload?: { title?: string } }[] };
++  return body.operations?.some((op) => op.payload?.title === title) ?? false;
++}
++
++test.describe('Isolamento da outbox por conta', () => {
++  test('fila de A permanece privada enquanto B publica; A recupera a sua fila', async ({ page, context }) => {
++    const a = await createTestUser();
++    const b = await createTestUser();
++    const titleA = `Owner-A-${crypto.randomUUID()}`;
++    const titleB = `Owner-B-${crypto.randomUUID()}`;
++    await login(page, a);
++    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++    const ownerA = await page.evaluate(() => JSON.parse(localStorage.getItem('cc:user')!).id as string);
++
++    await context.setOffline(true);
++    await publish(page, titleA);
++    await expect(page.getByText(titleA, { exact: true })).toBeVisible({ timeout: 20_000 });
++    await expect(page.getByText('Aguardando envio')).toBeVisible();
++    const original = await readQueuedPost(page, titleA);
++    expect(original).toMatchObject({ ownerId: ownerA, status: 'pending' });
++    expect(original?.idempotencyKey).toBeTruthy();
++
++    await clearLocalSession(page);
++    await context.setOffline(false);
++
++    const wrongAccountRequests: string[] = [];
++    const observe = (request: import('@playwright/test').Request) => {
++      if (syncContainsTitle(request, titleA)) wrongAccountRequests.push(request.url());
++    };
++    page.on('request', observe);
++    await login(page, b);
++    const ownerB = await page.evaluate(() => JSON.parse(localStorage.getItem('cc:user')!).id as string);
++    expect(ownerB).not.toBe(ownerA);
++    await publish(page, titleB);
++    const postB = publishedPost(page, titleB);
++    await expect(postB).toHaveCount(1, { timeout: 20_000 });
++    await expect(postB.getByText(b.username, { exact: true })).toBeVisible();
++    await expect(page.getByText(titleA, { exact: true })).toHaveCount(0);
++    expect(await readQueuedPost(page, titleA)).toEqual(original);
++    expect(await readQueuedPost(page, titleB)).toMatchObject({ ownerId: ownerB, status: 'synced' });
++    expect(wrongAccountRequests).toHaveLength(0);
++    page.off('request', observe);
++
++    await clearLocalSession(page);
++    // Registar a resposta antes do login: o sync começa imediatamente.
++    const [response] = await Promise.all([
++      page.waitForResponse((res) => syncContainsTitle(res.request(), titleA), {
++        timeout: 30_000,
++      }),
++      signIn(page, a),
++    ]);
++    expect(response.ok()).toBeTruthy();
++    const result = await response.json();
++    expect(result.results).toEqual(expect.arrayContaining([
++      expect.objectContaining({
++        op_id: original!.id,
++        status: 'applied',
++        result: expect.objectContaining({
++          post: expect.objectContaining({ title: titleA, author: { username: a.username } }),
++        }),
++      }),
++    ]));
++    // Esperar pela gravação local antes de destruir o documento.
++    await expect.poll(async () => (await readQueuedPost(page, titleA))?.status, {
++      timeout: 20_000,
++    }).toBe('synced');
++    await page.goto('/explore');
++    const postA = publishedPost(page, titleA);
++    await expect(postA).toHaveCount(1, { timeout: 20_000 });
++    await expect(postA.getByText(a.username, { exact: true })).toBeVisible();
++    expect(await readQueuedPost(page, titleA)).toMatchObject({
++      id: original!.id,
++      ownerId: ownerA,
++      idempotencyKey: original!.idempotencyKey,
++      status: 'synced',
++    });
++  });
++  test('migração v3 → v4 preserva operações sem proprietário mas não as envia', async ({ page }) => {
++    const user = await createTestUser();
++    const legacyTitle = `Legacy-${crypto.randomUUID()}`;
++    const newTitle = `Current-${crypto.randomUUID()}`;
++    const legacyId = crypto.randomUUID();
++
++    // Preparar a versão anterior numa página da mesma origem sem executar a app.
++    await page.route('**/e2e-legacy-seed', (route) => route.fulfill({
++      contentType: 'text/html',
++      body: '<!doctype html><title>Legacy seed</title>',
++    }));
++    await page.goto('/e2e-legacy-seed');
++    await page.evaluate(({ legacyId, legacyTitle, username }) => new Promise<void>((resolve, reject) => {
++      // Dexie usa versões inteiras multiplicadas por 10 no IndexedDB nativo.
++      const open = indexedDB.open('comunidade-crista', 30);
++      open.onerror = () => reject(open.error);
++      open.onupgradeneeded = () => {
++        const database = open.result;
++        const cards = database.createObjectStore('cards', { keyPath: 'slug' });
++        cards.createIndex('orderIndex', 'orderIndex');
++        cards.createIndex('cachedAt', 'cachedAt');
++        const feeds = database.createObjectStore('feeds', { keyPath: 'key' });
++        feeds.createIndex('cachedAt', 'cachedAt');
++        const readState = database.createObjectStore('readState', { keyPath: 'slug' });
++        readState.createIndex('updatedAt', 'updatedAt');
++        const outbox = database.createObjectStore('outbox', { keyPath: 'id' });
++        for (const index of ['status', 'type', 'nextAttemptAt', 'createdAt']) {
++          outbox.createIndex(index, index);
++        }
++        const now = Date.now();
++        const content = 'Partilha local anterior à migração.';
++        const payload = { category: 'entendimento', title: legacyTitle, content };
++        outbox.put({
++          id: legacyId,
++          idempotencyKey: legacyId,
++          type: 'post.create',
++          payload,
++          localPost: {
++            ...payload,
++            id: legacyId,
++            status: 'published',
++            likesCount: 0,
++            isLiked: false,
++            isMine: true,
++            author: { username },
++            gospelCardSlug: null,
++            createdAt: new Date(now).toISOString(),
++            publishedAt: new Date(now).toISOString(),
++          },
++          status: 'pending',
++          attempts: 0,
++          nextAttemptAt: now,
++          createdAt: now,
++          updatedAt: now,
++        });
++      };
++      open.onsuccess = () => { open.result.close(); resolve(); };
++    }), { legacyId, legacyTitle, username: user.username });
++    await page.unroute('**/e2e-legacy-seed');
++
++    const legacyRequests: string[] = [];
++    page.on('request', (request) => {
++      if (syncContainsTitle(request, legacyTitle)) legacyRequests.push(request.url());
++    });
++    await login(page, user);
++    await publish(page, newTitle);
++    await expect(publishedPost(page, newTitle)).toHaveCount(1, { timeout: 20_000 });
++    await expect(page.getByText(legacyTitle, { exact: true })).toHaveCount(0);
++    expect(legacyRequests).toHaveLength(0);
++    expect(await readQueuedPost(page, legacyTitle)).toEqual({
++      id: legacyId,
++      ownerId: null,
++      idempotencyKey: legacyId,
++      status: 'pending',
++    });
++  });
++});
+diff --git a/apps/web/src/components/compose/ComposerSheet.tsx b/apps/web/src/components/compose/ComposerSheet.tsx
+index e162a62..64c8439 100644
+--- a/apps/web/src/components/compose/ComposerSheet.tsx
++++ b/apps/web/src/components/compose/ComposerSheet.tsx
+@@ -95,6 +95,7 @@ export function ComposerSheet() {
+       };
+ 
+       await enqueueOp({
++        ownerId: user.id,
+         type: 'post.create',
+         payload: {
+           category: parsed.data.category,
+diff --git a/apps/web/src/lib/api/auth.ts b/apps/web/src/lib/api/auth.ts
+index 5b817c5..0f9a7ee 100644
+--- a/apps/web/src/lib/api/auth.ts
++++ b/apps/web/src/lib/api/auth.ts
+@@ -73,12 +73,12 @@ export async function recoverReset(
+   });
+ }
+ 
+-export async function refreshAccessToken(): Promise<{
++export async function refreshAccessToken(expectedRefresh?: string): Promise<{
+   accessToken: string;
+   refreshToken: string;
+ }> {
+   const { tokenStorage } = await import('../auth/tokenStorage');
+-  const refreshToken = await tokenStorage.getRefresh();
++  const refreshToken = expectedRefresh ?? (await tokenStorage.getRefresh());
+   if (!refreshToken) throw new Error('no_refresh_token');
+ 
+   const API_URL = import.meta.env.VITE_API_URL ?? '';
+diff --git a/apps/web/src/lib/api/client.ts b/apps/web/src/lib/api/client.ts
+index a3efb6c..03427a1 100644
+--- a/apps/web/src/lib/api/client.ts
++++ b/apps/web/src/lib/api/client.ts
+@@ -1,6 +1,7 @@
+ import type { z } from 'zod';
+ import { tokenStorage } from '../auth/tokenStorage';
+ import { refreshAccessToken } from './auth';
++import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
+ 
+ const API_URL = import.meta.env.VITE_API_URL ?? '';
+ 
+@@ -23,28 +24,53 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
+   signal?: AbortSignal;
+   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
+   skipAuth?: boolean;
++  /** Não enviar uma operação persistida com credenciais de outra conta. */
++  expectedOwnerId?: string;
+ }
+ 
+-let refreshPromise: Promise<string> | null = null;
++// Coalescer refresh apenas para o mesmo token, nunca entre sessões diferentes.
++const refreshes = new Map<string, Promise<string>>();
++
++async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
++  const refresh = await tokenStorage.getRefresh();
++  const access = await tokenStorage.getAccess();
++  if (expectedOwnerId && (
++    getActiveOwnerId() !== expectedOwnerId ||
++    accessTokenSubject(access) !== expectedOwnerId
++  )) {
++    throw new ApiError(0, 'account_changed');
++  }
++  if (!refresh) throw new ApiError(401, 'session_expired');
+ 
+-async function ensureRefreshed(): Promise<string> {
+-  if (refreshPromise) return refreshPromise;
++  const existing = refreshes.get(refresh);
++  if (existing) return existing;
+ 
+-  refreshPromise = (async () => {
++  const promise = (async () => {
+     try {
+-      const { accessToken, refreshToken } = await refreshAccessToken();
+-      await tokenStorage.setAccess(accessToken);
+-      await tokenStorage.setRefresh(refreshToken);
++      const { accessToken, refreshToken } = await refreshAccessToken(refresh);
++      if (expectedOwnerId && (
++        getActiveOwnerId() !== expectedOwnerId ||
++        accessTokenSubject(accessToken) !== expectedOwnerId
++      )) {
++        throw new ApiError(0, 'account_changed');
++      }
++      if (!tokenStorage.commitRefresh(refresh, accessToken, refreshToken)) {
++        throw new ApiError(0, 'account_changed');
++      }
+       return accessToken;
+     } catch (err) {
+-      await tokenStorage.clear();
++      if (err instanceof ApiError && err.code === 'account_changed') throw err;
++      if (!tokenStorage.clearIfRefreshMatches(refresh)) {
++        throw new ApiError(0, 'account_changed');
++      }
+       throw err;
+     } finally {
+-      refreshPromise = null;
++      refreshes.delete(refresh);
+     }
+   })();
+ 
+-  return refreshPromise;
++  refreshes.set(refresh, promise);
++  return promise;
+ }
+ 
+ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+@@ -59,6 +85,12 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+ 
+     if (!opts.skipAuth) {
+       const access = overrideAccess ?? (await tokenStorage.getAccess());
++      if (opts.expectedOwnerId && (
++        getActiveOwnerId() !== opts.expectedOwnerId ||
++        accessTokenSubject(access) !== opts.expectedOwnerId
++      )) {
++        throw new ApiError(0, 'account_changed');
++      }
+       if (access) headers.Authorization = `Bearer ${access}`;
+     }
+ 
+@@ -76,9 +108,10 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
+ 
+     try {
+-      const newAccess = await ensureRefreshed();
++      const newAccess = await ensureRefreshed(opts.expectedOwnerId);
+       res = await doFetch(newAccess);
+-    } catch {
++    } catch (err) {
++      if (err instanceof ApiError && err.code === 'account_changed') throw err;
+       throw new ApiError(401, 'session_expired');
+     }
+   }
+diff --git a/apps/web/src/lib/api/sync.ts b/apps/web/src/lib/api/sync.ts
+index cd652a0..fa74013 100644
+--- a/apps/web/src/lib/api/sync.ts
++++ b/apps/web/src/lib/api/sync.ts
+@@ -11,12 +11,16 @@ export interface BatchSyncResult {
+   serverTime: string;
+ }
+ 
+-export async function postSync(operations: SyncOperation[]): Promise<BatchSyncResult> {
++export async function postSync(
++  operations: SyncOperation[],
++  ownerId: string,
++): Promise<BatchSyncResult> {
+   const body = SyncRequest.parse({ operations });
+   const res = await apiRequest('/sync', {
+     method: 'POST',
+     body,
+     schema: SyncResponse,
++    expectedOwnerId: ownerId,
+   });
+   return { results: res.results, serverTime: res.serverTime };
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/auth/sessionOwner.ts b/apps/web/src/lib/auth/sessionOwner.ts
+new file mode 100644
+index 0000000..44654df
+--- /dev/null
++++ b/apps/web/src/lib/auth/sessionOwner.ts
+@@ -0,0 +1,25 @@
++import { authCache } from './authCache';
++import { useAuthStore } from '../stores/authStore';
++
++/** Não autoriza no servidor; impede misturar a sessão local de duas contas. */
++export function getActiveOwnerId(): string | null {
++  const { status, user } = useAuthStore.getState();
++  if (status !== 'authenticated' || !user) return null;
++  return authCache.get()?.id === user.id ? user.id : null;
++}
++
++/** Lê apenas o subject para comparar identidades. A API valida a assinatura. */
++export function accessTokenSubject(token: string | null): string | null {
++  if (!token) return null;
++  try {
++    const segment = token.split('.')[1];
++    if (!segment) return null;
++    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
++    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))) as {
++      sub?: unknown;
++    };
++    return typeof payload.sub === 'string' ? payload.sub : null;
++  } catch {
++    return null;
++  }
++}
+diff --git a/apps/web/src/lib/auth/tokenStorage.ts b/apps/web/src/lib/auth/tokenStorage.ts
+index 324063b..bae685b 100644
+--- a/apps/web/src/lib/auth/tokenStorage.ts
++++ b/apps/web/src/lib/auth/tokenStorage.ts
+@@ -12,6 +12,8 @@ export interface TokenStorage {
+   getRefresh(): Promise<string | null>;
+   setRefresh(token: string | null): Promise<void>;
+   clear(): Promise<void>;
++  commitRefresh(expected: string, access: string, refresh: string): boolean;
++  clearIfRefreshMatches(expected: string): boolean;
+ }
+ 
+ const ACCESS_KEY = 'cc:access';
+@@ -32,6 +34,18 @@ export const tokenStorage: TokenStorage = {
+     if (token) localStorage.setItem(REFRESH_KEY, token);
+     else localStorage.removeItem(REFRESH_KEY);
+   },
++  commitRefresh(expected, access, refresh) {
++    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
++    localStorage.setItem(ACCESS_KEY, access);
++    localStorage.setItem(REFRESH_KEY, refresh);
++    return true;
++  },
++  clearIfRefreshMatches(expected) {
++    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
++    localStorage.removeItem(ACCESS_KEY);
++    localStorage.removeItem(REFRESH_KEY);
++    return true;
++  },
+   async clear() {
+     localStorage.removeItem(ACCESS_KEY);
+     localStorage.removeItem(REFRESH_KEY);
+diff --git a/apps/web/src/lib/db/dexie.ts b/apps/web/src/lib/db/dexie.ts
+index 95c09cc..7d625f3 100644
+--- a/apps/web/src/lib/db/dexie.ts
++++ b/apps/web/src/lib/db/dexie.ts
+@@ -32,6 +32,8 @@ export type OutboxStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'reject
+ 
+ export interface OutboxOp {
+   id: string;
++  /** null: operação legada sem proprietário verificável. */
++  ownerId: string | null;
+   idempotencyKey: string;
+   type: OutboxOpType;
+   payload: Record<string, unknown>;
+@@ -72,4 +74,12 @@ db.version(3).stores({
+   outbox: 'id, status, type, nextAttemptAt, createdAt',
+ });
+ 
++// Operações antigas não têm prova de propriedade. Preservá-las, sem reenviar.
++db.version(4).stores({
++  cards: 'slug, orderIndex, cachedAt',
++  feeds: 'key, cachedAt',
++  readState: 'slug, updatedAt',
++  outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
++}).upgrade((tx) => tx.table('outbox').toCollection().modify({ ownerId: null }));
++
+ export { db };
+\ No newline at end of file
+diff --git a/apps/web/src/lib/db/ownedOutbox.ts b/apps/web/src/lib/db/ownedOutbox.ts
+new file mode 100644
+index 0000000..36eeb6e
+--- /dev/null
++++ b/apps/web/src/lib/db/ownedOutbox.ts
+@@ -0,0 +1,6 @@
++import { db } from './dexie';
++
++/** A consulta pelo índice exclui também os registos legados (ownerId null). */
++export function ownedOutbox(ownerId: string) {
++  return db.outbox.where('ownerId').equals(ownerId);
++}
+diff --git a/apps/web/src/lib/hooks/mutations/useDeletePost.ts b/apps/web/src/lib/hooks/mutations/useDeletePost.ts
+index e1b49ae..bd9deb5 100644
+--- a/apps/web/src/lib/hooks/mutations/useDeletePost.ts
++++ b/apps/web/src/lib/hooks/mutations/useDeletePost.ts
+@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
+ import { useToast } from '@/components/Toast';
+ import type { Post } from '@/lib/api/posts';
+ import { enqueueOp } from '@/lib/sync/enqueue';
++import { useAuthStore } from '@/lib/stores/authStore';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ 
+ interface PostPage {
+   posts: Post[];
+@@ -13,8 +15,10 @@ type PostsInfinite = InfiniteData<PostPage>;
+ export function useDeletePost() {
+   const queryClient = useQueryClient();
+   const toast = useToast();
++  const ownerId = useAuthStore((s) => s.user?.id ?? null);
+ 
+   return (post: Post) => {
++    if (!ownerId || getActiveOwnerId() !== ownerId) return;
+     // Optimistic: remove do feed
+     queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
+       if (!old) return old;
+@@ -28,9 +32,11 @@ export function useDeletePost() {
+     });
+ 
+     void enqueueOp({
++      ownerId,
+       type: 'post.delete',
+       payload: { postId: post.id },
+     }).catch(() => {
++      if (getActiveOwnerId() !== ownerId) return;
+       toast.push('error', 'Não foi possível apagar.');
+     });
+   };
+diff --git a/apps/web/src/lib/hooks/mutations/useLikePost.ts b/apps/web/src/lib/hooks/mutations/useLikePost.ts
+index 8792da7..b9bdabb 100644
+--- a/apps/web/src/lib/hooks/mutations/useLikePost.ts
++++ b/apps/web/src/lib/hooks/mutations/useLikePost.ts
+@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
+ import { useToast } from '@/components/Toast';
+ import type { Post } from '@/lib/api/posts';
+ import { enqueueOp } from '@/lib/sync/enqueue';
++import { useAuthStore } from '@/lib/stores/authStore';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ import { ApiError } from '@/lib/api/client';
+ 
+ interface PostPage {
+@@ -14,8 +16,10 @@ type PostsInfinite = InfiniteData<PostPage>;
+ export function useLikePost() {
+   const queryClient = useQueryClient();
+   const toast = useToast();
++  const ownerId = useAuthStore((s) => s.user?.id ?? null);
+ 
+   return (post: Post) => {
++    if (!ownerId || getActiveOwnerId() !== ownerId) return;
+     const wasLiked = post.isLiked;
+     const nextLiked = !wasLiked;
+ 
+@@ -40,9 +44,11 @@ export function useLikePost() {
+     });
+ 
+     void enqueueOp({
++      ownerId,
+       type: wasLiked ? 'post.unlike' : 'post.like',
+       payload: { postId: post.id },
+     }).catch((err) => {
++      if (getActiveOwnerId() !== ownerId) return;
+       // Reverter
+       queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
+         if (!old) return old;
+diff --git a/apps/web/src/lib/hooks/useAuth.ts b/apps/web/src/lib/hooks/useAuth.ts
+index 20ff92c..a2c0d92 100644
+--- a/apps/web/src/lib/hooks/useAuth.ts
++++ b/apps/web/src/lib/hooks/useAuth.ts
+@@ -60,6 +60,7 @@ export function useAuth() {
+ 
+   const login = useCallback(async (username: string, password: string) => {
+     const res = await authApi.login(username, password);
++    syncManager.stop();
+     await tokenStorage.setAccess(res.accessToken);
+     await tokenStorage.setRefresh(res.refreshToken);
+     authCache.set(res.user);
+@@ -71,6 +72,7 @@ export function useAuth() {
+   const register = useCallback(
+     async (payload: RegisterRequest): Promise<RegisterResult> => {
+       const res = await authApi.register(payload);
++      syncManager.stop();
+       await tokenStorage.setAccess(res.accessToken);
+       await tokenStorage.setRefresh(res.refreshToken);
+       authCache.set(res.user);
+diff --git a/apps/web/src/lib/hooks/useOutbox.ts b/apps/web/src/lib/hooks/useOutbox.ts
+index 2190c50..a7358be 100644
+--- a/apps/web/src/lib/hooks/useOutbox.ts
++++ b/apps/web/src/lib/hooks/useOutbox.ts
+@@ -1,5 +1,5 @@
+-import { useLiveQuery } from 'dexie-react-hooks';
+-import { db, type OutboxOp } from '../db/dexie';
++import type { OutboxOp } from '../db/dexie';
++import { useOwnedOutbox } from './useOwnedOutbox';
+ 
+ export interface UseOutboxResult {
+   ops: OutboxOp[];
+@@ -7,23 +7,14 @@ export interface UseOutboxResult {
+ }
+ 
+ export function useOutbox(): UseOutboxResult {
+-  const ops = useLiveQuery(
+-    async () => db.outbox.orderBy('createdAt').reverse().toArray(),
+-    [],
+-  );
+-  return {
+-    ops: ops ?? [],
+-    isLoading: ops === undefined,
+-  };
++  const { ops, isLoading } = useOwnedOutbox();
++  return { ops: [...ops].sort((a, b) => b.createdAt - a.createdAt), isLoading };
+ }
+ 
+ export function useOutboxCounts(): { pending: number; failed: number } {
+-  const result = useLiveQuery(async () => {
+-    const all = await db.outbox.toArray();
+-    return {
+-      pending: all.filter((o) => o.status === 'pending' || o.status === 'syncing').length,
+-      failed: all.filter((o) => o.status === 'failed').length,
+-    };
+-  }, []);
+-  return result ?? { pending: 0, failed: 0 };
+-}
+\ No newline at end of file
++  const { ops } = useOwnedOutbox();
++  return {
++    pending: ops.filter((o) => o.status === 'pending' || o.status === 'syncing').length,
++    failed: ops.filter((o) => o.status === 'failed').length,
++  };
++}
+diff --git a/apps/web/src/lib/hooks/useOwnedOutbox.ts b/apps/web/src/lib/hooks/useOwnedOutbox.ts
+new file mode 100644
+index 0000000..c17b573
+--- /dev/null
++++ b/apps/web/src/lib/hooks/useOwnedOutbox.ts
+@@ -0,0 +1,21 @@
++import { useLiveQuery } from 'dexie-react-hooks';
++import { getActiveOwnerId } from '../auth/sessionOwner';
++import { ownedOutbox } from '../db/ownedOutbox';
++import { useAuthStore } from '../stores/authStore';
++
++export function useOwnedOutbox() {
++  const userId = useAuthStore((s) => s.user?.id ?? null);
++  const status = useAuthStore((s) => s.status);
++  const ownerId = status === 'authenticated' && getActiveOwnerId() === userId
++    ? userId
++    : null;
++
++  const result = useLiveQuery(async () => ({
++    ownerId,
++    ops: ownerId ? await ownedOutbox(ownerId).toArray() : [],
++  }), [ownerId]);
++
++  // useLiveQuery pode devolver o resultado anterior enquanto carrega.
++  const current = result?.ownerId === ownerId ? result : undefined;
++  return { ops: current?.ops ?? [], isLoading: !!ownerId && !current };
++}
+diff --git a/apps/web/src/lib/hooks/usePendingPosts.ts b/apps/web/src/lib/hooks/usePendingPosts.ts
+index 389d61f..d422cc5 100644
+--- a/apps/web/src/lib/hooks/usePendingPosts.ts
++++ b/apps/web/src/lib/hooks/usePendingPosts.ts
+@@ -1,6 +1,6 @@
+-import { useLiveQuery } from 'dexie-react-hooks';
+ import type { Post } from '../api/posts';
+-import { db, type OutboxStatus } from '../db/dexie';
++import type { OutboxStatus } from '../db/dexie';
++import { useOwnedOutbox } from './useOwnedOutbox';
+ 
+ export interface PendingPost {
+   opId: string;
+@@ -13,20 +13,16 @@ export interface PendingPost {
+ const VISIBLE_STATUSES: OutboxStatus[] = ['pending', 'syncing', 'failed', 'rejected'];
+ 
+ export function usePendingPosts(): PendingPost[] {
+-  const result = useLiveQuery(async () => {
+-    const all = await db.outbox.toArray();
+-    return all
+-      .filter((op) => op.type === 'post.create' && op.localPost)
+-      .filter((op) => VISIBLE_STATUSES.includes(op.status))
+-      .sort((a, b) => b.createdAt - a.createdAt)
+-      .map((op) => ({
+-        opId: op.id,
+-        post: op.localPost!,
+-        status: op.status,
+-        error: op.lastError,
+-        attempts: op.attempts,
+-      }));
+-  }, []);
+-
+-  return result ?? [];
+-}
+\ No newline at end of file
++  const { ops } = useOwnedOutbox();
++  return ops
++    .filter((op) => op.type === 'post.create' && op.localPost)
++    .filter((op) => VISIBLE_STATUSES.includes(op.status))
++    .sort((a, b) => b.createdAt - a.createdAt)
++    .map((op) => ({
++      opId: op.id,
++      post: op.localPost!,
++      status: op.status,
++      error: op.lastError,
++      attempts: op.attempts,
++    }));
++}
+diff --git a/apps/web/src/lib/sync/enqueue.ts b/apps/web/src/lib/sync/enqueue.ts
+index 921e52a..2b2729f 100644
+--- a/apps/web/src/lib/sync/enqueue.ts
++++ b/apps/web/src/lib/sync/enqueue.ts
+@@ -1,35 +1,54 @@
+ import type { Post } from '../api/posts';
++import { getActiveOwnerId } from '../auth/sessionOwner';
+ import { db, type OutboxOpType } from '../db/dexie';
+ import { syncManager } from './syncManager';
+ import { makeOutboxOp } from './outboxHelpers';
+ 
+ export interface EnqueueParams {
++  ownerId: string;
+   type: OutboxOpType;
+   payload: Record<string, unknown>;
+   localPost?: Post;
+ }
+ 
+-/** Adiciona op ao outbox e dispara sync imediato (se online). */
++/** Guarda sempre com o proprietário capturado pela acção do utilizador. */
+ export async function enqueueOp(params: EnqueueParams): Promise<string> {
++  if (getActiveOwnerId() !== params.ownerId) {
++    throw new Error('Sessão alterada. Inicia sessão novamente.');
++  }
+   const op = makeOutboxOp(params);
+   await db.outbox.put(op);
+   void syncManager.syncNow();
+   return op.id;
+ }
+ 
+-/** Remove op (após rejeição ou decisão do utilizador). */
++/** Não permite apagar operações de outra conta ou em trânsito. */
+ export async function removeOp(id: string): Promise<void> {
+-  await db.outbox.delete(id);
++  const ownerId = getActiveOwnerId();
++  if (!ownerId) return;
++  await db.transaction('rw', db.outbox, async () => {
++    const op = await db.outbox.get(id);
++    if (getActiveOwnerId() !== ownerId || op?.ownerId !== ownerId) return;
++    if (op.status !== 'failed' && op.status !== 'rejected') return;
++    await db.outbox.delete(id);
++  });
+ }
+ 
+-/** Forçar retry manual. */
++/** Forçar retry manual da própria operação falhada. */
+ export async function retryOp(id: string): Promise<void> {
+-  await db.outbox.update(id, {
+-    status: 'pending',
+-    attempts: 0,
+-    nextAttemptAt: Date.now(),
+-    lastError: undefined,
+-    updatedAt: Date.now(),
++  const ownerId = getActiveOwnerId();
++  if (!ownerId) return;
++  await db.transaction('rw', db.outbox, async () => {
++    const op = await db.outbox.get(id);
++    if (getActiveOwnerId() !== ownerId || op?.ownerId !== ownerId) return;
++    if (op.status !== 'failed') return;
++    await db.outbox.update(id, {
++      status: 'pending',
++      attempts: 0,
++      nextAttemptAt: Date.now(),
++      lastError: undefined,
++      updatedAt: Date.now(),
++    });
+   });
+   void syncManager.syncNow();
+-}
+\ No newline at end of file
++}
+diff --git a/apps/web/src/lib/sync/outboxHelpers.ts b/apps/web/src/lib/sync/outboxHelpers.ts
+index 568549d..405c13f 100644
+--- a/apps/web/src/lib/sync/outboxHelpers.ts
++++ b/apps/web/src/lib/sync/outboxHelpers.ts
+@@ -29,6 +29,7 @@ export function newOpPayload(): Record<string, unknown> {
+ }
+ 
+ export interface EnqueueInput {
++  ownerId: string;
+   type: OutboxOpType;
+   payload: Record<string, unknown>;
+   localPost?: OutboxOp['localPost'];
+@@ -39,6 +40,7 @@ export function makeOutboxOp(input: EnqueueInput): OutboxOp {
+   const now = Date.now();
+   return {
+     id,
++    ownerId: input.ownerId,
+     idempotencyKey: id,
+     type: input.type,
+     payload: input.payload,
+diff --git a/apps/web/src/lib/sync/syncManager.ts b/apps/web/src/lib/sync/syncManager.ts
+index 62e8286..34e362e 100644
+--- a/apps/web/src/lib/sync/syncManager.ts
++++ b/apps/web/src/lib/sync/syncManager.ts
+@@ -1,5 +1,7 @@
+ import type { SyncOperation } from '@comunidade/shared';
+ import { ApiError } from '../api/client';
++import { getActiveOwnerId } from '../auth/sessionOwner';
++import { ownedOutbox } from '../db/ownedOutbox';
+ import { postSync } from '../api/sync';
+ import { db, type OutboxOp } from '../db/dexie';
+ import { useSyncStore } from '../stores/syncStore';
+@@ -29,6 +31,7 @@ class SyncManager {
+   private started = false;
+   private isSyncing = false;
+   private syncRequested = false;
++  private generation = 0;
+   private timer: ReturnType<typeof setTimeout> | null = null;
+   private listeners = new Set<Listener>();
+   private onlineHandler: (() => void) | null = null;
+@@ -63,6 +66,7 @@ class SyncManager {
+ 
+   stop(): void {
+     this.started = false;
++    this.generation += 1;
+     this.syncRequested = false;
+     if (this.timer) {
+       clearTimeout(this.timer);
+@@ -76,7 +80,7 @@ class SyncManager {
+     this.onlineHandler = null;
+     this.offlineHandler = null;
+     this.focusHandler = null;
+-    this.isSyncing = false;
++    // O ciclo em curso conserva o lock até sair do seu finally.
+     useSyncStore.getState().reset();
+   }
+ 
+@@ -88,6 +92,7 @@ class SyncManager {
+   }
+ 
+   private emit(event: SyncEvent): void {
++    if ('op' in event && (!event.op.ownerId || event.op.ownerId !== getActiveOwnerId())) return;
+     for (const l of this.listeners) {
+       try {
+         l(event);
+@@ -97,8 +102,15 @@ class SyncManager {
+     }
+   }
+ 
++  private isCurrent(ownerId: string, generation: number): boolean {
++    return this.started && this.generation === generation && getActiveOwnerId() === ownerId;
++  }
++
+   async syncNow(): Promise<void> {
+     if (!this.started) return;
++    const ownerId = getActiveOwnerId();
++    if (!ownerId) return;
++    const generation = this.generation;
+ 
+     if (this.isSyncing) {
+       this.syncRequested = true;
+@@ -122,15 +134,18 @@ class SyncManager {
+       // Loop até não haver mais batches elegíveis
+       // Limite de segurança para não loop infinito em estados estranhos
+       for (let i = 0; i < 10; i++) {
+-        const batch = await this.pickBatch();
+-        if (batch.length === 0) break;
++        if (!this.isCurrent(ownerId, generation)) break;
++        const batch = await this.pickBatch(ownerId);
++        if (batch.length === 0 || !this.isCurrent(ownerId, generation)) break;
+ 
+-        const { applied, rejectedCount, hadError: batchHadError } = await this.processBatch(batch);
++        const { applied, rejectedCount, hadError: batchHadError, sessionChanged } =
++          await this.processBatch(batch, ownerId, generation);
++        if (sessionChanged || !this.isCurrent(ownerId, generation)) break;
+         appliedTotal = appliedTotal.concat(applied);
+         if (batchHadError) hadError = true;
+ 
+         // Se ainda há mais ops elegíveis, espera 1s antes do próximo batch
+-        const more = await this.hasMoreEligible();
++        const more = await this.hasMoreEligible(ownerId);
+         if (more) {
+           await new Promise((r) => setTimeout(r, BETWEEN_BATCHES_MS));
+         } else {
+@@ -140,11 +155,13 @@ class SyncManager {
+         if (rejectedCount > 0 && !more) break;
+       }
+ 
++      if (!this.isCurrent(ownerId, generation)) return;
+       useSyncStore.getState().setLastSyncAt(Date.now());
+       useSyncStore.getState().setStatus(hadError ? 'error' : 'idle');
+       useSyncStore.getState().setLastError(hadError ? 'Algumas operações falharam' : null);
+       this.emit({ type: 'sync.finished', applied: appliedTotal });
+     } catch (err) {
++      if (!this.isCurrent(ownerId, generation)) return;
+       const message = err instanceof Error ? err.message : String(err);
+       useSyncStore.getState().setStatus('error');
+       useSyncStore.getState().setLastError(message);
+@@ -169,12 +186,11 @@ class SyncManager {
+     }
+   }
+ 
+-  private async pickBatch(): Promise<OutboxOp[]> {
++  private async pickBatch(ownerId: string): Promise<OutboxOp[]> {
+     const now = Date.now();
+     // Lê todas as ops em estado não-terminal e filtra elegíveis
+-    const candidates = await db.outbox
+-      .where('status')
+-      .anyOf(['pending', 'failed'])
++    const candidates = await ownedOutbox(ownerId)
++      .filter((op) => op.status === 'pending' || op.status === 'failed')
+       .toArray();
+     const eligible = candidates
+       .filter((op) => isEligible(op, now))
+@@ -183,19 +199,23 @@ class SyncManager {
+     return eligible;
+   }
+ 
+-  private async hasMoreEligible(): Promise<boolean> {
++  private async hasMoreEligible(ownerId: string): Promise<boolean> {
+     const now = Date.now();
+-    const candidates = await db.outbox
+-      .where('status')
+-      .anyOf(['pending', 'failed'])
++    const candidates = await ownedOutbox(ownerId)
++      .filter((op) => op.status === 'pending' || op.status === 'failed')
+       .toArray();
+     return candidates.some((op) => isEligible(op, now));
+   }
+ 
+-  private async processBatch(batch: OutboxOp[]): Promise<{
++  private async processBatch(
++    batch: OutboxOp[],
++    ownerId: string,
++    generation: number,
++  ): Promise<{
+     applied: string[];
+     rejectedCount: number;
+     hadError: boolean;
++    sessionChanged?: boolean;
+   }> {
+     // Marca como syncing
+     const now = Date.now();
+@@ -220,7 +240,10 @@ class SyncManager {
+     let hadError = false;
+ 
+     try {
+-      const { results } = await postSync(operations);
++      if (!this.isCurrent(ownerId, generation)) {
++        throw new ApiError(0, 'account_changed');
++      }
++      const { results } = await postSync(operations, ownerId);
+ 
+       for (let i = 0; i < batch.length; i++) {
+         const op = batch[i]!;
+@@ -237,7 +260,9 @@ class SyncManager {
+           case 'duplicate':
+             await this.markSynced(op);
+             applied.push(op.id);
+-            this.emit({ type: 'op.applied', op, result: result.result });
++            if (this.isCurrent(ownerId, generation)) {
++              this.emit({ type: 'op.applied', op, result: result.result });
++            }
+             break;
+           case 'rejected':
+             await this.markRejected(op, {
+@@ -245,11 +270,13 @@ class SyncManager {
+               message: result.error?.message,
+             });
+             rejectedCount += 1;
+-            this.emit({
+-              type: 'op.rejected',
+-              op,
+-              error: { code: result.error?.code ?? 'rejected', message: result.error?.message },
+-            });
++            if (this.isCurrent(ownerId, generation)) {
++              this.emit({
++                type: 'op.rejected',
++                op,
++                error: { code: result.error?.code ?? 'rejected', message: result.error?.message },
++              });
++            }
+             break;
+           case 'deferred':
+             // Reagenda com delay curto
+@@ -264,6 +291,19 @@ class SyncManager {
+     } catch (err) {
+       hadError = true;
+       if (err instanceof ApiError) {
++        if (err.code === 'account_changed') {
++          // Não punir a fila por uma troca de sessão; preservar a idempotência.
++          await db.outbox.bulkUpdate(batch.map((op) => ({
++            key: op.id,
++            changes: {
++              status: op.status,
++              attempts: op.attempts,
++              nextAttemptAt: op.nextAttemptAt,
++              updatedAt: Date.now(),
++            },
++          })));
++          return { applied: [], rejectedCount: 0, hadError: false, sessionChanged: true };
++        }
+         if (err.status === 429) {
+           // Rate limit do /sync — backoff longo
+           for (const op of batch) {
+@@ -273,7 +313,9 @@ class SyncManager {
+               updatedAt: Date.now(),
+             });
+           }
+-          this.emit({ type: 'sync.failed', error: 'rate_limited' });
++          if (this.isCurrent(ownerId, generation)) {
++            this.emit({ type: 'sync.failed', error: 'rate_limited' });
++          }
+           return { applied: [], rejectedCount: 0, hadError: true };
+         }
+         if (err.status === 401) {
+@@ -285,7 +327,9 @@ class SyncManager {
+               updatedAt: Date.now(),
+             });
+           }
+-          this.emit({ type: 'sync.failed', error: 'session_expired' });
++          if (this.isCurrent(ownerId, generation)) {
++            this.emit({ type: 'sync.failed', error: 'session_expired' });
++          }
+           return { applied: [], rejectedCount: 0, hadError: true };
+         }
+       }
+@@ -339,9 +383,15 @@ class SyncManager {
+   }
+ 
+   private async refreshCounts(): Promise<void> {
+-    const pending = await db.outbox.where('status').anyOf(['pending', 'syncing']).count();
+-    const failed = await db.outbox.where('status').equals('failed').count();
+-    useSyncStore.getState().setCounts(pending, failed);
++    const ownerId = getActiveOwnerId();
++    const generation = this.generation;
++    if (!ownerId || !this.started) return;
++    const ops = await ownedOutbox(ownerId).toArray();
++    if (!this.isCurrent(ownerId, generation)) return;
++    useSyncStore.getState().setCounts(
++      ops.filter((op) => op.status === 'pending' || op.status === 'syncing').length,
++      ops.filter((op) => op.status === 'failed').length,
++    );
+   }
+ 
+   private scheduleNext(): void {

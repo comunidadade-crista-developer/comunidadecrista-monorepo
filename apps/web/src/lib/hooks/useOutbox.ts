@@ -1,5 +1,5 @@
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type OutboxOp } from '../db/dexie';
+import type { OutboxOp } from '../db/dexie';
+import { useOwnedOutbox } from './useOwnedOutbox';
 
 export interface UseOutboxResult {
   ops: OutboxOp[];
@@ -7,23 +7,14 @@ export interface UseOutboxResult {
 }
 
 export function useOutbox(): UseOutboxResult {
-  const ops = useLiveQuery(
-    async () => db.outbox.orderBy('createdAt').reverse().toArray(),
-    [],
-  );
-  return {
-    ops: ops ?? [],
-    isLoading: ops === undefined,
-  };
+  const { ops, isLoading } = useOwnedOutbox();
+  return { ops: [...ops].sort((a, b) => b.createdAt - a.createdAt), isLoading };
 }
 
 export function useOutboxCounts(): { pending: number; failed: number } {
-  const result = useLiveQuery(async () => {
-    const all = await db.outbox.toArray();
-    return {
-      pending: all.filter((o) => o.status === 'pending' || o.status === 'syncing').length,
-      failed: all.filter((o) => o.status === 'failed').length,
-    };
-  }, []);
-  return result ?? { pending: 0, failed: 0 };
+  const { ops } = useOwnedOutbox();
+  return {
+    pending: ops.filter((o) => o.status === 'pending' || o.status === 'syncing').length,
+    failed: ops.filter((o) => o.status === 'failed').length,
+  };
 }

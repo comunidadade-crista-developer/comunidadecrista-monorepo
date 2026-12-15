@@ -29,6 +29,7 @@ export function newOpPayload(): Record<string, unknown> {
 }
 
 export interface EnqueueInput {
+  ownerId: string;
   type: OutboxOpType;
   payload: Record<string, unknown>;
   localPost?: OutboxOp['localPost'];
@@ -39,6 +40,7 @@ export function makeOutboxOp(input: EnqueueInput): OutboxOp {
   const now = Date.now();
   return {
     id,
+    ownerId: input.ownerId,
     idempotencyKey: id,
     type: input.type,
     payload: input.payload,

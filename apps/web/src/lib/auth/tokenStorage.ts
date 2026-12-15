@@ -12,6 +12,8 @@ export interface TokenStorage {
   getRefresh(): Promise<string | null>;
   setRefresh(token: string | null): Promise<void>;
   clear(): Promise<void>;
+  commitRefresh(expected: string, access: string, refresh: string): boolean;
+  clearIfRefreshMatches(expected: string): boolean;
 }
 
 const ACCESS_KEY = 'cc:access';
@@ -31,6 +33,18 @@ export const tokenStorage: TokenStorage = {
   async setRefresh(token) {
     if (token) localStorage.setItem(REFRESH_KEY, token);
     else localStorage.removeItem(REFRESH_KEY);
+  },
+  commitRefresh(expected, access, refresh) {
+    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
+    localStorage.setItem(ACCESS_KEY, access);
+    localStorage.setItem(REFRESH_KEY, refresh);
+    return true;
+  },
+  clearIfRefreshMatches(expected) {
+    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
+    localStorage.removeItem(ACCESS_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+    return true;
   },
   async clear() {
     localStorage.removeItem(ACCESS_KEY);

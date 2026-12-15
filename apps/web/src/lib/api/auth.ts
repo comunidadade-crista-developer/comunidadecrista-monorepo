@@ -73,12 +73,12 @@ export async function recoverReset(
   });
 }
 
-export async function refreshAccessToken(): Promise<{
+export async function refreshAccessToken(expectedRefresh?: string): Promise<{
   accessToken: string;
   refreshToken: string;
 }> {
   const { tokenStorage } = await import('../auth/tokenStorage');
-  const refreshToken = await tokenStorage.getRefresh();
+  const refreshToken = expectedRefresh ?? (await tokenStorage.getRefresh());
   if (!refreshToken) throw new Error('no_refresh_token');
 
   const API_URL = import.meta.env.VITE_API_URL ?? '';
