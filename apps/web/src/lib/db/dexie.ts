@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type EntityTable, type Table } from 'dexie';
 import type { GospelCard } from '../api/cards';
 import type { Post } from '../api/posts';
 
@@ -18,6 +18,10 @@ export interface ReadState {
   read: boolean;
   understood: boolean;
   updatedAt: number;
+}
+
+export interface StudyProgress extends ReadState {
+  ownerId: string;
 }
 
 export type OutboxOpType =
@@ -52,6 +56,7 @@ const db = new Dexie('comunidade-crista') as Dexie & {
   feeds: EntityTable<CachedFeed, 'key'>;
   readState: EntityTable<ReadState, 'slug'>;
   outbox: EntityTable<OutboxOp, 'id'>;
+  studyProgress: Table<StudyProgress, [string, string]>;
 };
 
 db.version(1).stores({
@@ -90,5 +95,10 @@ db.version(5).stores({
   readState: 'slug, updatedAt',
   outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
 }).upgrade((tx) => tx.table('feeds').clear());
+
+// Progresso legado fica preservado, sem atribuição automática a uma conta.
+db.version(6).stores({
+  studyProgress: '[ownerId+slug], ownerId, updatedAt',
+});
 
 export { db };

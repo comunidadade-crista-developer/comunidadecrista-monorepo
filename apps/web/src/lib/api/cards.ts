@@ -5,13 +5,14 @@ import { apiRequest } from './client';
 export type GospelCard = z.infer<typeof GospelCardListResponse>['cards'][number];
 
 export async function fetchCards(): Promise<GospelCard[]> {
-  const res = await apiRequest('/gospel-cards', { schema: GospelCardListResponse });
+  const res = await apiRequest('/gospel-cards', { schema: GospelCardListResponse, skipAuth: true });
   return res.cards;
 }
 
 export async function fetchCard(slug: string): Promise<GospelCard> {
   const res = await apiRequest(`/gospel-cards/${encodeURIComponent(slug)}`, {
     schema: GospelCardResponse,
+    skipAuth: true,
   });
   return res.card;
 }

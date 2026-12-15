@@ -44,6 +44,7 @@ export async function logout(refreshToken: string): Promise<void> {
     method: 'POST',
     body: { refreshToken } satisfies LogoutRequest,
     skipAuth: true,
+    keepalive: true,
   });
 }
 

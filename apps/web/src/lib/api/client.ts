@@ -22,6 +22,7 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
   headers?: Record<string, string>;
   schema?: TSchema;
   signal?: AbortSignal;
+  keepalive?: boolean;
   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
   skipAuth?: boolean;
   /** Não enviar um pedido personalizado com credenciais de outra conta. */
@@ -99,6 +100,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
+      keepalive: opts.keepalive,
     });
   };
 

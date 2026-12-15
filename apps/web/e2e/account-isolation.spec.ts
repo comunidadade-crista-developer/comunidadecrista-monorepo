@@ -1,16 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createTestUser, type TestUser } from './helpers';
+import { signOut, signIn } from './session-helpers';
 
 test.describe.configure({ timeout: 120_000 });
 test.use({ baseURL: 'http://localhost:4173' });
-
-async function signIn(page: Page, user: TestUser) {
-  await page.goto('/login');
-  await page.getByLabel('Nome de utilizador').fill(user.username);
-  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
-}
 
 async function login(page: Page, user: TestUser) {
   await signIn(page, user);
@@ -30,18 +23,6 @@ function publishedPost(page: Page, title: string) {
   return page.getByTestId('post-card').filter({
     has: page.getByRole('heading', { name: title, exact: true }),
   });
-}
-
-// A UI de logout pertence a E11. Simular apenas a perda da sessão local,
-// mantendo o mesmo contexto e o mesmo IndexedDB (não usar clear()).
-async function clearLocalSession(page: Page) {
-  await page.evaluate(() => {
-    localStorage.removeItem('cc:access');
-    localStorage.removeItem('cc:refresh');
-    localStorage.removeItem('cc:user');
-  });
-  await page.reload();
-  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
 }
 
 async function readQueuedPost(page: Page, title: string) {
@@ -99,7 +80,7 @@ test.describe('Isolamento da outbox por conta', () => {
     expect(original).toMatchObject({ ownerId: ownerA, status: 'pending' });
     expect(original?.idempotencyKey).toBeTruthy();
 
-    await clearLocalSession(page);
+    await signOut(page, { expectPending: true });
     await context.setOffline(false);
 
     const wrongAccountRequests: string[] = [];
@@ -120,7 +101,7 @@ test.describe('Isolamento da outbox por conta', () => {
     expect(wrongAccountRequests).toHaveLength(0);
     page.off('request', observe);
 
-    await clearLocalSession(page);
+    await signOut(page);
     // Registar a resposta antes do login: o sync começa imediatamente.
     const [response] = await Promise.all([
       page.waitForResponse((res) => syncContainsTitle(res.request(), titleA), {
@@ -154,7 +135,7 @@ test.describe('Isolamento da outbox por conta', () => {
       status: 'synced',
     });
   });
-  test('migração v3 → v5 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
+  test('migração v3 → v6 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
     const user = await createTestUser();
     const legacyTitle = `Legacy-${crypto.randomUUID()}`;
     const newTitle = `Current-${crypto.randomUUID()}`;
@@ -226,24 +207,26 @@ test.describe('Isolamento da outbox por conta', () => {
     await expect(page.getByText(legacyTitle, { exact: true })).toHaveCount(0);
     expect(legacyRequests).toHaveLength(0);
     const migrated = await page.evaluate(() => new Promise<{
-      version: number; legacyFeed: unknown; readState: unknown;
+      version: number; legacyFeed: unknown; readState: unknown; ownedStudyCount: number;
     }>((resolve, reject) => {
       const open = indexedDB.open('comunidade-crista');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const database = open.result;
-        const tx = database.transaction(['feeds', 'readState'], 'readonly');
+        const tx = database.transaction(['feeds', 'readState', 'studyProgress'], 'readonly');
         const feed = tx.objectStore('feeds').get('recent|all|all|start');
         const study = tx.objectStore('readState').get('legacy-study');
+        const ownedStudy = tx.objectStore('studyProgress').count();
         tx.oncomplete = () => {
           const version = database.version;
           database.close();
-          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result });
+          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result, ownedStudyCount: ownedStudy.result });
         };
         tx.onerror = () => { database.close(); reject(tx.error); };
       };
     }));
-    expect(migrated.version).toBe(50);
+    expect(migrated.version).toBe(60);
+    expect(migrated.ownedStudyCount).toBe(0);
     expect(migrated.legacyFeed).toBeNull();
     expect(migrated.readState).toMatchObject({ slug: 'legacy-study', read: true });
     expect(await readQueuedPost(page, legacyTitle)).toEqual({
@@ -306,7 +289,7 @@ test.describe('Isolamento dos feeds por conta', () => {
     });
 
     await test.step('B sem cache não herda nenhum feed de A', async () => {
-      await clearLocalSession(page);
+      await signOut(page);
       await signIn(page, b);
       await context.setOffline(true);
       await page.goto('/explore');
@@ -333,7 +316,7 @@ test.describe('Isolamento dos feeds por conta', () => {
     });
 
     await test.step('A recupera o seu cache original sem a rede', async () => {
-      await clearLocalSession(page);
+      await signOut(page);
       await signIn(page, a);
       await context.setOffline(true);
       await page.goto('/explore');

@@ -1,0 +1,875 @@
+diff --git a/apps/web/e2e/account-isolation.spec.ts b/apps/web/e2e/account-isolation.spec.ts
+index b3669a3..987366d 100644
+--- a/apps/web/e2e/account-isolation.spec.ts
++++ b/apps/web/e2e/account-isolation.spec.ts
+@@ -1,17 +1,10 @@
+ import { expect, test, type Page } from '@playwright/test';
+ import { createTestUser, type TestUser } from './helpers';
++import { signOut, signIn } from './session-helpers';
+ 
+ test.describe.configure({ timeout: 120_000 });
+ test.use({ baseURL: 'http://localhost:4173' });
+ 
+-async function signIn(page: Page, user: TestUser) {
+-  await page.goto('/login');
+-  await page.getByLabel('Nome de utilizador').fill(user.username);
+-  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
+-  await page.getByRole('button', { name: 'Entrar' }).click();
+-  await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
+-}
+-
+ async function login(page: Page, user: TestUser) {
+   await signIn(page, user);
+   await page.goto('/explore');
+@@ -32,18 +25,6 @@ function publishedPost(page: Page, title: string) {
+   });
+ }
+ 
+-// A UI de logout pertence a E11. Simular apenas a perda da sessão local,
+-// mantendo o mesmo contexto e o mesmo IndexedDB (não usar clear()).
+-async function clearLocalSession(page: Page) {
+-  await page.evaluate(() => {
+-    localStorage.removeItem('cc:access');
+-    localStorage.removeItem('cc:refresh');
+-    localStorage.removeItem('cc:user');
+-  });
+-  await page.reload();
+-  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
+-}
+-
+ async function readQueuedPost(page: Page, title: string) {
+   return page.evaluate((title) => new Promise<{
+     id: string;
+@@ -99,7 +80,7 @@ test.describe('Isolamento da outbox por conta', () => {
+     expect(original).toMatchObject({ ownerId: ownerA, status: 'pending' });
+     expect(original?.idempotencyKey).toBeTruthy();
+ 
+-    await clearLocalSession(page);
++    await signOut(page, { expectPending: true });
+     await context.setOffline(false);
+ 
+     const wrongAccountRequests: string[] = [];
+@@ -120,7 +101,7 @@ test.describe('Isolamento da outbox por conta', () => {
+     expect(wrongAccountRequests).toHaveLength(0);
+     page.off('request', observe);
+ 
+-    await clearLocalSession(page);
++    await signOut(page);
+     // Registar a resposta antes do login: o sync começa imediatamente.
+     const [response] = await Promise.all([
+       page.waitForResponse((res) => syncContainsTitle(res.request(), titleA), {
+@@ -154,7 +135,7 @@ test.describe('Isolamento da outbox por conta', () => {
+       status: 'synced',
+     });
+   });
+-  test('migração v3 → v5 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
++  test('migração v3 → v6 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
+     const user = await createTestUser();
+     const legacyTitle = `Legacy-${crypto.randomUUID()}`;
+     const newTitle = `Current-${crypto.randomUUID()}`;
+@@ -226,24 +207,26 @@ test.describe('Isolamento da outbox por conta', () => {
+     await expect(page.getByText(legacyTitle, { exact: true })).toHaveCount(0);
+     expect(legacyRequests).toHaveLength(0);
+     const migrated = await page.evaluate(() => new Promise<{
+-      version: number; legacyFeed: unknown; readState: unknown;
++      version: number; legacyFeed: unknown; readState: unknown; ownedStudyCount: number;
+     }>((resolve, reject) => {
+       const open = indexedDB.open('comunidade-crista');
+       open.onerror = () => reject(open.error);
+       open.onsuccess = () => {
+         const database = open.result;
+-        const tx = database.transaction(['feeds', 'readState'], 'readonly');
++        const tx = database.transaction(['feeds', 'readState', 'studyProgress'], 'readonly');
+         const feed = tx.objectStore('feeds').get('recent|all|all|start');
+         const study = tx.objectStore('readState').get('legacy-study');
++        const ownedStudy = tx.objectStore('studyProgress').count();
+         tx.oncomplete = () => {
+           const version = database.version;
+           database.close();
+-          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result });
++          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result, ownedStudyCount: ownedStudy.result });
+         };
+         tx.onerror = () => { database.close(); reject(tx.error); };
+       };
+     }));
+-    expect(migrated.version).toBe(50);
++    expect(migrated.version).toBe(60);
++    expect(migrated.ownedStudyCount).toBe(0);
+     expect(migrated.legacyFeed).toBeNull();
+     expect(migrated.readState).toMatchObject({ slug: 'legacy-study', read: true });
+     expect(await readQueuedPost(page, legacyTitle)).toEqual({
+@@ -306,7 +289,7 @@ test.describe('Isolamento dos feeds por conta', () => {
+     });
+ 
+     await test.step('B sem cache não herda nenhum feed de A', async () => {
+-      await clearLocalSession(page);
++      await signOut(page);
+       await signIn(page, b);
+       await context.setOffline(true);
+       await page.goto('/explore');
+@@ -333,7 +316,7 @@ test.describe('Isolamento dos feeds por conta', () => {
+     });
+ 
+     await test.step('A recupera o seu cache original sem a rede', async () => {
+-      await clearLocalSession(page);
++      await signOut(page);
+       await signIn(page, a);
+       await context.setOffline(true);
+       await page.goto('/explore');
+diff --git a/apps/web/e2e/profile.spec.ts b/apps/web/e2e/profile.spec.ts
+new file mode 100644
+index 0000000..9dd2026
+--- /dev/null
++++ b/apps/web/e2e/profile.spec.ts
+@@ -0,0 +1,75 @@
++import { expect, test, type Page } from '@playwright/test';
++import { createTestUser } from './helpers';
++import { openProfile, signIn, signOut } from './session-helpers';
++
++test.describe.configure({ timeout: 120_000 });
++test.use({ baseURL: 'http://localhost:4173' });
++
++const title = 'Profecias da Vinda do Messias';
++async function openStudy(page: Page) {
++  await page.locator('a[href="/gospel"]:visible').first().click();
++  await page.getByRole('heading', { name: title, exact: true }).click();
++  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
++  await expect(page.getByRole('checkbox', { name: 'Lido', exact: true })).toBeEnabled();
++  await expect(page.getByRole('checkbox', { name: 'Deixou entendimento', exact: true })).toBeEnabled();
++}
++
++async function expectSummary(page: Page, read: number, understood: number) {
++  await openProfile(page);
++  await expect(page.getByTestId('study-read-count')).toHaveText(String(read));
++  await expect(page.getByTestId('study-understood-count')).toHaveText(String(understood));
++}
++
++test('Perfil: cancelar e confirmar logout online, rota protegida', async ({ page }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  await openProfile(page);
++  await expect(page.getByRole('heading', { name: user.username, exact: true })).toBeVisible();
++  await page.getByRole('button', { name: 'Terminar sessão', exact: true }).click();
++  await page.getByRole('dialog', { name: 'Terminar sessão?' }).getByRole('button', { name: 'Cancelar' }).click();
++  await expect(page).toHaveURL(/\/profile/);
++  await expect(page.getByRole('dialog')).toHaveCount(0);
++  const [response] = await Promise.all([
++    page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/auth/logout') && r.request().method() === 'POST'),
++    signOut(page),
++  ]);
++  expect(response.ok()).toBeTruthy();
++  await page.goto('/profile');
++  await expect(page).toHaveURL(/\/login/);
++});
++
++test('Perfil: progresso individual persiste após logout offline e troca de conta', async ({ page, context }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  await signIn(page, a);
++  await openStudy(page);
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  const read = page.getByRole('checkbox', { name: 'Lido', exact: true });
++  const understood = page.getByRole('checkbox', { name: 'Deixou entendimento', exact: true });
++  await read.click();
++  await understood.click();
++  await expect(read).toHaveAttribute('aria-checked', 'true');
++  await expect(understood).toHaveAttribute('aria-checked', 'true');
++  await expectSummary(page, 1, 1);
++  await signOut(page);
++  await page.reload();
++  await expect(page).toHaveURL(/\/login/);
++  await context.setOffline(false);
++  await signIn(page, b);
++  await expectSummary(page, 0, 0);
++  await openStudy(page);
++  await expect(read).toHaveAttribute('aria-checked', 'false');
++  await expect(understood).toHaveAttribute('aria-checked', 'false');
++  await read.click();
++  await expect(read).toHaveAttribute('aria-checked', 'true');
++  await expectSummary(page, 1, 0);
++  await signOut(page);
++  await signIn(page, a);
++  await context.setOffline(true);
++  await expectSummary(page, 1, 1);
++  await openStudy(page);
++  await expect(read).toHaveAttribute('aria-checked', 'true');
++  await expect(understood).toHaveAttribute('aria-checked', 'true');
++  await context.setOffline(false);
++});
+diff --git a/apps/web/e2e/session-helpers.ts b/apps/web/e2e/session-helpers.ts
+new file mode 100644
+index 0000000..1606ae1
+--- /dev/null
++++ b/apps/web/e2e/session-helpers.ts
+@@ -0,0 +1,29 @@
++import { expect, type Page } from '@playwright/test';
++import type { TestUser } from './helpers';
++
++export async function signIn(page: Page, user: TestUser) {
++  if (new URL(page.url()).pathname !== '/login') await page.goto('/login');
++  await page.getByLabel('Nome de utilizador').fill(user.username);
++  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
++  await page.getByRole('button', { name: 'Entrar' }).click();
++  await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
++}
++
++export async function openProfile(page: Page) {
++  if (new URL(page.url()).pathname !== '/profile') {
++    // Navegação SPA, preservando o QueryClient e o IndexedDB.
++    await page.locator('a[href="/profile"]:visible').first().click();
++  }
++  await expect(page.getByRole('heading', { name: 'Perfil', exact: true })).toBeVisible();
++}
++
++export async function signOut(page: Page, { expectPending = false } = {}) {
++  await openProfile(page);
++  await page.getByRole('button', { name: 'Terminar sessão', exact: true }).click();
++  const dialog = page.getByRole('dialog', { name: 'Terminar sessão?' });
++  await expect(dialog).toBeVisible();
++  if (expectPending) await expect(dialog.getByText('Tens operações por sincronizar.')).toBeVisible();
++  await dialog.getByRole('button', { name: 'Terminar sessão', exact: true }).click();
++  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
++  expect(await page.evaluate(() => ['cc:access', 'cc:refresh', 'cc:user'].map((key) => localStorage.getItem(key)))).toEqual([null, null, null]);
++}
+diff --git a/apps/web/src/components/profile/LogoutDialog.tsx b/apps/web/src/components/profile/LogoutDialog.tsx
+new file mode 100644
+index 0000000..d028876
+--- /dev/null
++++ b/apps/web/src/components/profile/LogoutDialog.tsx
+@@ -0,0 +1,32 @@
++import { Button } from '@/components/Button';
++import { Dialog } from '@/components/Dialog';
++
++interface LogoutDialogProps {
++  open: boolean;
++  onOpenChange: (open: boolean) => void;
++  onConfirm: () => void;
++  pending: number;
++  busy: boolean;
++  error: boolean;
++}
++
++export function LogoutDialog({ open, onOpenChange, onConfirm, pending, busy, error }: LogoutDialogProps) {
++  return (
++    <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}
++      title="Terminar sessão?"
++      description="Poderás voltar a iniciar sessão com as tuas credenciais."
++      footer={(
++        <>
++          <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>Cancelar</Button>
++          <Button variant="danger" loading={busy} onClick={onConfirm}>Terminar sessão</Button>
++        </>
++      )}>
++      <div className="space-y-2 text-[length:var(--fs-sm)]">
++        {pending > 0 && <p role="status">Tens operações por sincronizar.</p>}
++        <p>As operações locais e o progresso de estudo permanecem guardados neste dispositivo, associados à tua conta.</p>
++        <p>Sem ligação à internet, apenas a sessão local será terminada.</p>
++        {error && <p role="alert" className="text-[color:var(--color-danger)]">Não foi possível terminar a sessão. Tenta novamente.</p>}
++      </div>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/components/profile/LogoutSection.tsx b/apps/web/src/components/profile/LogoutSection.tsx
+new file mode 100644
+index 0000000..fce6178
+--- /dev/null
++++ b/apps/web/src/components/profile/LogoutSection.tsx
+@@ -0,0 +1,32 @@
++import { useState } from 'react';
++import { CloudUpload, LogOut } from 'lucide-react';
++import { Button } from '@/components/Button';
++import { Card } from '@/components/Card';
++import { useAuth } from '@/lib/hooks/useAuth';
++import { useOwnedOutbox } from '@/lib/hooks/useOwnedOutbox';
++import { LogoutDialog } from './LogoutDialog';
++
++export function LogoutSection() {
++  const { logout } = useAuth();
++  const { ops, isLoading } = useOwnedOutbox();
++  const pending = ops.filter((op) => op.status === 'pending' || op.status === 'syncing' || op.status === 'failed').length;
++  const [open, setOpen] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState(false);
++
++  async function confirm() {
++    if (busy) return;
++    setBusy(true);
++    setError(false);
++    try { await logout(); } catch { setError(true); } finally { setBusy(false); }
++  }
++
++  return (
++    <Card className="flex flex-col gap-3">
++      <h2 className="font-semibold">Sessão</h2>
++      {pending > 0 && <div className="flex items-start gap-2 rounded-[var(--radius-md)] bg-[color:var(--color-surface-2)] p-3 text-[length:var(--fs-sm)]"><CloudUpload size={20} className="shrink-0" aria-hidden /> <span>{pending} {pending === 1 ? 'operação por sincronizar' : 'operações por sincronizar'} neste dispositivo.</span></div>}
++      <Button variant="secondary" fullWidth disabled={isLoading} className="text-[color:var(--color-danger)]" onClick={() => { setError(false); setOpen(true); }}><LogOut size={18} aria-hidden /> Terminar sessão</Button>
++      <LogoutDialog open={open} onOpenChange={setOpen} onConfirm={() => void confirm()} pending={pending} busy={busy} error={error} />
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/profile/ProfileHeader.tsx b/apps/web/src/components/profile/ProfileHeader.tsx
+new file mode 100644
+index 0000000..95295ee
+--- /dev/null
++++ b/apps/web/src/components/profile/ProfileHeader.tsx
+@@ -0,0 +1,14 @@
++import { Avatar } from '@/components/Avatar';
++import { Card } from '@/components/Card';
++
++export function ProfileHeader({ username }: { username: string }) {
++  return (
++    <Card className="flex flex-col items-center gap-3 py-6 text-center">
++      <Avatar username={username} size="xl" />
++      <div className="min-w-0 max-w-full">
++        <h2 className="font-semibold break-all text-[length:var(--fs-xl)]">{username}</h2>
++        <p className="text-[color:var(--color-text-muted)] text-[length:var(--fs-sm)]">Membro da comunidade</p>
++      </div>
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/profile/StudyProgressCard.tsx b/apps/web/src/components/profile/StudyProgressCard.tsx
+new file mode 100644
+index 0000000..63edb4d
+--- /dev/null
++++ b/apps/web/src/components/profile/StudyProgressCard.tsx
+@@ -0,0 +1,25 @@
++import { Link } from '@tanstack/react-router';
++import { BookOpen } from 'lucide-react';
++import { Card } from '@/components/Card';
++import { useStudyProgressSummary } from '@/lib/hooks/useStudyProgressSummary';
++
++export function StudyProgressCard() {
++  const { read, understood, isLoading } = useStudyProgressSummary();
++  return (
++    <Card className="flex flex-col gap-4">
++      <h2 className="flex items-center gap-2 font-semibold"><BookOpen size={20} aria-hidden /> O meu estudo</h2>
++      <dl className="grid grid-cols-2 gap-3" aria-busy={isLoading}>
++        <div className="min-w-0 rounded-[var(--radius-md)] bg-[color:var(--color-surface-2)] p-3">
++          <dt className="text-[length:var(--fs-sm)]">Ensinamentos lidos</dt>
++          <dd data-testid="study-read-count" className="font-semibold text-[length:var(--fs-2xl)] text-[color:var(--color-primary)]">{isLoading ? '—' : read}</dd>
++        </div>
++        <div className="min-w-0 rounded-[var(--radius-md)] bg-[color:var(--color-surface-2)] p-3">
++          <dt className="text-[length:var(--fs-sm)]">Deixou entendimento</dt>
++          <dd data-testid="study-understood-count" className="font-semibold text-[length:var(--fs-2xl)] text-[color:var(--color-primary)]">{isLoading ? '—' : understood}</dd>
++        </div>
++      </dl>
++      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">O teu progresso é guardado neste dispositivo.</p>
++      <Link to="/gospel" className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-[color:var(--color-border)] px-4 font-medium">Continuar a estudar</Link>
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/sections/StudyCheckboxes.tsx b/apps/web/src/components/sections/StudyCheckboxes.tsx
+index 1e79383..338c420 100644
+--- a/apps/web/src/components/sections/StudyCheckboxes.tsx
++++ b/apps/web/src/components/sections/StudyCheckboxes.tsx
+@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
+ import { cn } from '@/lib/utils/cn';
+ 
+ export interface StudyCheckboxesProps {
++  disabled?: boolean;
+   read: boolean;
+   understood: boolean;
+   onReadChange: (v: boolean) => void;
+@@ -10,6 +11,7 @@ export interface StudyCheckboxesProps {
+ }
+ 
+ export function StudyCheckboxes({
++  disabled = false,
+   read,
+   understood,
+   onReadChange,
+@@ -18,12 +20,14 @@ export function StudyCheckboxes({
+   return (
+     <div className="flex flex-col gap-2">
+       <Checkbox
++        disabled={disabled}
+         checked={read}
+         onChange={onReadChange}
+         icon={<Check size={14} aria-hidden />}
+         label="Lido"
+       />
+       <Checkbox
++        disabled={disabled}
+         checked={understood}
+         onChange={onUnderstoodChange}
+         icon={<PenLine size={14} aria-hidden />}
+@@ -34,11 +38,13 @@ export function StudyCheckboxes({
+ }
+ 
+ function Checkbox({
++  disabled,
+   checked,
+   onChange,
+   icon,
+   label,
+ }: {
++  disabled: boolean;
+   checked: boolean;
+   onChange: (v: boolean) => void;
+   icon: ReactNode;
+@@ -49,8 +55,9 @@ function Checkbox({
+       type="button"
+       role="checkbox"
+       aria-checked={checked}
++      disabled={disabled}
+       onClick={() => onChange(!checked)}
+-      className="inline-flex items-center gap-2 bg-transparent text-left select-none cursor-pointer"
++      className="inline-flex items-center gap-2 bg-transparent text-left select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+     >
+       <span
+         aria-hidden
+diff --git a/apps/web/src/lib/api/auth.ts b/apps/web/src/lib/api/auth.ts
+index 0f9a7ee..854f3a0 100644
+--- a/apps/web/src/lib/api/auth.ts
++++ b/apps/web/src/lib/api/auth.ts
+@@ -44,6 +44,7 @@ export async function logout(refreshToken: string): Promise<void> {
+     method: 'POST',
+     body: { refreshToken } satisfies LogoutRequest,
+     skipAuth: true,
++    keepalive: true,
+   });
+ }
+ 
+diff --git a/apps/web/src/lib/api/cards.ts b/apps/web/src/lib/api/cards.ts
+index f5e6709..dc184e1 100644
+--- a/apps/web/src/lib/api/cards.ts
++++ b/apps/web/src/lib/api/cards.ts
+@@ -5,13 +5,14 @@ import { apiRequest } from './client';
+ export type GospelCard = z.infer<typeof GospelCardListResponse>['cards'][number];
+ 
+ export async function fetchCards(): Promise<GospelCard[]> {
+-  const res = await apiRequest('/gospel-cards', { schema: GospelCardListResponse });
++  const res = await apiRequest('/gospel-cards', { schema: GospelCardListResponse, skipAuth: true });
+   return res.cards;
+ }
+ 
+ export async function fetchCard(slug: string): Promise<GospelCard> {
+   const res = await apiRequest(`/gospel-cards/${encodeURIComponent(slug)}`, {
+     schema: GospelCardResponse,
++    skipAuth: true,
+   });
+   return res.card;
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/api/client.ts b/apps/web/src/lib/api/client.ts
+index 1d8cb80..e7dbf11 100644
+--- a/apps/web/src/lib/api/client.ts
++++ b/apps/web/src/lib/api/client.ts
+@@ -22,6 +22,7 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
+   headers?: Record<string, string>;
+   schema?: TSchema;
+   signal?: AbortSignal;
++  keepalive?: boolean;
+   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
+   skipAuth?: boolean;
+   /** Não enviar um pedido personalizado com credenciais de outra conta. */
+@@ -99,6 +100,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+       headers,
+       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+       signal: opts.signal,
++      keepalive: opts.keepalive,
+     });
+   };
+ 
+diff --git a/apps/web/src/lib/auth/tokenStorage.ts b/apps/web/src/lib/auth/tokenStorage.ts
+index bae685b..45de47f 100644
+--- a/apps/web/src/lib/auth/tokenStorage.ts
++++ b/apps/web/src/lib/auth/tokenStorage.ts
+@@ -12,6 +12,7 @@ export interface TokenStorage {
+   getRefresh(): Promise<string | null>;
+   setRefresh(token: string | null): Promise<void>;
+   clear(): Promise<void>;
++  takeRefreshAndClear(): string | null;
+   commitRefresh(expected: string, access: string, refresh: string): boolean;
+   clearIfRefreshMatches(expected: string): boolean;
+ }
+@@ -46,6 +47,12 @@ export const tokenStorage: TokenStorage = {
+     localStorage.removeItem(REFRESH_KEY);
+     return true;
+   },
++  takeRefreshAndClear() {
++    const refresh = localStorage.getItem(REFRESH_KEY);
++    localStorage.removeItem(ACCESS_KEY);
++    localStorage.removeItem(REFRESH_KEY);
++    return refresh;
++  },
+   async clear() {
+     localStorage.removeItem(ACCESS_KEY);
+     localStorage.removeItem(REFRESH_KEY);
+diff --git a/apps/web/src/lib/db/dexie.ts b/apps/web/src/lib/db/dexie.ts
+index db1e25a..7ee52a5 100644
+--- a/apps/web/src/lib/db/dexie.ts
++++ b/apps/web/src/lib/db/dexie.ts
+@@ -1,4 +1,4 @@
+-import Dexie, { type EntityTable } from 'dexie';
++import Dexie, { type EntityTable, type Table } from 'dexie';
+ import type { GospelCard } from '../api/cards';
+ import type { Post } from '../api/posts';
+ 
+@@ -20,6 +20,10 @@ export interface ReadState {
+   updatedAt: number;
+ }
+ 
++export interface StudyProgress extends ReadState {
++  ownerId: string;
++}
++
+ export type OutboxOpType =
+   | 'post.create'
+   | 'post.delete'
+@@ -52,6 +56,7 @@ const db = new Dexie('comunidade-crista') as Dexie & {
+   feeds: EntityTable<CachedFeed, 'key'>;
+   readState: EntityTable<ReadState, 'slug'>;
+   outbox: EntityTable<OutboxOp, 'id'>;
++  studyProgress: Table<StudyProgress, [string, string]>;
+ };
+ 
+ db.version(1).stores({
+@@ -91,4 +96,9 @@ db.version(5).stores({
+   outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
+ }).upgrade((tx) => tx.table('feeds').clear());
+ 
+-export { db };
+\ No newline at end of file
++// Progresso legado fica preservado, sem atribuição automática a uma conta.
++db.version(6).stores({
++  studyProgress: '[ownerId+slug], ownerId, updatedAt',
++});
++
++export { db };
+diff --git a/apps/web/src/lib/db/studyProgress.ts b/apps/web/src/lib/db/studyProgress.ts
+new file mode 100644
+index 0000000..e26cec7
+--- /dev/null
++++ b/apps/web/src/lib/db/studyProgress.ts
+@@ -0,0 +1,22 @@
++import { getActiveOwnerId } from '../auth/sessionOwner';
++import { db } from './dexie';
++
++export interface ReadStateValues {
++  read: boolean;
++  understood: boolean;
++}
++
++export async function updateStudyProgress(ownerId: string, slug: string, patch: Partial<ReadStateValues>): Promise<void> {
++  if (getActiveOwnerId() !== ownerId) return;
++  await db.transaction('rw', db.studyProgress, async () => {
++    const current = await db.studyProgress.get([ownerId, slug]);
++    if (getActiveOwnerId() !== ownerId) return;
++    await db.studyProgress.put({
++      ownerId, slug,
++      read: current?.read ?? false,
++      understood: current?.understood ?? false,
++      ...patch,
++      updatedAt: Date.now(),
++    });
++  });
++}
+diff --git a/apps/web/src/lib/hooks/useAuth.ts b/apps/web/src/lib/hooks/useAuth.ts
+index a2c0d92..78d24f5 100644
+--- a/apps/web/src/lib/hooks/useAuth.ts
++++ b/apps/web/src/lib/hooks/useAuth.ts
+@@ -4,6 +4,8 @@ import * as authApi from '../api/auth';
+ import { authCache } from '../auth/authCache';
+ import { tokenStorage } from '../auth/tokenStorage';
+ import { useAuthStore } from '../stores/authStore';
++import { useComposerStore } from '../stores/composerStore';
++import { useTransientAuthStore } from '../stores/transientAuthStore';
+ import { syncManager } from '../sync/syncManager';
+ 
+ type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
+@@ -89,16 +91,14 @@ export function useAuth() {
+ 
+   const logout = useCallback(async () => {
+     syncManager.stop();
+-    const refreshToken = await tokenStorage.getRefresh();
+-    await tokenStorage.clear();
++    const refreshToken = tokenStorage.takeRefreshAndClear();
+     authCache.clear();
++    useComposerStore.getState().close();
++    useTransientAuthStore.getState().setPendingRecoveryCode(null);
+     useAuthStore.getState().clear();
+-    if (refreshToken) {
+-      try {
+-        await authApi.logout(refreshToken);
+-      } catch {
+-        /* offline ou servidor em baixo */
+-      }
++    // O logout local não depende da rede. Não guardar tokens para revogação futura.
++    if (refreshToken && navigator.onLine) {
++      void authApi.logout(refreshToken).catch(() => { /* revogação remota best effort */ });
+     }
+   }, []);
+ 
+diff --git a/apps/web/src/lib/hooks/useReadState.ts b/apps/web/src/lib/hooks/useReadState.ts
+index 679b3bf..2510f24 100644
+--- a/apps/web/src/lib/hooks/useReadState.ts
++++ b/apps/web/src/lib/hooks/useReadState.ts
+@@ -1,56 +1,39 @@
+ import { useLiveQuery } from 'dexie-react-hooks';
+ import { db } from '@/lib/db/dexie';
++import { updateStudyProgress, type ReadStateValues } from '@/lib/db/studyProgress';
++import { useStudyOwner } from './useStudyOwner';
+ 
+-export interface ReadStateValues {
+-  read: boolean;
+-  understood: boolean;
+-}
+-
+-const DEFAULT: ReadStateValues = { read: false, understood: false };
++export type { ReadStateValues } from '@/lib/db/studyProgress';
+ 
+ export function useReadState(slug: string) {
+-  const state = useLiveQuery(
+-    async () => (await db.readState.get(slug)) ?? null,
+-    [slug],
+-  );
+-
++  const ownerId = useStudyOwner();
++  const result = useLiveQuery(async () => ({
++    ownerId,
++    slug,
++    state: ownerId ? await db.studyProgress.get([ownerId, slug]) : undefined,
++  }), [ownerId, slug]);
++  const current = result?.ownerId === ownerId && result?.slug === slug ? result : undefined;
+   async function upsert(patch: Partial<ReadStateValues>) {
+-    const current = (await db.readState.get(slug)) ?? {
+-      slug,
+-      read: false,
+-      understood: false,
+-      updatedAt: Date.now(),
+-    };
+-    await db.readState.put({
+-      ...current,
+-      ...patch,
+-      slug,
+-      updatedAt: Date.now(),
+-    });
++    if (ownerId) await updateStudyProgress(ownerId, slug, patch);
+   }
+-
+   return {
+-    read: state?.read ?? DEFAULT.read,
+-    understood: state?.understood ?? DEFAULT.understood,
+-    isLoading: state === undefined,
++    read: current?.state?.read ?? false,
++    understood: current?.state?.understood ?? false,
++    isLoading: !!ownerId && !current,
+     setRead: (v: boolean) => upsert({ read: v }),
+     setUnderstood: (v: boolean) => upsert({ understood: v }),
+   };
+ }
+ 
+-/**
+- * Leitura em massa (para a lista de cards).
+- * Retorna um Map<slug, { read, understood }>.
+- */
+ export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
+-  const joined = slugs.join(',');
+-  const map = useLiveQuery(
+-    async () => {
+-      if (slugs.length === 0) return new Map<string, ReadStateValues>();
+-      const rows = await db.readState.where('slug').anyOf(slugs).toArray();
+-      return new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.understood }]));
+-    },
+-    [joined],
+-  );
+-  return map ?? new Map();
+-}
+\ No newline at end of file
++  const ownerId = useStudyOwner();
++  const joined = JSON.stringify(slugs);
++  const result = useLiveQuery(async () => {
++    const rows = ownerId && slugs.length > 0
++      ? await db.studyProgress.where('[ownerId+slug]').anyOf(slugs.map((slug) => [ownerId, slug])).toArray()
++      : [];
++    return { ownerId, joined, map: new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.understood }])) };
++  }, [ownerId, joined]);
++  if (!result || result.ownerId !== ownerId || result.joined !== joined) return new Map();
++  return result.map;
++}
+diff --git a/apps/web/src/lib/hooks/useStudyOwner.ts b/apps/web/src/lib/hooks/useStudyOwner.ts
+new file mode 100644
+index 0000000..540bc02
+--- /dev/null
++++ b/apps/web/src/lib/hooks/useStudyOwner.ts
+@@ -0,0 +1,8 @@
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { useAuthStore } from '@/lib/stores/authStore';
++
++export function useStudyOwner(): string | null {
++  const userId = useAuthStore((s) => s.user?.id ?? null);
++  const status = useAuthStore((s) => s.status);
++  return status === 'authenticated' && getActiveOwnerId() === userId ? userId : null;
++}
+diff --git a/apps/web/src/lib/hooks/useStudyProgressSummary.ts b/apps/web/src/lib/hooks/useStudyProgressSummary.ts
+new file mode 100644
+index 0000000..6056a9c
+--- /dev/null
++++ b/apps/web/src/lib/hooks/useStudyProgressSummary.ts
+@@ -0,0 +1,13 @@
++import { useLiveQuery } from 'dexie-react-hooks';
++import { db } from '@/lib/db/dexie';
++import { useStudyOwner } from './useStudyOwner';
++
++export function useStudyProgressSummary() {
++  const ownerId = useStudyOwner();
++  const result = useLiveQuery(async () => {
++    const rows = ownerId ? await db.studyProgress.where('ownerId').equals(ownerId).toArray() : [];
++    return { ownerId, read: rows.filter((r) => r.read).length, understood: rows.filter((r) => r.understood).length };
++  }, [ownerId]);
++  const current = result?.ownerId === ownerId ? result : undefined;
++  return { read: current?.read ?? 0, understood: current?.understood ?? 0, isLoading: !!ownerId && !current };
++}
+diff --git a/apps/web/src/routes/gospel.$slug.tsx b/apps/web/src/routes/gospel.$slug.tsx
+index fed3485..bed91ac 100644
+--- a/apps/web/src/routes/gospel.$slug.tsx
++++ b/apps/web/src/routes/gospel.$slug.tsx
+@@ -25,7 +25,7 @@ function StudyPageGuarded() {
+ 
+ function StudyPage({ slug }: { slug: string }) {
+   const { data: card, isLoading, isError, refetch } = useCard(slug);
+-  const { read, understood, setRead, setUnderstood } = useReadState(slug);
++  const { read, understood, setRead, setUnderstood, isLoading: progressLoading } = useReadState(slug);
+   const openComposer = useComposerStore((s) => s.open);
+   
+   return (
+@@ -69,6 +69,7 @@ function StudyPage({ slug }: { slug: string }) {
+               <section>
+                 <h2 className="font-semibold mb-2">O teu progresso</h2>
+                 <StudyCheckboxes
++                  disabled={progressLoading}
+                   read={read}
+                   understood={understood}
+                   onReadChange={setRead}
+diff --git a/apps/web/src/routes/profile.tsx b/apps/web/src/routes/profile.tsx
+index 511df10..56dc9c1 100644
+--- a/apps/web/src/routes/profile.tsx
++++ b/apps/web/src/routes/profile.tsx
+@@ -1,15 +1,27 @@
+ import { createFileRoute } from '@tanstack/react-router';
+ import { AppLayout } from '@/components/layout/AppLayout';
++import { ProfileHeader } from '@/components/profile/ProfileHeader';
++import { StudyProgressCard } from '@/components/profile/StudyProgressCard';
++import { LogoutSection } from '@/components/profile/LogoutSection';
++import { RequireAuth } from '@/lib/auth/RequireAuth';
++import { useAuth } from '@/lib/hooks/useAuth';
+ 
+ export const Route = createFileRoute('/profile')({
+-  component: () => (
++  component: () => <RequireAuth><ProfilePage /></RequireAuth>,
++});
++
++function ProfilePage() {
++  const { user } = useAuth();
++  if (!user) return null;
++  return (
+     <AppLayout>
+-      <div className="max-w-2xl mx-auto px-4 py-6">
+-        <h1 className="font-serif text-[length:var(--fs-2xl)]">Perfil</h1>
+-        <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)] mt-1">
+-          Em construção (E11).
+-        </p>
++      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
++        <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Perfil</h1>
++        <ProfileHeader username={user.username} />
++        <StudyProgressCard />
++        <LogoutSection />
++        <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Por Gekko Dreamers</p>
+       </div>
+     </AppLayout>
+-  ),
+-});
+\ No newline at end of file
++  );
++}
+diff --git a/docs/registos/E10c.3c-perfil-logout-progresso.md b/docs/registos/E10c.3c-perfil-logout-progresso.md
+new file mode 100644
+index 0000000..29c6a7e
+--- /dev/null
++++ b/docs/registos/E10c.3c-perfil-logout-progresso.md
+@@ -0,0 +1,74 @@
++# E10c.3c — Perfil, logout e progresso por conta
++
++**Estado:** implementação preparada; validação no ambiente do projecto pendente.
++
++## 1. Contexto
++
++E10c.3a/b validadas pelo utilizador (14/14 E2E, typecheck, lint e build). A E10
++requer persistência offline; a E11 reserva a gestão completa do Perfil. A pedido
++do utilizador, o logout é antecipado para a rota `/profile`.
++
++## 2. Check
++
++`readState` indexava o progresso apenas pelo slug. O logout já existia em
++`useAuth`, mas não tinha interface e aguardava a revogação remota. Os testes de
++isolamento simulavam o logout limpando o armazenamento e recarregando a página.
++
++## 3. Decisões
++
++- Dexie v6 acrescenta `studyProgress`, com chave composta `[ownerId+slug]`.
++  Não elimina nem atribui automaticamente `readState` legado (proprietário
++  desconhecido). O progresso legado não é apresentado na UI actual; não existe
++  ainda mecanismo de recuperação/atribuição manual.
++- O progresso continua exclusivamente local; não é enviado pelo `/sync`.
++- Logout local imediato, com revogação remota best effort quando online.
++  Não persistir refresh tokens para revogação futura. A revogação não é
++  garantida sem rede nem invalida necessariamente access tokens já emitidos.
++- Preservar outbox, feeds por conta, cards, progresso e preferências.
++- Perfil mínimo funcional com avatar, resumo do estudo, aviso de operações
++  pendentes e confirmação do logout. Preservar os nomes Lido e Deixou entendimento.
++  Não apresentar opções inoperantes; gestão de conta, posts e denúncias ficam na E11.
++
++## 4. Alterações
++
++- `lib/db/dexie.ts`, `studyProgress.ts`: tabela e escrita transaccional por conta.
++- `lib/hooks/useReadState.ts`, `useStudyOwner.ts`, `useStudyProgressSummary.ts`:
++  consultas reactivas, incluindo protecção contra resultados anteriores de live queries.
++- `components/sections/StudyCheckboxes.tsx`, `routes/gospel.$slug.tsx`: evitar
++  alterar progresso antes de carregar o estado local.
++- `lib/hooks/useAuth.ts`, `lib/auth/tokenStorage.ts`: retirar credenciais locais
++  sem aguardar a rede, parar sync e limpar estado transitório; aproveita a limpeza
++  das queries por conta já implementada na E10c.3b.
++- `lib/api/auth.ts`, `client.ts`: revogação com keepalive, sem autenticação.
++  `lib/api/cards.ts`: endpoints públicos não precisam de tokens nem refresh.
++- `routes/profile.tsx`, `components/profile/*`: rota protegida, UI dividida em
++  cabeçalho, resumo, secção de sessão e dialog.
++
++## 5. Segurança e privacidade
++
++Isolamento lógico, não cifragem. O IndexedDB permanece acessível a quem tem
++acesso directo ao armazenamento do navegador. A mudança de conta em múltiplas
++abas e a recuperação de operações interrompidas continuam por tratar.
++
++## 6. Testes
++
++- `e2e/session-helpers.ts`: login e logout pela UI, verificação das chaves locais.
++- `e2e/account-isolation.spec.ts`: substituir logout simulado por real, verificar
++  aviso de operações pendentes e migração v3→v6 sem atribuição de progresso legado.
++- `e2e/profile.spec.ts`: dois cenários novos — cancelar/confirmar logout online
++  com resposta do endpoint e rota protegida; progresso individual offline,
++  persistência após logout/reload e recuperação ao regressar à conta A.
++- Objectivo: 16/16 E2E. Não executados neste ambiente (dependências ausentes).
++
++## 7. Operação
++
++Sem dependências, variáveis ou alterações no backend. Actualizar a PWA online
++para instalar o novo build e permitir a migração. A tabela legada permanece.
++Executar typecheck, lint, build e Playwright (profile e account-isolation, depois
++suite completa). Os resultados de migração devem ser verificados antes de deploy.
++
++## 8. Pendente
++
++E10c.4 recuperação de operações `syncing`, concorrência entre abas, E10c.5
++reconciliação/rollback, E10c.6 testes de conflito, idempotência e persistência
++optimista; funcionalidades restantes da E10d e E11; revisão visual na E12.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index adb83b9..e6f7173 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -43,3 +43,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |
+ | RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
+ | E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | A validar |
++| E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | A validar |

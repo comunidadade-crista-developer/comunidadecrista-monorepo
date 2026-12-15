@@ -25,7 +25,7 @@ function StudyPageGuarded() {
 
 function StudyPage({ slug }: { slug: string }) {
   const { data: card, isLoading, isError, refetch } = useCard(slug);
-  const { read, understood, setRead, setUnderstood } = useReadState(slug);
+  const { read, understood, setRead, setUnderstood, isLoading: progressLoading } = useReadState(slug);
   const openComposer = useComposerStore((s) => s.open);
   
   return (
@@ -69,6 +69,7 @@ function StudyPage({ slug }: { slug: string }) {
               <section>
                 <h2 className="font-semibold mb-2">O teu progresso</h2>
                 <StudyCheckboxes
+                  disabled={progressLoading}
                   read={read}
                   understood={understood}
                   onReadChange={setRead}

@@ -4,6 +4,8 @@ import * as authApi from '../api/auth';
 import { authCache } from '../auth/authCache';
 import { tokenStorage } from '../auth/tokenStorage';
 import { useAuthStore } from '../stores/authStore';
+import { useComposerStore } from '../stores/composerStore';
+import { useTransientAuthStore } from '../stores/transientAuthStore';
 import { syncManager } from '../sync/syncManager';
 
 type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
@@ -93,16 +95,14 @@ export function useAuth() {
 
   const logout = useCallback(async () => {
     syncManager.stop();
-    const refreshToken = await tokenStorage.getRefresh();
-    await tokenStorage.clear();
+    const refreshToken = tokenStorage.takeRefreshAndClear();
     authCache.clear();
+    useComposerStore.getState().close();
+    useTransientAuthStore.getState().setPendingRecoveryCode(null);
     useAuthStore.getState().clear();
-    if (refreshToken) {
-      try {
-        await authApi.logout(refreshToken);
-      } catch {
-        /* offline ou servidor em baixo */
-      }
+    // O logout local não depende da rede. Não guardar tokens para revogação futura.
+    if (refreshToken && navigator.onLine) {
+      void authApi.logout(refreshToken).catch(() => { /* revogação remota best effort */ });
     }
   }, []);
 

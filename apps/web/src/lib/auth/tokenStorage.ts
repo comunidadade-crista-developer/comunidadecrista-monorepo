@@ -12,6 +12,7 @@ export interface TokenStorage {
   getRefresh(): Promise<string | null>;
   setRefresh(token: string | null): Promise<void>;
   clear(): Promise<void>;
+  takeRefreshAndClear(): string | null;
   commitRefresh(expected: string, access: string, refresh: string): boolean;
   clearIfRefreshMatches(expected: string): boolean;
 }
@@ -45,6 +46,12 @@ export const tokenStorage: TokenStorage = {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
     return true;
+  },
+  takeRefreshAndClear() {
+    const refresh = localStorage.getItem(REFRESH_KEY);
+    localStorage.removeItem(ACCESS_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+    return refresh;
   },
   async clear() {
     localStorage.removeItem(ACCESS_KEY);

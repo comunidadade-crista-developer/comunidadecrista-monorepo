@@ -1,56 +1,39 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db/dexie';
+import { updateStudyProgress, type ReadStateValues } from '@/lib/db/studyProgress';
+import { useStudyOwner } from './useStudyOwner';
 
-export interface ReadStateValues {
-  read: boolean;
-  understood: boolean;
-}
-
-const DEFAULT: ReadStateValues = { read: false, understood: false };
+export type { ReadStateValues } from '@/lib/db/studyProgress';
 
 export function useReadState(slug: string) {
-  const state = useLiveQuery(
-    async () => (await db.readState.get(slug)) ?? null,
-    [slug],
-  );
-
+  const ownerId = useStudyOwner();
+  const result = useLiveQuery(async () => ({
+    ownerId,
+    slug,
+    state: ownerId ? await db.studyProgress.get([ownerId, slug]) : undefined,
+  }), [ownerId, slug]);
+  const current = result?.ownerId === ownerId && result?.slug === slug ? result : undefined;
   async function upsert(patch: Partial<ReadStateValues>) {
-    const current = (await db.readState.get(slug)) ?? {
-      slug,
-      read: false,
-      understood: false,
-      updatedAt: Date.now(),
-    };
-    await db.readState.put({
-      ...current,
-      ...patch,
-      slug,
-      updatedAt: Date.now(),
-    });
+    if (ownerId) await updateStudyProgress(ownerId, slug, patch);
   }
-
   return {
-    read: state?.read ?? DEFAULT.read,
-    understood: state?.understood ?? DEFAULT.understood,
-    isLoading: state === undefined,
+    read: current?.state?.read ?? false,
+    understood: current?.state?.understood ?? false,
+    isLoading: !!ownerId && !current,
     setRead: (v: boolean) => upsert({ read: v }),
     setUnderstood: (v: boolean) => upsert({ understood: v }),
   };
 }
 
-/**
- * Leitura em massa (para a lista de cards).
- * Retorna um Map<slug, { read, understood }>.
- */
 export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
-  const joined = slugs.join(',');
-  const map = useLiveQuery(
-    async () => {
-      if (slugs.length === 0) return new Map<string, ReadStateValues>();
-      const rows = await db.readState.where('slug').anyOf(slugs).toArray();
-      return new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.understood }]));
-    },
-    [joined],
-  );
-  return map ?? new Map();
+  const ownerId = useStudyOwner();
+  const joined = JSON.stringify(slugs);
+  const result = useLiveQuery(async () => {
+    const rows = ownerId && slugs.length > 0
+      ? await db.studyProgress.where('[ownerId+slug]').anyOf(slugs.map((slug) => [ownerId, slug])).toArray()
+      : [];
+    return { ownerId, joined, map: new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.understood }])) };
+  }, [ownerId, joined]);
+  if (!result || result.ownerId !== ownerId || result.joined !== joined) return new Map();
+  return result.map;
 }
