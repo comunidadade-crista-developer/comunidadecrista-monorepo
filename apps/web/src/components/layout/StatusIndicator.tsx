@@ -5,7 +5,7 @@ import { Tooltip } from '../Tooltip';
 import { cn } from '@/lib/utils/cn';
 
 export function StatusIndicator() {
-  const { status, pendingCount, failedCount } = useSyncStatus();
+  const { status, pendingCount, failedCount, lastError } = useSyncStatus();
   const { theme, toggle } = useTheme();
 
   if (status === 'online' && pendingCount === 0) {
@@ -24,7 +24,7 @@ export function StatusIndicator() {
 
   const isSyncing = status === 'syncing';
   const isOffline = status === 'offline';
-  const hasFailed = failedCount > 0;
+  const hasFailed = status === 'sync_error' || failedCount > 0;
 
   let icon = <Loader2 size={16} className="animate-spin" aria-hidden />;
   let label = 'A sincronizar';
@@ -36,7 +36,7 @@ export function StatusIndicator() {
     toneClass = 'text-[color:var(--color-warning)]';
   } else if (hasFailed) {
     icon = <AlertTriangle size={16} aria-hidden />;
-    label = `${failedCount} falharam`;
+    label = failedCount > 0 ? `${failedCount} falharam` : 'Erro de sincronização';
     toneClass = 'text-[color:var(--color-danger)]';
   } else if (isSyncing) {
     label = pendingCount > 0 ? `A sincronizar (${pendingCount})` : 'A sincronizar';
@@ -49,11 +49,12 @@ export function StatusIndicator() {
   return (
     <div
       className={cn('inline-flex items-center gap-1.5 px-2 h-9 text-[length:var(--fs-xs)]', toneClass)}
+      title={hasFailed && !isOffline ? lastError ?? label : label}
       role="status"
       aria-live="polite"
     >
       {icon}
-      <span className="hidden sm:inline">{label}</span>
+      <span className="sr-only sm:not-sr-only">{label}</span>
     </div>
   );
 }

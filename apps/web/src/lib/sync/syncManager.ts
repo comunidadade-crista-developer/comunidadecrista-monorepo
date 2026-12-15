@@ -5,6 +5,7 @@ import { ownedOutbox } from '../db/ownedOutbox';
 import { postSync } from '../api/sync';
 import { db, type OutboxOp } from '../db/dexie';
 import { useSyncStore } from '../stores/syncStore';
+import { recoverInterruptedOps, withOutboxLock } from './outboxRecovery';
 import {
   BATCH_SIZE,
   MAX_ATTEMPTS,
@@ -129,38 +130,48 @@ class SyncManager {
     this.emit({ type: 'sync.started' });
 
     try {
-      let appliedTotal: string[] = [];
-      let hadError = false;
+      await withOutboxLock(ownerId, async () => {
+        if (!this.isCurrent(ownerId, generation)) return;
+        if (!navigator.onLine) {
+          useSyncStore.getState().setOnline(false);
+          useSyncStore.getState().setStatus('idle');
+          return;
+        }
+        await recoverInterruptedOps(ownerId);
+        if (!this.isCurrent(ownerId, generation)) return;
+        let appliedTotal: string[] = [];
+        let hadError = false;
 
-      // Loop até não haver mais batches elegíveis
-      // Limite de segurança para não loop infinito em estados estranhos
-      for (let i = 0; i < 10; i++) {
-        if (!this.isCurrent(ownerId, generation)) break;
-        const batch = await this.pickBatch(ownerId);
-        if (batch.length === 0 || !this.isCurrent(ownerId, generation)) break;
+        // Loop até não haver mais batches elegíveis
+        // Limite de segurança para não loop infinito em estados estranhos
+        for (let i = 0; i < 10; i++) {
+          if (!this.isCurrent(ownerId, generation)) break;
+          const batch = await this.pickBatch(ownerId);
+          if (batch.length === 0 || !this.isCurrent(ownerId, generation)) break;
 
-        const { applied, rejectedCount, hadError: batchHadError, sessionChanged } =
-          await this.processBatch(batch, ownerId, generation);
-        if (sessionChanged || !this.isCurrent(ownerId, generation)) break;
-        appliedTotal = appliedTotal.concat(applied);
-        if (batchHadError) hadError = true;
+          const { applied, rejectedCount, hadError: batchHadError, sessionChanged } =
+            await this.processBatch(batch, ownerId, generation);
+          if (sessionChanged || !this.isCurrent(ownerId, generation)) break;
+          appliedTotal = appliedTotal.concat(applied);
+          if (batchHadError) hadError = true;
 
-        // Se ainda há mais ops elegíveis, espera 1s antes do próximo batch
-        const more = await this.hasMoreEligible(ownerId);
-        if (more) {
-          await new Promise((r) => setTimeout(r, BETWEEN_BATCHES_MS));
-        } else {
-          break;
+          // Se ainda há mais ops elegíveis, espera 1s antes do próximo batch
+          const more = await this.hasMoreEligible(ownerId);
+          if (more) {
+            await new Promise((r) => setTimeout(r, BETWEEN_BATCHES_MS));
+          } else {
+            break;
+          }
+
+          if (rejectedCount > 0 && !more) break;
         }
 
-        if (rejectedCount > 0 && !more) break;
-      }
-
-      if (!this.isCurrent(ownerId, generation)) return;
-      useSyncStore.getState().setLastSyncAt(Date.now());
-      useSyncStore.getState().setStatus(hadError ? 'error' : 'idle');
-      useSyncStore.getState().setLastError(hadError ? 'Algumas operações falharam' : null);
-      this.emit({ type: 'sync.finished', applied: appliedTotal });
+        if (!this.isCurrent(ownerId, generation)) return;
+        useSyncStore.getState().setLastSyncAt(Date.now());
+        useSyncStore.getState().setStatus(hadError ? 'error' : 'idle');
+        useSyncStore.getState().setLastError(hadError ? 'Algumas operações falharam' : null);
+        this.emit({ type: 'sync.finished', applied: appliedTotal });
+      });
     } catch (err) {
       if (!this.isCurrent(ownerId, generation)) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -249,7 +260,7 @@ class SyncManager {
 
       for (let i = 0; i < batch.length; i++) {
         const op = batch[i]!;
-        const result = results[i];
+        const result = results.find((entry) => entry.op_id === op.id);
         if (!result) {
           // Servidor devolveu menos results que ops — não devia acontecer
           await this.markFailed(op, { code: 'missing_result' });

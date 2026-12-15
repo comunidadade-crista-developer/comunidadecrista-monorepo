@@ -44,3 +44,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
 | E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | A validar |
 | E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | A validar |
+| E10c.4 | [Recuperação de operações interrompidas](E10c.4-recuperacao-envios.md) | A validar |
