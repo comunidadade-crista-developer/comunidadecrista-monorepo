@@ -3,7 +3,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { authCache } from '@/lib/auth/authCache';
-import { syncManager } from '@/lib/sync/syncManager'
+import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
+import { syncManager } from '@/lib/sync/syncManager';
 import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
 import { ToastProvider } from '@/components/Toast';
 import { TooltipProvider } from '@/components/Tooltip';
@@ -30,14 +32,30 @@ export function Providers({ children }: { children: ReactNode }) {
             },
           },
         },
-        queryCache: new QueryCache({ onError: handleSessionExpired }),
+        queryCache: new QueryCache({
+          onError: (err, query) => {
+            // Uma resposta atrasada de A não pode terminar a sessão de B.
+            if (query.queryKey[0] === 'posts' && query.queryKey[1] !== getActiveOwnerId()) return;
+            handleSessionExpired(err);
+          },
+        }),
         mutationCache: new MutationCache({ onError: handleSessionExpired }),
       }),
   );
 
   useEffect(() => {
     const unsubscribe = subscribeSyncInvalidation(client);
+    const unsubscribeAuth = useAuthStore.subscribe((state, previous) => {
+      const previousOwnerId = previous.user?.id;
+      if (previousOwnerId && previousOwnerId !== state.user?.id) {
+        const queryKey = postsOwnerKey(previousOwnerId);
+        void client.cancelQueries({ queryKey });
+        // Limpar apenas memória; o cache Dexie de A permanece para a próxima sessão.
+        client.removeQueries({ queryKey });
+      }
+    });
     return () => {
+      unsubscribeAuth();
       unsubscribe();
     };
   }, [client]);

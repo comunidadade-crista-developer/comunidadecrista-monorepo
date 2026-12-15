@@ -42,3 +42,4 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
 | RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |
 | RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
+| E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | A validar |

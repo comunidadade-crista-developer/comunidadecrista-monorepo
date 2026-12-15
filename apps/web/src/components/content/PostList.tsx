@@ -43,7 +43,7 @@ export function PostList({
   onPendingDiscard,
   readOnly,
 }: PostListProps) {
-  if (loading) {
+  if (loading && posts.length === 0 && pending.length === 0) {
     return (
       <div className="flex flex-col gap-3">
         {Array.from({ length: 3 }).map((_, i) => (

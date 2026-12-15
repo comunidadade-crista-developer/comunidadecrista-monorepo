@@ -1,40 +1,42 @@
-import type { InfiniteData } from '@tanstack/react-query';
-import type { QueryClient } from '@tanstack/react-query';
-import type { Post } from '../api/posts';
+import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import type { Post, PostsPage } from '../api/posts';
+import { getActiveOwnerId } from '../auth/sessionOwner';
+import { postsOwnerKey, postsQueryKey } from '../hooks/queries/postsKeys';
 import { syncManager } from './syncManager';
 
-interface PostPage {
-  posts: Post[];
-  nextCursor: string | null;
-}
-type PostsInfinite = InfiniteData<PostPage>;
+type PostsInfinite = InfiniteData<PostsPage>;
 
-/**
- * Injeta o post real no cache de todos os feeds quando um `post.create` é
- * aplicado pelo sync. Evita o flicker (post local some → refetch → real aparece).
- */
+/** Apenas a conta proprietária pode receber o resultado personalizado do sync. */
 export function subscribeSyncInvalidation(queryClient: QueryClient): () => void {
   return syncManager.subscribe((event) => {
-    if (event.type !== 'op.applied') return;
-    if (event.op.type !== 'post.create') return;
+    if (event.type !== 'op.applied' || event.op.type !== 'post.create') return;
+    const ownerId = event.op.ownerId;
+    if (!ownerId || getActiveOwnerId() !== ownerId) return;
 
     const result = event.result as { post?: Post } | undefined;
     const realPost = result?.post;
-    if (!realPost) return;
+    const ownerKey = postsOwnerKey(ownerId);
 
-    queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
-      if (!old) return old;
-      const alreadyPresent = old.pages.some((page) =>
-        page.posts.some((p) => p.id === realPost.id),
-      );
-      if (alreadyPresent) return old;
-
-      return {
-        ...old,
-        pages: old.pages.map((page, i) =>
-          i === 0 ? { ...page, posts: [realPost, ...page.posts] } : page,
-        ),
-      };
+    // Cancelar uma leitura anterior à publicação, inclusive sem dados em cache.
+    // Depois, actualizar apenas o feed recente geral e pedir ao servidor os filtros.
+    void queryClient.cancelQueries({ queryKey: ownerKey }).then(() => {
+      if (getActiveOwnerId() !== ownerId) return;
+      if (realPost?.status === 'published') {
+        queryClient.setQueryData<PostsInfinite>(postsQueryKey(ownerId, {}), (old) => {
+          if (!old || old.pages.length === 0) return old;
+          if (old.pages.some((page) => page.posts.some((p) => p.id === realPost.id))) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page, i) =>
+              i === 0 ? { ...page, posts: [realPost, ...page.posts] } : page,
+            ),
+          };
+        });
+      }
+      // O servidor decide ordenação, filtros, moderação e paginação.
+      return queryClient.invalidateQueries({ queryKey: ownerKey });
+    }).catch(() => {
+      // A publicação já foi aceite; falhas de refetch não repetem a operação.
     });
   });
 }

@@ -24,7 +24,7 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
   signal?: AbortSignal;
   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
   skipAuth?: boolean;
-  /** Não enviar uma operação persistida com credenciais de outra conta. */
+  /** Não enviar um pedido personalizado com credenciais de outra conta. */
   expectedOwnerId?: string;
 }
 

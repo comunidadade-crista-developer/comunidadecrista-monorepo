@@ -4,6 +4,7 @@ import { useToast } from '@/components/Toast';
 import type { Post } from '@/lib/api/posts';
 import { enqueueOp } from '@/lib/sync/enqueue';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { ApiError } from '@/lib/api/client';
 
@@ -24,7 +25,7 @@ export function useLikePost() {
     const nextLiked = !wasLiked;
 
     // Optimistic
-    queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
+    queryClient.setQueriesData<PostsInfinite>({ queryKey: postsOwnerKey(ownerId) }, (old) => {
       if (!old) return old;
       return {
         ...old,
@@ -50,7 +51,7 @@ export function useLikePost() {
     }).catch((err) => {
       if (getActiveOwnerId() !== ownerId) return;
       // Reverter
-      queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
+      queryClient.setQueriesData<PostsInfinite>({ queryKey: postsOwnerKey(ownerId) }, (old) => {
         if (!old) return old;
         return {
           ...old,

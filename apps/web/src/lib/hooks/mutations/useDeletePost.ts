@@ -4,6 +4,7 @@ import { useToast } from '@/components/Toast';
 import type { Post } from '@/lib/api/posts';
 import { enqueueOp } from '@/lib/sync/enqueue';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 
 interface PostPage {
@@ -20,7 +21,7 @@ export function useDeletePost() {
   return (post: Post) => {
     if (!ownerId || getActiveOwnerId() !== ownerId) return;
     // Optimistic: remove do feed
-    queryClient.setQueriesData<PostsInfinite>({ queryKey: ['posts'] }, (old) => {
+    queryClient.setQueriesData<PostsInfinite>({ queryKey: postsOwnerKey(ownerId) }, (old) => {
       if (!old) return old;
       return {
         ...old,

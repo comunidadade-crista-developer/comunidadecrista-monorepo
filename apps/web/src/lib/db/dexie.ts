@@ -82,4 +82,13 @@ db.version(4).stores({
   outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
 }).upgrade((tx) => tx.table('outbox').toCollection().modify({ ownerId: null }));
 
+// Feeds legados têm dados personalizados sem proprietário verificável.
+// São cache descartável; nunca eliminar a outbox ou o progresso nesta migração.
+db.version(5).stores({
+  cards: 'slug, orderIndex, cachedAt',
+  feeds: 'key, cachedAt',
+  readState: 'slug, updatedAt',
+  outbox: 'id, ownerId, status, type, nextAttemptAt, createdAt',
+}).upgrade((tx) => tx.table('feeds').clear());
+
 export { db };

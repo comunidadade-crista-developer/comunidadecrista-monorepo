@@ -154,7 +154,7 @@ test.describe('Isolamento da outbox por conta', () => {
       status: 'synced',
     });
   });
-  test('migração v3 → v4 preserva operações sem proprietário mas não as envia', async ({ page }) => {
+  test('migração v3 → v5 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
     const user = await createTestUser();
     const legacyTitle = `Legacy-${crypto.randomUUID()}`;
     const newTitle = `Current-${crypto.randomUUID()}`;
@@ -177,8 +177,10 @@ test.describe('Isolamento da outbox por conta', () => {
         cards.createIndex('cachedAt', 'cachedAt');
         const feeds = database.createObjectStore('feeds', { keyPath: 'key' });
         feeds.createIndex('cachedAt', 'cachedAt');
+        feeds.put({ key: 'recent|all|all|start', posts: [], nextCursor: null, cachedAt: Date.now() });
         const readState = database.createObjectStore('readState', { keyPath: 'slug' });
         readState.createIndex('updatedAt', 'updatedAt');
+        readState.put({ slug: 'legacy-study', read: true, understood: false, updatedAt: Date.now() });
         const outbox = database.createObjectStore('outbox', { keyPath: 'id' });
         for (const index of ['status', 'type', 'nextAttemptAt', 'createdAt']) {
           outbox.createIndex(index, index);
@@ -223,11 +225,158 @@ test.describe('Isolamento da outbox por conta', () => {
     await expect(publishedPost(page, newTitle)).toHaveCount(1, { timeout: 20_000 });
     await expect(page.getByText(legacyTitle, { exact: true })).toHaveCount(0);
     expect(legacyRequests).toHaveLength(0);
+    const migrated = await page.evaluate(() => new Promise<{
+      version: number; legacyFeed: unknown; readState: unknown;
+    }>((resolve, reject) => {
+      const open = indexedDB.open('comunidade-crista');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const database = open.result;
+        const tx = database.transaction(['feeds', 'readState'], 'readonly');
+        const feed = tx.objectStore('feeds').get('recent|all|all|start');
+        const study = tx.objectStore('readState').get('legacy-study');
+        tx.oncomplete = () => {
+          const version = database.version;
+          database.close();
+          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result });
+        };
+        tx.onerror = () => { database.close(); reject(tx.error); };
+      };
+    }));
+    expect(migrated.version).toBe(50);
+    expect(migrated.legacyFeed).toBeNull();
+    expect(migrated.readState).toMatchObject({ slug: 'legacy-study', read: true });
     expect(await readQueuedPost(page, legacyTitle)).toEqual({
       id: legacyId,
       ownerId: null,
       idempotencyKey: legacyId,
       status: 'pending',
     });
+  });
+});
+
+test.describe('Isolamento dos feeds por conta', () => {
+  test('cache offline mantém Amém e propriedade da conta correcta', async ({ page, context, request }) => {
+    const a = await createTestUser();
+    const b = await createTestUser();
+    const apiUrl = process.env.VITE_API_URL ?? 'http://localhost:3000';
+    const title = `Feed-owner-${crypto.randomUUID()}`;
+
+    // Um único post público, criado e amado por A. B não lhe deu Amém.
+    const created = await request.post(`${apiUrl}/posts`, {
+      headers: {
+        Authorization: `Bearer ${a.accessToken}`,
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      data: { category: 'entendimento', title, content: 'Partilha para testar o cache por conta.' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { post: seeded } = await created.json();
+    expect(seeded.status).toBe('published');
+    const liked = await request.post(`${apiUrl}/posts/${seeded.id}/like`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    expect(liked.ok()).toBeTruthy();
+    expect(await liked.json()).toMatchObject({ isLiked: true });
+
+    const post = publishedPost(page, title);
+    const likedTab = page.getByRole('tab', { name: 'Que eu amei' });
+    const recentTab = page.getByRole('tab', { name: 'Mais recente' });
+    const assertA = async () => {
+      await expect(post.getByRole('button', { name: 'Remover Amém' })).toBeVisible({ timeout: 20_000 });
+      await expect(post.getByRole('button', { name: 'Menu da partilha' })).toBeVisible();
+    };
+    const assertB = async () => {
+      await expect(post.getByRole('button', { name: 'Dar Amém' })).toBeVisible({ timeout: 20_000 });
+      await expect(post.getByRole('button', { name: 'Menu da partilha' })).toHaveCount(0);
+    };
+
+    await test.step('A popula os caches recente e amado e reabre offline', async () => {
+      await login(page, a);
+      await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+      await assertA();
+      await likedTab.click();
+      await assertA();
+      await context.setOffline(true);
+      await page.reload();
+      await assertA();
+      await likedTab.click();
+      await assertA();
+      await context.setOffline(false);
+    });
+
+    await test.step('B sem cache não herda nenhum feed de A', async () => {
+      await clearLocalSession(page);
+      await signIn(page, b);
+      await context.setOffline(true);
+      await page.goto('/explore');
+      await expect(page.getByRole('heading', { name: 'Algo falhou' })).toBeVisible({ timeout: 20_000 });
+      await expect(post).toHaveCount(0);
+      await likedTab.click();
+      await expect(page.getByRole('heading', { name: 'Algo falhou' })).toBeVisible({ timeout: 20_000 });
+      await expect(post).toHaveCount(0);
+      await context.setOffline(false);
+    });
+
+    await test.step('B popula o seu cache e vê os seus próprios estados offline', async () => {
+      await page.reload();
+      await assertB();
+      await likedTab.click();
+      await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible({ timeout: 20_000 });
+      await context.setOffline(true);
+      await page.reload();
+      await assertB();
+      await likedTab.click();
+      await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible({ timeout: 20_000 });
+      await expect(post).toHaveCount(0);
+      await context.setOffline(false);
+    });
+
+    await test.step('A recupera o seu cache original sem a rede', async () => {
+      await clearLocalSession(page);
+      await signIn(page, a);
+      await context.setOffline(true);
+      await page.goto('/explore');
+      await assertA();
+      await likedTab.click();
+      await assertA();
+      await recentTab.click();
+      await assertA();
+      await context.setOffline(false);
+    });
+  });
+
+  test('publicar enquanto o filtro Que eu amei está activo não altera esse filtro', async ({ page }) => {
+    const user = await createTestUser();
+    const title = `Filter-${crypto.randomUUID()}`;
+    await login(page, user);
+    await page.getByRole('tab', { name: 'Que eu amei' }).click();
+    await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible({ timeout: 20_000 });
+
+    // O feed amado já está em cache. A publicação não pertence a esse filtro.
+    const [syncResponse, feedResponse] = await Promise.all([
+      page.waitForResponse((res) => syncContainsTitle(res.request(), title), { timeout: 30_000 }),
+      page.waitForResponse((res) => {
+        const url = new URL(res.url());
+        return res.request().method() === 'GET' && url.pathname.endsWith('/posts') &&
+          url.searchParams.get('filter') === 'liked' && res.ok();
+      }, { timeout: 30_000 }),
+      publish(page, title),
+    ]);
+    expect(syncResponse.ok()).toBeTruthy();
+    const result = await syncResponse.json();
+    expect(result.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'applied', result: expect.objectContaining({
+        post: expect.objectContaining({ title, isLiked: false, status: 'published' }),
+      }) }),
+    ]));
+    expect(await feedResponse.json()).toMatchObject({ posts: [] });
+    await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible();
+    await expect(publishedPost(page, title)).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Mais recente' }).click();
+    await expect(publishedPost(page, title)).toHaveCount(1, { timeout: 20_000 });
+    await page.getByRole('tab', { name: 'Que eu amei' }).click();
+    await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible();
+    await expect(publishedPost(page, title)).toHaveCount(0);
   });
 });

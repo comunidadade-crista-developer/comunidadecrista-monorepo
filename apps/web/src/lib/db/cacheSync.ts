@@ -21,6 +21,8 @@ export async function readCachedCard(slug: string): Promise<GospelCard | null> {
 }
 
 export interface FeedKeyParams {
+  ownerId: string;
+  limit?: number;
   filter: string;
   category?: string | null;
   gospelCardId?: string | null;
@@ -28,12 +30,15 @@ export interface FeedKeyParams {
 }
 
 export function feedKey(params: FeedKeyParams): string {
-  return [
+  return JSON.stringify([
+    'feed-v5',
+    params.ownerId,
     params.filter,
-    params.category ?? 'all',
-    params.gospelCardId ?? 'all',
-    params.cursor ?? 'start',
-  ].join('|');
+    params.category ?? null,
+    params.gospelCardId ?? null,
+    params.limit ?? null,
+    params.cursor ?? null,
+  ]);
 }
 
 export async function cacheFeed(

@@ -19,7 +19,11 @@ export interface PostsPage {
   nextCursor: string | null;
 }
 
-export async function fetchPosts(params: FetchPostsParams = {}): Promise<PostsPage> {
+export async function fetchPosts(
+  params: FetchPostsParams,
+  expectedOwnerId: string,
+  signal?: AbortSignal,
+): Promise<PostsPage> {
   const search = new URLSearchParams();
   if (params.filter) search.set('filter', params.filter);
   if (params.category) search.set('category', params.category);
@@ -28,5 +32,9 @@ export async function fetchPosts(params: FetchPostsParams = {}): Promise<PostsPa
   if (params.limit) search.set('limit', String(params.limit));
 
   const qs = search.toString();
-  return apiRequest(`/posts${qs ? `?${qs}` : ''}`, { schema: ListPostsResponse });
+  return apiRequest(`/posts${qs ? `?${qs}` : ''}`, {
+    schema: ListPostsResponse,
+    expectedOwnerId,
+    signal,
+  });
 }
