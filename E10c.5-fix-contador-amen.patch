@@ -1,0 +1,233 @@
+diff --git a/apps/api/src/repositories/posts.ts b/apps/api/src/repositories/posts.ts
+index c5e16af..c07c2f3 100644
+--- a/apps/api/src/repositories/posts.ts
++++ b/apps/api/src/repositories/posts.ts
+@@ -311,6 +311,28 @@ export function postLikesRepo(db: Executor) {
+       return result.length > 0;
+     },
+ 
++    /** Contador e Amém do espectador na mesma leitura da BD (uma consulta por página). */
++    async findViewerLikeStates(userId: string, postIds: string[]) {
++      if (postIds.length === 0) return [];
++      const rows = await db
++        .select({
++          postId: posts.id,
++          likesCount: posts.likesCount,
++          likedPostId: postLikes.postId,
++        })
++        .from(posts)
++        .leftJoin(
++          postLikes,
++          and(eq(postLikes.postId, posts.id), eq(postLikes.userId, userId)),
++        )
++        .where(inArray(posts.id, postIds));
++      return rows.map((row) => ({
++        postId: row.postId,
++        likesCount: row.likesCount,
++        isLiked: row.likedPostId !== null,
++      }));
++    },
++
+     /** Dos `postIds` dados, quais o utilizador curtiu (decorar uma página do feed). */
+     async findLikedPostIds(
+       userId: string,
+diff --git a/apps/api/src/services/feed-view.ts b/apps/api/src/services/feed-view.ts
+index 15297f6..7a7d575 100644
+--- a/apps/api/src/services/feed-view.ts
++++ b/apps/api/src/services/feed-view.ts
+@@ -9,15 +9,15 @@ export async function decorateForViewer(
+   exec: Executor,
+ ): Promise<PostPublic[]> {
+   if (!viewerId || page.posts.length === 0) return [...page.posts];
+-  const liked = new Set(
+-    await postLikesRepo(exec).findLikedPostIds(
+-      viewerId,
+-      page.posts.map((p) => p.id),
+-    ),
++  const states = await postLikesRepo(exec).findViewerLikeStates(
++    viewerId,
++    page.posts.map((p) => p.id),
+   );
++  const byId = new Map(states.map((state) => [state.postId, state]));
+   return page.posts.map((p, i) => ({
+     ...p,
+-    isLiked: liked.has(p.id),
++    likesCount: byId.get(p.id)?.likesCount ?? p.likesCount,
++    isLiked: byId.get(p.id)?.isLiked ?? false,
+     isMine: page.authorIds[i] === viewerId,
+   }));
+ }
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index 170490c..d383096 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -440,7 +440,7 @@ describe("likes", () => {
+     ).toBe(401);
+   });
+ 
+-  it("curtir não invalida a cache pública (D7), mas o espectador vê o seu isLiked", async () => {
++  it("curtir não invalida a cache pública (D7), mas o feed autenticado vê o estado e contador actuais", async () => {
+     const author = await account();
+     const fan = await account();
+     const post = await makePost(author.user.id);
+@@ -452,7 +452,16 @@ describe("likes", () => {
+     const anon = await request(app.server).get("/posts");
+     expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
+     const mine = await request(app.server).get("/posts").set(bearer(fan.token));
+-    expect(mine.body.posts[0].isLiked).toBe(true);
++    expect(mine.body.posts[0]).toMatchObject({ isLiked: true, likesCount: 1 });
++    const authorFeed = await request(app.server).get("/posts").set(bearer(author.token));
++    expect(authorFeed.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 1 });
++
++    const removed = await request(app.server)
++      .delete(`/posts/${post.id}/like`)
++      .set(bearer(fan.token));
++    expect(removed.status).toBe(200);
++    const after = await request(app.server).get("/posts").set(bearer(fan.token));
++    expect(after.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 0 });
+   });
+ });
+ 
+diff --git a/apps/api/test/routes/sync.test.ts b/apps/api/test/routes/sync.test.ts
+index 28dd982..cfc0bc1 100644
+--- a/apps/api/test/routes/sync.test.ts
++++ b/apps/api/test/routes/sync.test.ts
+@@ -118,6 +118,30 @@ describe("POST /sync", () => {
+     expect((await sync(app, token, [extra])).status).toBe(400);
+   });
+ 
++  it("feed autenticado não perde o contador confirmado pelo sync, mesmo com cache pública", async () => {
++    const author = await account();
++    const reader = await account();
++    const post = await makePost(author.user.id);
++    const warm = await request(app.server).get("/posts").set(bearer(reader.token));
++    expect(warm.status).toBe(200);
++    expect(warm.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
++
++    const applied = await sync(app, reader.token, [op.postOp("post.like", post.id)]);
++    expect(applied.status).toBe(200);
++    expect(applied.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: true, likesCount: 1 } });
++    const after = await request(app.server).get("/posts").set(bearer(reader.token));
++    expect(after.status).toBe(200);
++    expect(after.body.posts[0]).toMatchObject({ id: post.id, isLiked: true, likesCount: 1 });
++    const anon = await request(app.server).get("/posts");
++    expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
++
++    const removed = await sync(app, reader.token, [op.postOp("post.unlike", post.id)]);
++    expect(removed.status).toBe(200);
++    expect(removed.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: false, likesCount: 0 } });
++    const final = await request(app.server).get("/posts").set(bearer(reader.token));
++    expect(final.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
++  });
++
+   it("aplica o lote por ordem; repetir o lote devolve `duplicate` sem repetir efeitos", async () => {
+     const author = await account();
+     const me = await account();
+diff --git a/apps/web/e2e/like-count.spec.ts b/apps/web/e2e/like-count.spec.ts
+new file mode 100644
+index 0000000..c069a85
+--- /dev/null
++++ b/apps/web/e2e/like-count.spec.ts
+@@ -0,0 +1,11 @@
++import { expect, test } from '@playwright/test';
++import { formatLikeCount } from '../src/lib/utils/formatLikeCount';
++
++test('contador de Améns abrevia milhares e milhões sem alterar o valor real', () => {
++  const cases: Array<[number, string]> = [
++    [0, '0'], [1, '1'], [999, '999'], [1_000, '1 mil'],
++    [1_250, '1,2 mil'], [12_999, '12,9 mil'], [999_999, '999,9 mil'],
++    [1_000_000, '1 M'], [1_250_000, '1,2 M'], [1_000_000_000, '1 mil M'],
++  ];
++  for (const [count, label] of cases) expect(formatLikeCount(count)).toBe(label);
++});
+diff --git a/apps/web/src/components/sections/LikeButton.tsx b/apps/web/src/components/sections/LikeButton.tsx
+index 4fbebbe..d1f67c3 100644
+--- a/apps/web/src/components/sections/LikeButton.tsx
++++ b/apps/web/src/components/sections/LikeButton.tsx
+@@ -1,6 +1,7 @@
+ import { Heart } from 'lucide-react';
+ import { useState } from 'react';
+ import { cn } from '@/lib/utils/cn';
++import { formatLikeCount } from '@/lib/utils/formatLikeCount';
+ 
+ export interface LikeButtonProps {
+   isLiked: boolean;
+@@ -26,6 +27,8 @@ export function LikeButton({ isLiked, count, onToggle, disabled }: LikeButtonPro
+       type="button"
+       onClick={handleClick}
+       disabled={disabled}
++      title={`${count.toLocaleString('pt-PT')} ${count === 1 ? 'Amém' : 'Améns'}`}
++      aria-description={`${count.toLocaleString('pt-PT')} ${count === 1 ? 'Amém' : 'Améns'}`}
+       aria-pressed={isLiked}
+       aria-label={isLiked ? 'Remover Amém' : 'Dar Amém'}
+       className={cn(
+@@ -41,7 +44,7 @@ export function LikeButton({ isLiked, count, onToggle, disabled }: LikeButtonPro
+         className={cn('transition-transform', pulse && 'scale-125')}
+         aria-hidden
+       />
+-      <span>{count}</span>
++      <span>{formatLikeCount(count)}</span>
+     </button>
+   );
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/utils/formatLikeCount.ts b/apps/web/src/lib/utils/formatLikeCount.ts
+new file mode 100644
+index 0000000..231fca7
+--- /dev/null
++++ b/apps/web/src/lib/utils/formatLikeCount.ts
+@@ -0,0 +1,15 @@
++const decimal = new Intl.NumberFormat('pt-PT', {
++  maximumFractionDigits: 1,
++  useGrouping: false,
++});
++
++/** Abreviar apenas a apresentação, sem arredondar para um patamar ainda não atingido. */
++export function formatLikeCount(count: number): string {
++  if (count < 1_000) return String(count);
++  const [unit, suffix] = count >= 1_000_000_000
++    ? [1_000_000_000, 'mil M'] as const
++    : count >= 1_000_000
++      ? [1_000_000, 'M'] as const
++      : [1_000, 'mil'] as const;
++  return `${decimal.format(Math.floor(count / (unit / 10)) / 10)} ${suffix}`;
++}
+diff --git a/docs/Arquitectura/arquitectura.md b/docs/Arquitectura/arquitectura.md
+index a524859..8443c94 100644
+--- a/docs/Arquitectura/arquitectura.md
++++ b/docs/Arquitectura/arquitectura.md
+@@ -432,7 +432,7 @@ sequenceDiagram
+ - Contadores (`likes_count`, `reports_count`) mantidos em Postgres como fonte de verdade; Redis só acelera leitura.
+ - Rate limit: `rate-limiter-flexible` (Redis, com fallback em memória que nunca falha em aberto).
+ - Gospel cards (E3): duas camadas. L1 em memória do processo (lista e cards montados; um hit não toca no Redis nem na BD) e L2 no Redis com chaves versionadas. A versão lê-se do Redis no máximo 1×/min por instância; invalidar = `INCR` da versão. Redis em baixo → continua com a última versão conhecida e depois vai à BD. O que vem do Redis é validado com zod. Cache negativa (60 s, máx. 1000 entradas) e _single-flight_ protegem a BD. Ver `docs/registos/E3-gospel-cards-cache.md`.
+-- Feed (E4-c): só a 1.ª página (sem cursor) de `recent` e `top`; as páginas seguintes e `liked` vão sempre à base de dados. Redis em baixo → serve da BD. O valor em cache é a página anónima, validada com zod, com o `authorIds` interno (nunca serializado) para calcular `isMine`; `isLiked` junta-se por espectador numa consulta. _Single-flight_ protege a BD. O contador de likes do feed público e o nome do autor de uma conta que pediu apagamento podem atrasar-se até ao TTL.
++- Feed (E4-c): só a 1.ª página (sem cursor) de `recent` e `top`; as páginas seguintes e `liked` vão sempre à base de dados. Redis em baixo → serve da BD. O valor em cache é a página anónima, validada com zod, com o `authorIds` interno (nunca serializado) para calcular `isMine`; `isLiked` junta-se por espectador numa consulta. _Single-flight_ protege a BD. O contador de likes do feed anónimo, a ordenação de `top` e o nome do autor de uma conta que pediu apagamento podem atrasar-se até ao TTL. No feed autenticado, o contador e `isLiked` são lidos juntos da BD numa consulta por página, sem invalidar a cache pública a cada Amém.
+ - Cache HTTP: só as respostas públicas dos cards (200/304) podem ser guardadas (`public, max-age=300, stale-while-revalidate=86400` + `ETag`); todo o resto é `no-store`.
+ 
+ ## 10. Estratégia de cold start
+diff --git a/docs/api/api.md b/docs/api/api.md
+index 3db7fb5..dc7b279 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -186,7 +186,7 @@ Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`
+ - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
+ - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
+ - Com sessão, `recent` na 1.ª página mostra no topo a partilha do próprio autor que está em revisão (ainda não é pública); essa página pode por isso ter `limit + 1` itens.
+-- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: os likes do feed público podem atrasar-se esse tempo. Publicar, apagar e escalar invalidam logo.
++- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: o contador do feed anónimo e a ordenação de `top` podem atrasar-se esse tempo; no feed autenticado, `likesCount` e `isLiked` são lidos juntos da BD. Publicar, apagar e escalar invalidam logo.
+ 
+ **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
+ 
+diff --git a/docs/runbooks/runbook.md b/docs/runbooks/runbook.md
+index d9c8570..fa84785 100644
+--- a/docs/runbooks/runbook.md
++++ b/docs/runbooks/runbook.md
+@@ -128,7 +128,7 @@ pnpm --filter @comunidade/api admin:demote  <username>
+ 
+ - **API fora**: verificar dashboard Render; ver logs; confirmar Neon e Upstash operacionais.
+ - **Cold start prolongado**: verificar cron-job.org; confirmar que `/health` responde em < 1s quando acordado.
+-- **Feed desactualizado**: a 1.ª página vem de uma cache de `FEED_CACHE_TTL_S` segundos; publicar, apagar e escalar invalidam logo, os likes não. Se uma publicação não aparece, confirmar o Redis (a invalidação é um `INCR` de `cc:v1:feed:version`; se falhar, só se resolve ao fim do TTL). Para forçar: `INCR cc:v1:feed:version` no Redis.
++- **Feed desactualizado**: a 1.ª página vem de uma cache de `FEED_CACHE_TTL_S` segundos; publicar, apagar e escalar invalidam logo, os likes não. O contador e o Amém do espectador no feed autenticado são lidos juntos da BD; a ordenação em cache pode atrasar-se até ao TTL. Se uma publicação não aparece, confirmar o Redis (a invalidação é um `INCR` de `cc:v1:feed:version`; se falhar, só se resolve ao fim do TTL). Para forçar: `INCR cc:v1:feed:version` no Redis.
+ - **Tabela `outbox` a crescer**: o worker corre no processo da API. Sem consumidores, os eventos passam a `done` e são purgados pela manutenção. Eventos em `failed` indicam um _handler_ a falhar; ver logs `outbox: handler failed` (só tipo e nome do erro).
+ - **`/sync` devolve muitos `deferred`**: limite por operação (`rate_limited`, com `retryAfter`) ou prazo do lote; o cliente repete sozinho. Confirmar `SYNC_BATCH_TIMEOUT_MS` e a latência da base de dados.
+ - **Fila de moderação parada**: `GET /admin/posts` mostra os `pending_review` do mais antigo. Um post que não se consegue aprovar com `409 invalid_state` já foi decidido ou está `hidden` (conta em apagamento). `429` no painel: limites `RATE_LIMIT_ADMIN_*`.

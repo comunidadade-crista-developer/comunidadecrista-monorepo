@@ -186,7 +186,7 @@ Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`
 - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
 - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
 - Com sessão, `recent` na 1.ª página mostra no topo a partilha do próprio autor que está em revisão (ainda não é pública); essa página pode por isso ter `limit + 1` itens.
-- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: os likes do feed público podem atrasar-se esse tempo. Publicar, apagar e escalar invalidam logo.
+- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: o contador do feed anónimo e a ordenação de `top` podem atrasar-se esse tempo; no feed autenticado, `likesCount` e `isLiked` são lidos juntos da BD. Publicar, apagar e escalar invalidam logo.
 
 **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
 

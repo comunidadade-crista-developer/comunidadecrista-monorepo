@@ -311,6 +311,28 @@ export function postLikesRepo(db: Executor) {
       return result.length > 0;
     },
 
+    /** Contador e Amém do espectador na mesma leitura da BD (uma consulta por página). */
+    async findViewerLikeStates(userId: string, postIds: string[]) {
+      if (postIds.length === 0) return [];
+      const rows = await db
+        .select({
+          postId: posts.id,
+          likesCount: posts.likesCount,
+          likedPostId: postLikes.postId,
+        })
+        .from(posts)
+        .leftJoin(
+          postLikes,
+          and(eq(postLikes.postId, posts.id), eq(postLikes.userId, userId)),
+        )
+        .where(inArray(posts.id, postIds));
+      return rows.map((row) => ({
+        postId: row.postId,
+        likesCount: row.likesCount,
+        isLiked: row.likedPostId !== null,
+      }));
+    },
+
     /** Dos `postIds` dados, quais o utilizador curtiu (decorar uma página do feed). */
     async findLikedPostIds(
       userId: string,

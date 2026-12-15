@@ -9,15 +9,15 @@ export async function decorateForViewer(
   exec: Executor,
 ): Promise<PostPublic[]> {
   if (!viewerId || page.posts.length === 0) return [...page.posts];
-  const liked = new Set(
-    await postLikesRepo(exec).findLikedPostIds(
-      viewerId,
-      page.posts.map((p) => p.id),
-    ),
+  const states = await postLikesRepo(exec).findViewerLikeStates(
+    viewerId,
+    page.posts.map((p) => p.id),
   );
+  const byId = new Map(states.map((state) => [state.postId, state]));
   return page.posts.map((p, i) => ({
     ...p,
-    isLiked: liked.has(p.id),
+    likesCount: byId.get(p.id)?.likesCount ?? p.likesCount,
+    isLiked: byId.get(p.id)?.isLiked ?? false,
     isMine: page.authorIds[i] === viewerId,
   }));
 }

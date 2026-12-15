@@ -118,6 +118,30 @@ describe("POST /sync", () => {
     expect((await sync(app, token, [extra])).status).toBe(400);
   });
 
+  it("feed autenticado não perde o contador confirmado pelo sync, mesmo com cache pública", async () => {
+    const author = await account();
+    const reader = await account();
+    const post = await makePost(author.user.id);
+    const warm = await request(app.server).get("/posts").set(bearer(reader.token));
+    expect(warm.status).toBe(200);
+    expect(warm.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
+
+    const applied = await sync(app, reader.token, [op.postOp("post.like", post.id)]);
+    expect(applied.status).toBe(200);
+    expect(applied.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: true, likesCount: 1 } });
+    const after = await request(app.server).get("/posts").set(bearer(reader.token));
+    expect(after.status).toBe(200);
+    expect(after.body.posts[0]).toMatchObject({ id: post.id, isLiked: true, likesCount: 1 });
+    const anon = await request(app.server).get("/posts");
+    expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
+
+    const removed = await sync(app, reader.token, [op.postOp("post.unlike", post.id)]);
+    expect(removed.status).toBe(200);
+    expect(removed.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: false, likesCount: 0 } });
+    const final = await request(app.server).get("/posts").set(bearer(reader.token));
+    expect(final.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
+  });
+
   it("aplica o lote por ordem; repetir o lote devolve `duplicate` sem repetir efeitos", async () => {
     const author = await account();
     const me = await account();

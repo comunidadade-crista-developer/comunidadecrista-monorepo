@@ -440,7 +440,7 @@ describe("likes", () => {
     ).toBe(401);
   });
 
-  it("curtir não invalida a cache pública (D7), mas o espectador vê o seu isLiked", async () => {
+  it("curtir não invalida a cache pública (D7), mas o feed autenticado vê o estado e contador actuais", async () => {
     const author = await account();
     const fan = await account();
     const post = await makePost(author.user.id);
@@ -452,7 +452,16 @@ describe("likes", () => {
     const anon = await request(app.server).get("/posts");
     expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
     const mine = await request(app.server).get("/posts").set(bearer(fan.token));
-    expect(mine.body.posts[0].isLiked).toBe(true);
+    expect(mine.body.posts[0]).toMatchObject({ isLiked: true, likesCount: 1 });
+    const authorFeed = await request(app.server).get("/posts").set(bearer(author.token));
+    expect(authorFeed.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 1 });
+
+    const removed = await request(app.server)
+      .delete(`/posts/${post.id}/like`)
+      .set(bearer(fan.token));
+    expect(removed.status).toBe(200);
+    const after = await request(app.server).get("/posts").set(bearer(fan.token));
+    expect(after.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 0 });
   });
 });
 
