@@ -4,6 +4,8 @@ import { fetchPosts, type FetchPostsParams, type PostFilter, type PostsPage } fr
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { cacheFeed, feedKey, readCachedFeed } from '@/lib/db/cacheSync';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { useOwnedOutbox } from '../useOwnedOutbox';
+import { projectPendingPosts } from '@/lib/sync/postEffects';
 import { postsQueryKey } from './postsKeys';
 
 export interface UsePostsParams extends FetchPostsParams {
@@ -16,6 +18,8 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
   const ownerId =
     status === 'authenticated' && getActiveOwnerId() === userId ? userId : null;
   const filter: PostFilter = params.filter ?? 'recent';
+
+  const { ops } = useOwnedOutbox();
 
   return useInfiniteQuery({
     queryKey: postsQueryKey(ownerId, params),
@@ -62,6 +66,10 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
       assertOwner();
       return res;
     },
+    select: (data) => ({
+      ...data,
+      pages: data.pages.map((page) => ({ ...page, posts: projectPendingPosts(page.posts, ops, filter) })),
+    }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 60_000,

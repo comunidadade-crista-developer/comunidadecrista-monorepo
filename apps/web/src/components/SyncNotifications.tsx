@@ -1,0 +1,23 @@
+import { useEffect } from 'react';
+import { useToast } from './Toast';
+import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+import { interactionTarget } from '@/lib/sync/postEffects';
+import { MAX_ATTEMPTS } from '@/lib/sync/outboxHelpers';
+import { syncManager } from '@/lib/sync/syncManager';
+
+export function SyncNotifications() {
+  const { push } = useToast();
+  useEffect(() => syncManager.subscribe((event) => {
+    if (event.type !== 'op.rejected' && event.type !== 'op.failed') return;
+    if (!interactionTarget(event.op)) return;
+    if (event.type === 'op.failed' && event.op.attempts + 1 < MAX_ATTEMPTS) return;
+    if (event.op.ownerId !== getActiveOwnerId()) return;
+    const reason = event.error.code === 'not_found'
+      ? 'A partilha já não está disponível.'
+      : event.error.code === 'forbidden'
+        ? 'Não tens permissão para esta acção.'
+        : `Não foi possível sincronizar a acção (${event.error.code}).`;
+    push('error', reason, 8000);
+  }), [push]);
+  return null;
+}

@@ -5,6 +5,8 @@ import { ownedOutbox } from '../db/ownedOutbox';
 import { postSync } from '../api/sync';
 import { db, type OutboxOp } from '../db/dexie';
 import { useSyncStore } from '../stores/syncStore';
+import { reconcilePostCache } from '../db/reconcilePostCache';
+import { interactionTarget, settledPostEffect } from './postEffects';
 import { recoverInterruptedOps, withOutboxLock } from './outboxRecovery';
 import {
   BATCH_SIZE,
@@ -184,40 +186,32 @@ class SyncManager {
         await this.refreshCounts();
       } finally {
         this.isSyncing = false;
-
-        const shouldSyncAgain =
-          this.started && this.syncRequested;
-
+        const again = this.started && this.syncRequested;
         this.syncRequested = false;
-
-        if (shouldSyncAgain) {
-          void this.syncNow();
-        } else {
-          this.scheduleNext();
-        }
+        if (again && navigator.onLine) void this.syncNow();
+        else this.scheduleNext();
       }
     }
   }
 
   private async pickBatch(ownerId: string): Promise<OutboxOp[]> {
     const now = Date.now();
-    // Lê todas as ops em estado não-terminal e filtra elegíveis
     const candidates = await ownedOutbox(ownerId)
       .filter((op) => op.status === 'pending' || op.status === 'failed')
       .toArray();
-    const eligible = candidates
-      .filter((op) => isEligible(op, now))
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(0, BATCH_SIZE);
-    return eligible;
+    // Não ultrapassar uma intenção anterior do mesmo post durante backoff.
+    const seen = new Set<string>();
+    return candidates.sort((a, b) => a.createdAt - b.createdAt).filter((op) => {
+      if (op.status === 'failed' && op.attempts >= MAX_ATTEMPTS) return false;
+      const target = interactionTarget(op);
+      if (target && seen.has(target)) return false;
+      if (target) seen.add(target);
+      return isEligible(op, now);
+    }).slice(0, BATCH_SIZE);
   }
 
   private async hasMoreEligible(ownerId: string): Promise<boolean> {
-    const now = Date.now();
-    const candidates = await ownedOutbox(ownerId)
-      .filter((op) => op.status === 'pending' || op.status === 'failed')
-      .toArray();
-    return candidates.some((op) => isEligible(op, now));
+    return (await this.pickBatch(ownerId)).length > 0;
   }
 
   private async processBatch(
@@ -271,7 +265,7 @@ class SyncManager {
         switch (result.status) {
           case 'applied':
           case 'duplicate':
-            await this.markSynced(op);
+            await this.markSynced(op, result.result);
             applied.push(op.id);
             if (this.isCurrent(ownerId, generation)) {
               this.emit({ type: 'op.applied', op, result: result.result });
@@ -358,10 +352,11 @@ class SyncManager {
     return { applied, rejectedCount, hadError };
   }
 
-  private async markSynced(op: OutboxOp): Promise<void> {
-    await db.outbox.update(op.id, {
-      status: 'synced',
-      updatedAt: Date.now(),
+  private async markSynced(op: OutboxOp, result: unknown): Promise<void> {
+    const effect = settledPostEffect(op, 'applied', result);
+    await db.transaction('rw', db.outbox, db.feeds, async () => {
+      if (effect && op.ownerId) await reconcilePostCache(op.ownerId, effect);
+      await db.outbox.update(op.id, { status: 'synced', updatedAt: Date.now(), lastError: undefined });
     });
   }
 
@@ -369,10 +364,10 @@ class SyncManager {
     op: OutboxOp,
     error: { code: string; message?: string },
   ): Promise<void> {
-    await db.outbox.update(op.id, {
-      status: 'rejected',
-      lastError: error,
-      updatedAt: Date.now(),
+    const effect = settledPostEffect(op, 'rejected', error);
+    await db.transaction('rw', db.outbox, db.feeds, async () => {
+      if (effect && op.ownerId) await reconcilePostCache(op.ownerId, effect);
+      await db.outbox.update(op.id, { status: 'rejected', lastError: error, updatedAt: Date.now() });
     });
   }
 
@@ -384,15 +379,20 @@ class SyncManager {
     const terminal = attempts >= MAX_ATTEMPTS;
     const nextAttemptAt = terminal ? 0 : Date.now() + computeBackoff(attempts);
 
-    await db.outbox.update(op.id, {
-      status: terminal ? 'failed' : 'pending',
-      attempts,
-      nextAttemptAt,
-      lastError: error,
-      updatedAt: Date.now(),
+    const changed = await db.transaction('rw', db.outbox, async () => {
+      // Uma falha local ao processar outro resultado não deve reabrir ops já concluídas.
+      const current = await db.outbox.get(op.id);
+      if (current?.status !== 'syncing') return false;
+      await db.outbox.update(op.id, {
+        status: terminal ? 'failed' : 'pending',
+        attempts,
+        nextAttemptAt,
+        lastError: error,
+        updatedAt: Date.now(),
+      });
+      return true;
     });
-
-    this.emit({ type: 'op.failed', op, error });
+    if (changed) this.emit({ type: 'op.failed', op, error });
   }
 
   private async refreshCounts(): Promise<void> {
@@ -416,4 +416,4 @@ class SyncManager {
   }
 }
 
-export const syncManager = new SyncManager();
+export const syncManager = new SyncManager();   

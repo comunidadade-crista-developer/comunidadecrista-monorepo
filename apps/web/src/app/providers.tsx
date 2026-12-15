@@ -7,6 +7,7 @@ import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
 import { syncManager } from '@/lib/sync/syncManager';
 import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
+import { SyncNotifications } from '@/components/SyncNotifications';
 import { ToastProvider } from '@/components/Toast';
 import { TooltipProvider } from '@/components/Tooltip';
 
@@ -63,7 +64,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider><SyncNotifications />{children}</ToastProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );

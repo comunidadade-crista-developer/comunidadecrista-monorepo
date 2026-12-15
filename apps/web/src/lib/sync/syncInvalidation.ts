@@ -2,6 +2,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { Post, PostsPage } from '../api/posts';
 import { getActiveOwnerId } from '../auth/sessionOwner';
 import { postsOwnerKey, postsQueryKey } from '../hooks/queries/postsKeys';
+import { applyPostEffect, interactionTarget, settledPostEffect } from './postEffects';
 import { syncManager } from './syncManager';
 
 type PostsInfinite = InfiniteData<PostsPage>;
@@ -9,10 +10,29 @@ type PostsInfinite = InfiniteData<PostsPage>;
 /** Apenas a conta proprietária pode receber o resultado personalizado do sync. */
 export function subscribeSyncInvalidation(queryClient: QueryClient): () => void {
   return syncManager.subscribe((event) => {
-    if (event.type !== 'op.applied' || event.op.type !== 'post.create') return;
+    if (event.type !== 'op.applied' && event.type !== 'op.rejected') return;
     const ownerId = event.op.ownerId;
     if (!ownerId || getActiveOwnerId() !== ownerId) return;
 
+    if (interactionTarget(event.op)) {
+      const effect = settledPostEffect(event.op, event.type === 'op.applied' ? 'applied' : 'rejected',
+        event.type === 'op.applied' ? event.result : event.error);
+      const ownerKey = postsOwnerKey(ownerId);
+      void queryClient.cancelQueries({ queryKey: ownerKey }).then(() => {
+        if (getActiveOwnerId() !== ownerId) return;
+        if (effect) {
+          for (const [key] of queryClient.getQueriesData({ queryKey: ownerKey })) {
+            queryClient.setQueryData<PostsInfinite>(key, (old) => old && ({
+              ...old,
+              pages: old.pages.map((page) => ({ ...page, posts: applyPostEffect(page.posts, effect, String(key[2])) })),
+            }));
+          }
+        }
+        return queryClient.invalidateQueries({ queryKey: ownerKey });
+      }).catch(() => {});
+      return;
+    }
+    if (event.type !== 'op.applied' || event.op.type !== 'post.create') return;
     const result = event.result as { post?: Post } | undefined;
     const realPost = result?.post;
     const ownerKey = postsOwnerKey(ownerId);
