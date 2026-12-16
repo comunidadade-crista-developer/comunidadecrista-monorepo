@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import { Card } from '@/components/Card';
 import { ErrorState } from '@/components/ErrorState';
 import { Skeleton } from '@/components/Skeleton';
+import { ShareButton } from '@/components/sections/ShareButton';
 import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
 import { useCard } from '@/lib/hooks/queries/useCard';
 import { useReadState } from '@/lib/hooks/useReadState';
@@ -52,7 +53,10 @@ function StudyPage({ slug }: { slug: string }) {
 
         {card && (
           <>
-            <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
+              <ShareButton target={{ teaching: card.slug }} />
+            </div>
 
             <div role="group" aria-label="Vista do ensinamento" className="grid grid-cols-2 gap-2">
               <button type="button" aria-pressed={tab === 'study'} onClick={() => setTab('study')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Ensinamento</button>

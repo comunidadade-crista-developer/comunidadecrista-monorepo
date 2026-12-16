@@ -49,4 +49,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E10c.6–E10d.2 | [Fecho da sincronização, denúncias e isolamento de ambientes](E10d.2-validacao-e-ambientes.md) | Validado |
 | E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
 | E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | Validado |
-| E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | A validar |
+| E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | Validado |
+| E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | A validar |

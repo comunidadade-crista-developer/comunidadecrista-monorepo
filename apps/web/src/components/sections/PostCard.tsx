@@ -4,6 +4,7 @@ import { Badge } from '../Badge';
 import { Card } from '../Card';
 import { LikeButton } from './LikeButton';
 import { PostMenu } from './PostMenu';
+import { ShareButton } from './ShareButton';
 
 const STATUS_LABEL: Record<
   string,
@@ -77,6 +78,7 @@ export function PostCard({
             count={post.likesCount}
             onToggle={() => onLike?.()}
           />
+          {post.status === 'published' && <ShareButton target={{ post: post.id }} />}
         </footer>
       )}
     </Card>

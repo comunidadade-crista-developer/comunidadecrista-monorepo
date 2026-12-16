@@ -1,0 +1,667 @@
+diff --git a/apps/web/e2e/share.spec.ts b/apps/web/e2e/share.spec.ts
+new file mode 100644
+index 0000000..c68b86d
+--- /dev/null
++++ b/apps/web/e2e/share.spec.ts
+@@ -0,0 +1,117 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser, type TestUser } from './helpers';
++import { signIn } from './session-helpers';
++
++const origin = 'http://localhost:4173';
++const slug = 'profecias-da-vinda-do-messias';
++test.use({ baseURL: origin });
++test.describe.configure({ timeout: 120_000 });
++
++async function publish(request: APIRequestContext, user: TestUser, review = false) {
++  const title = review ? 'A'.repeat(60) : `Partilha-${crypto.randomUUID().replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)))}`;
++  const response = await request.post(`${E2E_API_URL}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { category: 'entendimento', title, content: review ? 'B'.repeat(60) : 'Partilha para validar uma ligação pública.' },
++  });
++  expect(response.ok()).toBeTruthy();
++  const { post } = await response.json();
++  expect(post.status).toBe(review ? 'pending_review' : 'published');
++  return { id: post.id as string, title };
++}
++
++const card = (page: Page, title: string) => page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++
++async function verifyDestinations(page: Page, expected: string, name: string) {
++  const dialog = page.getByRole('dialog', { name });
++  await expect(dialog.getByLabel('Ligação pública')).toHaveValue(expected);
++  await expect(dialog.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('href', `https://wa.me/?text=${encodeURIComponent(expected)}`);
++  await expect(dialog.getByRole('link', { name: 'Telegram' })).toHaveAttribute('href', `https://t.me/share/url?url=${encodeURIComponent(expected)}`);
++  for (const name of ['WhatsApp', 'Telegram']) {
++    await expect(dialog.getByRole('link', { name })).toHaveAttribute('rel', 'noopener noreferrer');
++  }
++  return dialog;
++}
++
++test('partilha publicada: copiar offline, ligação pública sem sessão e remoção revalidada', async ({ page, context, browser, request }) => {
++  const author = await createTestUser();
++  const post = await publish(request, author);
++  const url = `${origin}/share?post=${post.id}`;
++  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
++  await signIn(page, author);
++  await page.goto('/explore');
++  await expect(card(page, post.title)).toBeVisible({ timeout: 20_000 });
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  await card(page, post.title).getByRole('button', { name: 'Partilhar publicação' }).click();
++  const dialog = await verifyDestinations(page, url, 'Partilhar publicação');
++  await dialog.getByRole('button', { name: 'Copiar ligação' }).click();
++  await expect(dialog.getByRole('status')).toHaveText('Ligação copiada.');
++  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
++  await context.setOffline(false);
++  const guest = await browser.newContext({ baseURL: origin });
++  try {
++    const visitor = await guest.newPage();
++    const read = visitor.waitForRequest((req) => req.method() === 'GET' && new URL(req.url()).pathname === `/posts/${post.id}`);
++    await visitor.goto(url);
++    expect((await read).headers().authorization).toBeUndefined();
++    await expect(card(visitor, post.title)).toBeVisible({ timeout: 20_000 });
++    await expect(visitor.getByRole('link', { name: 'Iniciar sessão' })).toBeVisible();
++    await expect(visitor.getByRole('button', { name: 'Dar Amém' })).toHaveCount(0);
++    await expect(visitor.getByRole('button', { name: 'Menu da partilha' })).toHaveCount(0);
++    await visitor.waitForFunction(() => navigator.serviceWorker.controller !== null);
++    await guest.setOffline(true);
++    await visitor.reload();
++    await expect(visitor.getByText('É necessária uma ligação para verificar a disponibilidade do conteúdo.')).toBeVisible({ timeout: 20_000 });
++    await expect(card(visitor, post.title)).toHaveCount(0);
++    const removed = await request.delete(`${E2E_API_URL}/posts/${post.id}`, { headers: { Authorization: `Bearer ${author.accessToken}` } });
++    expect(removed.ok()).toBeTruthy();
++    await guest.setOffline(false);
++    await visitor.reload();
++    await expect(visitor.getByRole('heading', { name: 'Conteúdo indisponível' })).toBeVisible({ timeout: 20_000 });
++    await expect(card(visitor, post.title)).toHaveCount(0);
++  } finally { await guest.close(); }
++});
++
++test('partilha em revisão não tem acção externa e ligação directa não revela conteúdo nem ao autor', async ({ page, request }) => {
++  const author = await createTestUser();
++  const post = await publish(request, author, true);
++  await signIn(page, author);
++  await page.goto('/explore');
++  await expect(card(page, post.title)).toBeVisible({ timeout: 20_000 });
++  await expect(card(page, post.title).getByText('Em revisão')).toBeVisible();
++  await expect(card(page, post.title).getByRole('button', { name: 'Partilhar publicação' })).toHaveCount(0);
++  const read = page.waitForRequest((req) => req.method() === 'GET' && new URL(req.url()).pathname === `/posts/${post.id}`);
++  await page.goto(`/share?post=${post.id}`);
++  expect((await read).headers().authorization).toBeUndefined();
++  await expect(page.getByRole('heading', { name: 'Conteúdo indisponível' })).toBeVisible({ timeout: 20_000 });
++  await expect(card(page, post.title)).toHaveCount(0);
++  await page.goto(`/share?post=${post.id}&teaching=${slug}`);
++  await expect(page.getByRole('heading', { name: 'Ligação inválida' })).toBeVisible();
++});
++
++test('ensinamento: ligação por slug, alternativa à clipboard e leitura pública', async ({ page, browser }) => {
++  const author = await createTestUser();
++  await page.addInitScript(() => {
++    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
++      writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
++    } });
++  });
++  await signIn(page, author);
++  await page.goto(`/gospel/${slug}`);
++  await page.getByRole('button', { name: 'Partilhar ensinamento' }).click();
++  const url = `${origin}/share?teaching=${slug}`;
++  const dialog = await verifyDestinations(page, url, 'Partilhar ensinamento');
++  await dialog.getByRole('button', { name: 'Copiar ligação' }).click();
++  await expect(dialog.getByRole('status')).toHaveText('Não foi possível copiar automaticamente. Copia a ligação seleccionada.');
++  await expect(dialog.getByLabel('Ligação pública')).toBeFocused();
++  const guest = await browser.newContext({ baseURL: origin });
++  try {
++    const visitor = await guest.newPage();
++    await visitor.goto(url);
++    await expect(visitor.getByRole('heading', { name: 'Profecias da Vinda do Messias', exact: true })).toBeVisible({ timeout: 20_000 });
++    await expect(visitor.getByRole('heading', { name: 'Leia os versículos' })).toBeVisible();
++    await expect(visitor.getByRole('checkbox', { name: 'Lido' })).toHaveCount(0);
++    await expect(visitor.getByRole('link', { name: 'Iniciar sessão' })).toBeVisible();
++  } finally { await guest.close(); }
++});
+diff --git a/apps/web/src/components/sections/PostCard.tsx b/apps/web/src/components/sections/PostCard.tsx
+index eb66674..2c72bd7 100644
+--- a/apps/web/src/components/sections/PostCard.tsx
++++ b/apps/web/src/components/sections/PostCard.tsx
+@@ -4,6 +4,7 @@ import { Badge } from '../Badge';
+ import { Card } from '../Card';
+ import { LikeButton } from './LikeButton';
+ import { PostMenu } from './PostMenu';
++import { ShareButton } from './ShareButton';
+ 
+ const STATUS_LABEL: Record<
+   string,
+@@ -77,6 +78,7 @@ export function PostCard({
+             count={post.likesCount}
+             onToggle={() => onLike?.()}
+           />
++          {post.status === 'published' && <ShareButton target={{ post: post.id }} />}
+         </footer>
+       )}
+     </Card>
+diff --git a/apps/web/src/components/sections/ShareButton.tsx b/apps/web/src/components/sections/ShareButton.tsx
+new file mode 100644
+index 0000000..af434bd
+--- /dev/null
++++ b/apps/web/src/components/sections/ShareButton.tsx
+@@ -0,0 +1,49 @@
++import { Copy, MessageCircle, Send, Share2 } from 'lucide-react';
++import { useRef, useState } from 'react';
++import { Button } from '../Button';
++import { Dialog } from '../Dialog';
++import { Input } from '../Input';
++import { shareDestinations, shareUrl, type ShareTarget } from '@/lib/utils/shareLinks';
++
++export function ShareButton({ target }: { target: ShareTarget }) {
++  const [open, setOpen] = useState(false);
++  const [message, setMessage] = useState('');
++  const field = useRef<HTMLInputElement>(null);
++  const url = shareUrl(target);
++  const links = shareDestinations(url);
++  const label = 'post' in target ? 'Partilhar publicação' : 'Partilhar ensinamento';
++
++  async function copy() {
++    try {
++      await navigator.clipboard.writeText(url);
++      setMessage('Ligação copiada.');
++    } catch {
++      field.current?.focus();
++      field.current?.select();
++      setMessage('Não foi possível copiar automaticamente. Copia a ligação seleccionada.');
++    }
++  }
++
++  const linkClass = 'min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[color:var(--color-border)] hover:bg-[color:var(--color-surface-2)]';
++
++  return (
++    <>
++      <Button type="button" variant="ghost" aria-label={label} onClick={() => { setMessage(''); setOpen(true); }}>
++        <Share2 size={16} aria-hidden /> Partilhar
++      </Button>
++      {open && <Dialog open={open} onOpenChange={setOpen} title={label} description="Envia apenas a ligação pública. A pessoa que a receber poderá abrir o conteúdo disponível na Comunidade Cristã.">
++        <div className="flex flex-col gap-3">
++          <Input ref={field} label="Ligação pública" value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
++          <Button type="button" variant="secondary" onClick={() => void copy()} fullWidth>
++            <Copy size={16} aria-hidden /> Copiar ligação
++          </Button>
++          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
++            <a href={links.whatsapp} target="_blank" rel="noopener noreferrer" className={linkClass}><MessageCircle size={16} aria-hidden /> WhatsApp</a>
++            <a href={links.telegram} target="_blank" rel="noopener noreferrer" className={linkClass}><Send size={16} aria-hidden /> Telegram</a>
++          </div>
++          <p role="status" className="text-[length:var(--fs-sm)]">{message}</p>
++        </div>
++      </Dialog>}
++    </>
++  );
++}
+diff --git a/apps/web/src/components/share/SharedContentPage.tsx b/apps/web/src/components/share/SharedContentPage.tsx
+new file mode 100644
+index 0000000..89632e5
+--- /dev/null
++++ b/apps/web/src/components/share/SharedContentPage.tsx
+@@ -0,0 +1,99 @@
++import { Link } from '@tanstack/react-router';
++import { useQuery } from '@tanstack/react-query';
++import { Heart } from 'lucide-react';
++import { Card } from '../Card';
++import { ErrorState } from '../ErrorState';
++import { Skeleton } from '../Skeleton';
++import { PostCard } from '../sections/PostCard';
++import { LegalLayout } from '../layout/LegalLayout';
++import { useAuthStore } from '@/lib/stores/authStore';
++import { useOnline } from '@/lib/hooks/useOnline';
++import { fetchPublicPost } from '@/lib/api/posts';
++import { fetchCard } from '@/lib/api/cards';
++import { ApiError } from '@/lib/api/client';
++import { formatLikeCount } from '@/lib/utils/formatLikeCount';
++import type { ShareTarget } from '@/lib/utils/shareLinks';
++
++export function SharedContentPage({ target }: { target: ShareTarget | null }) {
++  return (
++    <LegalLayout title="Comunidade Cristã" subtitle="Estudo e comunhão entre irmãos">
++      {!target ? <ErrorState title="Ligação inválida" description="Esta ligação não identifica uma partilha ou um ensinamento." />
++        : 'post' in target ? <SharedPost key={target.post} id={target.post} />
++          : <SharedTeaching key={target.teaching} slug={target.teaching} />}
++      <CommunityLink />
++    </LegalLayout>
++  );
++}
++
++function CommunityLink() {
++  const authenticated = useAuthStore((s) => s.status === 'authenticated');
++  return authenticated ? <Link to="/explore" className="underline">Ir à comunhão</Link> : (
++    <div className="flex flex-col gap-2">
++      <p>Inicia sessão para participar na comunhão dos irmãos.</p>
++      <Link to="/login" className="underline">Iniciar sessão</Link>
++      <Link to="/register" className="underline">Criar conta</Link>
++    </div>
++  );
++}
++
++function Unavailable({ error, retry }: { error: unknown; retry: () => void }) {
++  const missing = error instanceof ApiError && error.status === 404;
++  return <ErrorState title={missing ? 'Conteúdo indisponível' : 'Não foi possível carregar'}
++    description={missing ? 'A publicação ou o ensinamento não está disponível.' : 'É necessária uma ligação para verificar a disponibilidade do conteúdo.'}
++    onRetry={retry} />;
++}
++
++function SharedPost({ id }: { id: string }) {
++  const online = useOnline();
++  const authenticated = useAuthStore((s) => s.status === 'authenticated');
++  const query = useQuery({
++    queryKey: ['shared-public-post', id],
++    queryFn: ({ signal }) => fetchPublicPost(id, signal),
++    enabled: online,
++    networkMode: 'always',
++    retry: false,
++    staleTime: 0,
++    gcTime: 0,
++    refetchOnMount: 'always',
++    refetchOnWindowFocus: 'always',
++    refetchOnReconnect: 'always',
++  });
++  if (!online) return <Unavailable error={null} retry={() => { if (navigator.onLine) void query.refetch(); }} />;
++  if (query.isFetching || query.isPending) return <Skeleton className="h-40 w-full" />;
++  if (query.isError || !query.data) return <Unavailable error={query.error} retry={() => void query.refetch()} />;
++  const post = query.data;
++  return <div className="flex flex-col gap-3">
++    <PostCard post={post} readOnly />
++    <div className="flex items-center gap-2 text-[length:var(--fs-sm)]">
++      <Heart size={16} aria-hidden /> {formatLikeCount(post.likesCount)} Améns
++    </div>
++    {authenticated && post.gospelCardSlug && <Link to="/gospel/$slug" params={{ slug: post.gospelCardSlug }} className="underline">Estudar o ensinamento relacionado</Link>}
++  </div>;
++}
++
++function SharedTeaching({ slug }: { slug: string }) {
++  const online = useOnline();
++  const authenticated = useAuthStore((s) => s.status === 'authenticated');
++  const query = useQuery({
++    queryKey: ['shared-public-teaching', slug],
++    queryFn: ({ signal }) => fetchCard(slug, signal),
++    enabled: online,
++    networkMode: 'always',
++    retry: false,
++    staleTime: 0,
++    gcTime: 0,
++  });
++  if (!online) return <Unavailable error={null} retry={() => { if (navigator.onLine) void query.refetch(); }} />;
++  if (query.isFetching || query.isPending) return <Skeleton className="h-40 w-full" />;
++  if (query.isError || !query.data) return <Unavailable error={query.error} retry={() => void query.refetch()} />;
++  const card = query.data;
++  return <Card className="flex flex-col gap-3">
++    <h2 className="font-serif text-[length:var(--fs-2xl)]">{card.title}</h2>
++    <p className="font-medium">{card.gospelReference}</p>
++    <p>{card.summary}</p>
++    <h3 className="font-semibold">Leia os versículos</h3>
++    {card.otReferences.length > 0 && <p>Antigo Testamento: {card.otReferences.join('; ')}</p>}
++    {card.ntReferences.length > 0 && <p>Novo Testamento: {card.ntReferences.join('; ')}</p>}
++    {authenticated && <Link to="/gospel/$slug" params={{ slug }} className="underline">Estudar este ensinamento</Link>}
++  </Card>;
++}
+diff --git a/apps/web/src/lib/api/cards.ts b/apps/web/src/lib/api/cards.ts
+index dc184e1..4754a94 100644
+--- a/apps/web/src/lib/api/cards.ts
++++ b/apps/web/src/lib/api/cards.ts
+@@ -9,10 +9,11 @@ export async function fetchCards(): Promise<GospelCard[]> {
+   return res.cards;
+ }
+ 
+-export async function fetchCard(slug: string): Promise<GospelCard> {
++export async function fetchCard(slug: string, signal?: AbortSignal): Promise<GospelCard> {
+   const res = await apiRequest(`/gospel-cards/${encodeURIComponent(slug)}`, {
+     schema: GospelCardResponse,
+     skipAuth: true,
++    signal,
+   });
+   return res.card;
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/api/client.ts b/apps/web/src/lib/api/client.ts
+index e7dbf11..3c1ad71 100644
+--- a/apps/web/src/lib/api/client.ts
++++ b/apps/web/src/lib/api/client.ts
+@@ -23,6 +23,7 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
+   schema?: TSchema;
+   signal?: AbortSignal;
+   keepalive?: boolean;
++  cache?: RequestCache;
+   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
+   skipAuth?: boolean;
+   /** Não enviar um pedido personalizado com credenciais de outra conta. */
+@@ -101,6 +102,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+       signal: opts.signal,
+       keepalive: opts.keepalive,
++      cache: opts.cache,
+     });
+   };
+ 
+diff --git a/apps/web/src/lib/api/posts.ts b/apps/web/src/lib/api/posts.ts
+index f6e0f4b..e5249ea 100644
+--- a/apps/web/src/lib/api/posts.ts
++++ b/apps/web/src/lib/api/posts.ts
+@@ -1,6 +1,6 @@
+-import { ListPostsResponse, StudyParticipationResponse } from '@comunidade/shared';
+-import type { z } from 'zod';
+-import { apiRequest } from './client';
++import { ListPostsResponse, StudyParticipationResponse, PostPublic } from '@comunidade/shared';
++import { z } from 'zod';
++import { ApiError, apiRequest } from './client';
+ 
+ export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
+ export type PostFilter = 'recent' | 'top' | 'liked';
+@@ -47,3 +47,17 @@ export function fetchStudyParticipation(ownerId: string, signal: AbortSignal) {
+     signal,
+   });
+ }
++
++const PublicPostResponse = z.object({ post: PostPublic });
++
++/** Mesmo o autor ou admin recebe apenas a representação pública neste destino. */
++export async function fetchPublicPost(id: string, signal: AbortSignal): Promise<Post> {
++  const { post } = await apiRequest(`/posts/${encodeURIComponent(id)}`, {
++    schema: PublicPostResponse,
++    skipAuth: true,
++    cache: 'no-store',
++    signal,
++  });
++  if (post.id !== id || post.status !== 'published') throw new ApiError(404, 'not_found');
++  return post;
++}
+diff --git a/apps/web/src/lib/utils/shareLinks.ts b/apps/web/src/lib/utils/shareLinks.ts
+new file mode 100644
+index 0000000..4977204
+--- /dev/null
++++ b/apps/web/src/lib/utils/shareLinks.ts
+@@ -0,0 +1,16 @@
++export type ShareTarget = { post: string } | { teaching: string };
++
++/** Apenas a origem do frontend e o identificador público; nunca a URL da sessão. */
++export function shareUrl(target: ShareTarget): string {
++  const url = new URL('/share', window.location.origin);
++  if ('post' in target) url.searchParams.set('post', target.post);
++  else url.searchParams.set('teaching', target.teaching);
++  return url.href;
++}
++
++export function shareDestinations(url: string) {
++  return {
++    whatsapp: `https://wa.me/?text=${encodeURIComponent(url)}`,
++    telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}`,
++  };
++}
+diff --git a/apps/web/src/routeTree.gen.ts b/apps/web/src/routeTree.gen.ts
+index 0969afe..06f21a2 100644
+--- a/apps/web/src/routeTree.gen.ts
++++ b/apps/web/src/routeTree.gen.ts
+@@ -23,6 +23,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
+ import { Route as RecoverRouteImport } from './routes/recover'
+ import { Route as RecoveryCodeRouteImport } from './routes/recovery-code'
+ import { Route as RegisterRouteImport } from './routes/register'
++import { Route as ShareRouteImport } from './routes/share'
+ import { Route as SupportRouteImport } from './routes/support'
+ import { Route as TermsRouteImport } from './routes/terms'
+ import { Route as GospelIndexRouteImport } from './routes/gospel.index'
+@@ -98,6 +99,11 @@ const RegisterRoute = RegisterRouteImport.update({
+   path: '/register',
+   getParentRoute: () => rootRouteImport,
+ } as any)
++const ShareRoute = ShareRouteImport.update({
++  id: '/share',
++  path: '/share',
++  getParentRoute: () => rootRouteImport,
++} as any)
+ const SupportRoute = SupportRouteImport.update({
+   id: '/support',
+   path: '/support',
+@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
+   '/recover': typeof RecoverRoute
+   '/recovery-code': typeof RecoveryCodeRoute
+   '/register': typeof RegisterRoute
++  '/share': typeof ShareRoute
+   '/support': typeof SupportRoute
+   '/terms': typeof TermsRoute
+   '/gospel/$slug': typeof GospelSlugRoute
+@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
+   '/recover': typeof RecoverRoute
+   '/recovery-code': typeof RecoveryCodeRoute
+   '/register': typeof RegisterRoute
++  '/share': typeof ShareRoute
+   '/support': typeof SupportRoute
+   '/terms': typeof TermsRoute
+   '/gospel/$slug': typeof GospelSlugRoute
+@@ -175,6 +183,7 @@ export interface FileRoutesById {
+   '/recover': typeof RecoverRoute
+   '/recovery-code': typeof RecoveryCodeRoute
+   '/register': typeof RegisterRoute
++  '/share': typeof ShareRoute
+   '/support': typeof SupportRoute
+   '/terms': typeof TermsRoute
+   '/gospel/$slug': typeof GospelSlugRoute
+@@ -197,6 +206,7 @@ export interface FileRouteTypes {
+     | '/recover'
+     | '/recovery-code'
+     | '/register'
++    | '/share'
+     | '/support'
+     | '/terms'
+     | '/gospel/$slug'
+@@ -217,6 +227,7 @@ export interface FileRouteTypes {
+     | '/recover'
+     | '/recovery-code'
+     | '/register'
++    | '/share'
+     | '/support'
+     | '/terms'
+     | '/gospel/$slug'
+@@ -237,6 +248,7 @@ export interface FileRouteTypes {
+     | '/recover'
+     | '/recovery-code'
+     | '/register'
++    | '/share'
+     | '/support'
+     | '/terms'
+     | '/gospel/$slug'
+@@ -258,6 +270,7 @@ export interface RootRouteChildren {
+   RecoverRoute: typeof RecoverRoute
+   RecoveryCodeRoute: typeof RecoveryCodeRoute
+   RegisterRoute: typeof RegisterRoute
++  ShareRoute: typeof ShareRoute
+   SupportRoute: typeof SupportRoute
+   TermsRoute: typeof TermsRoute
+   GospelSlugRoute: typeof GospelSlugRoute
+@@ -364,6 +377,13 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof RegisterRouteImport
+       parentRoute: typeof rootRouteImport
+     }
++    '/share': {
++      id: '/share'
++      path: '/share'
++      fullPath: '/share'
++      preLoaderRoute: typeof ShareRouteImport
++      parentRoute: typeof rootRouteImport
++    }
+     '/support': {
+       id: '/support'
+       path: '/support'
+@@ -410,6 +430,7 @@ const rootRouteChildren: RootRouteChildren = {
+   RecoverRoute: RecoverRoute,
+   RecoveryCodeRoute: RecoveryCodeRoute,
+   RegisterRoute: RegisterRoute,
++  ShareRoute: ShareRoute,
+   SupportRoute: SupportRoute,
+   TermsRoute: TermsRoute,
+   GospelSlugRoute: GospelSlugRoute,
+diff --git a/apps/web/src/routes/gospel.$slug.tsx b/apps/web/src/routes/gospel.$slug.tsx
+index 5a69ec9..a641859 100644
+--- a/apps/web/src/routes/gospel.$slug.tsx
++++ b/apps/web/src/routes/gospel.$slug.tsx
+@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/layout/AppLayout';
+ import { Card } from '@/components/Card';
+ import { ErrorState } from '@/components/ErrorState';
+ import { Skeleton } from '@/components/Skeleton';
++import { ShareButton } from '@/components/sections/ShareButton';
+ import { StudyCheckboxes } from '@/components/sections/StudyCheckboxes';
+ import { useCard } from '@/lib/hooks/queries/useCard';
+ import { useReadState } from '@/lib/hooks/useReadState';
+@@ -52,7 +53,10 @@ function StudyPage({ slug }: { slug: string }) {
+ 
+         {card && (
+           <>
+-            <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
++            <div className="flex flex-wrap items-center justify-between gap-2">
++              <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
++              <ShareButton target={{ teaching: card.slug }} />
++            </div>
+ 
+             <div role="group" aria-label="Vista do ensinamento" className="grid grid-cols-2 gap-2">
+               <button type="button" aria-pressed={tab === 'study'} onClick={() => setTab('study')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Ensinamento</button>
+diff --git a/apps/web/src/routes/share.tsx b/apps/web/src/routes/share.tsx
+new file mode 100644
+index 0000000..c32d744
+--- /dev/null
++++ b/apps/web/src/routes/share.tsx
+@@ -0,0 +1,23 @@
++import { createFileRoute } from '@tanstack/react-router';
++import { SharedContentPage } from '@/components/share/SharedContentPage';
++import { CardSlug, PostIdParams } from '@comunidade/shared';
++
++export const Route = createFileRoute('/share')({
++  validateSearch: (search: Record<string, unknown>) => ({
++    post: typeof search.post === 'string' ? search.post : undefined,
++    teaching: typeof search.teaching === 'string' ? search.teaching : undefined,
++    invalid: (search.post !== undefined && typeof search.post !== 'string') ||
++      (search.teaching !== undefined && typeof search.teaching !== 'string'),
++  }),
++  component: SharePage,
++});
++
++function SharePage() {
++  const { post, teaching, invalid } = Route.useSearch();
++  const target = !invalid && post !== undefined && teaching === undefined && PostIdParams.safeParse({ id: post }).success
++    ? { post: post.toLowerCase() }
++    : !invalid && teaching !== undefined && post === undefined && CardSlug.safeParse(teaching).success
++      ? { teaching }
++      : null;
++  return <SharedContentPage target={target} />;
++}
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index b660304..e919ea4 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -253,6 +253,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - Botão 1: **"Deixar o teu entendimento"** → abre a comunhão e o composer pré-preenchido com título do card
+ - Botão 2: **"Ler os entendimentos dos irmãos"** → abre a comunhão no mesmo detalhe,
+   filtrada por `gospelCardSlug` e `category=entendimento`.
++- Acção **Partilhar**: ligação pública por slug (`/share?teaching=<slug>`), copiável ou enviada pelo utilizador via WhatsApp/Telegram.
+ - **Estados**: `loading`, `ready`, `error`
+ 
+ ### 4.6 Composer de entendimento / partilha
+@@ -288,6 +289,9 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+   - Título, autor, data (relativa: "há 3 min"), conteúdo
+   - Ações: **Amém** (toggle), **Partilhar** (menu: copiar link, WhatsApp, Telegram), **Denunciar**
+   - Se o próprio autor: opção "Apagar"
++  - Partilhar apenas posts publicados com ID do servidor (`/share?post=<id>`); não disponível para pendentes, revisão ou rejeitados.
++  - O diálogo inclui cópia e alternativa de selecção manual, e links externos sem texto da publicação ou credenciais.
++  - `/share` é um destino público de leitura, separado das rotas autenticadas. Para posts, consulta `GET /posts/:id` sem token, sem fallback IndexedDB, sem cache HTTP e revalida na reabertura/foco/reconexão. Indisponível offline. A participação continua a exigir sessão.
+ - **Primeiro item fixo** (se autenticado e tem post recente): o próprio post, com estado
+ - **Estados**:
+   - `loading` (skeleton de 5 posts)
+diff --git a/docs/registos/E10d.4-comunhao-contextual.md b/docs/registos/E10d.4-comunhao-contextual.md
+index fdb225c..c5a6d15 100644
+--- a/docs/registos/E10d.4-comunhao-contextual.md
++++ b/docs/registos/E10d.4-comunhao-contextual.md
+@@ -4,6 +4,8 @@
+ 
+ Baseline: ZIP actualizado fornecido em 16 de Dezembro de 2026, após validação
+ comunicada de 720 testes API, 33 testes E2E e separação DEV/TEST/E2E.
++Validação comunicada em 16 de Dezembro de 2026: 722/722 testes API
++(57 ficheiros), 33/33 na suite de posts e 35/35 E2E (4/4 seleccionados).
+ O detalhe do ensinamento abria Explorar sem aplicar o contexto; o catálogo
+ público identifica os cards por slug, mas a API de feed só aceitava UUID.
+ O indicador de entendimento era uma marcação manual, sem prova de publicação.
+diff --git a/docs/registos/E10d.5-partilha-externa.md b/docs/registos/E10d.5-partilha-externa.md
+new file mode 100644
+index 0000000..0f0ffe2
+--- /dev/null
++++ b/docs/registos/E10d.5-partilha-externa.md
+@@ -0,0 +1,65 @@
++# E10d.5 — Partilha externa e destinos públicos
++
++## Contexto e check
++
++Baseline: ZIP actualizado de 16/12/2026 + patch E10d.4 aplicado. Validação
++comunicada: 722/722 testes API (57 ficheiros), 33/33 posts, 35/35 E2E e
++4/4 na selecção de comunhão contextual/Perfil. Documentação anterior actualizada.
++A arquitectura frontend 4.7 prevê Partilhar (copiar link, WhatsApp, Telegram).
++
++## Decisões
++
++- Partilhar um conteúdo existente não significa criar uma nova publicação.
++  A acção é local e não entra na outbox. Disponível para ensinamentos e posts
++  publicados, nunca para o `localPost` temporário ou posts em revisão/rejeitados.
++- Criar um destino público só de leitura `/share?post=<uuid>` ou
++  `/share?teaching=<slug>`, com identificadores validados pelos schemas
++  partilhados. A ligação usa a origem do frontend, não a origem da API,
++  e não copia query strings da navegação nem credenciais. Um destinatário
++  sem conta pode ler; dar Amém, denunciar, publicar e marcar progresso
++  continuam nas rotas autenticadas existentes.
++- Reutilizar `GET /posts/:id` e `GET /gospel-cards/:slug`, sem alterar a API.
++  A leitura do post é sempre anónima, inclusive quando o visitante é autor
++  ou admin. Um post não publicado ou indisponível não é apresentado. A leitura
++  pública de posts não persiste dados no IndexedDB, e não usa dados de feeds
++  autenticados como fallback. `cache: no-store`, query efémera, revalidação ao
++  abrir, focar e reconectar; sem conteúdo de post apresentado durante falha
++  ou pedido de revalidação. Offline, o destino pede ligação à rede.
++- WhatsApp e Telegram recebem só a ligação, depois de uma acção do utilizador.
++  Sem SDK, scripts externos, contactos ou envio automático. A cópia funciona
++  sem rede se o conteúdo de origem está disponível no dispositivo. Se a
++  clipboard estiver indisponível ou for recusada, selecciona-se a ligação
++  para cópia manual, sem afirmar que foi copiada.
++
++## Alterações
++
++`ShareButton` reutiliza Dialog, Input e Button; integra PostCard e detalhe
++do ensinamento. `shareLinks` constrói destinos sem dados pessoais adicionais.
++`SharedContentPage` e rota `share` consultam a representação pública, com
++estados inválido, indisponível, carregamento, falha e sucesso. A árvore de
++rotas foi actualizada para permitir typecheck antes do gerador Vite.
++Não há novas dependências, alterações ao backend ou migrações. Os títulos,
++textos, autores e contadores de posts continuam sujeitos às regras da API.
++
++## Testes e validação
++
++`share.spec.ts` cobre cópia offline e clipboard real, URLs externas sem abrir
++os serviços terceiros, leitura anónima, recarregamento offline sem conteúdo
++antigo, eliminação posterior, exclusão de post em revisão inclusive para o
++autor, ligação ambígua, partilha de ensinamento e fallback de clipboard.
++Usa exclusivamente a API E2E existente, não a de desenvolvimento.
++Executar typecheck, lint e build web, depois a suite seleccionada e completa.
++Objectivo: 3/3 seleccionados e 38/38 E2E. Validação de execução pendente.
++
++## Limites e pendente
++
++A partilha envia a ligação, não uma cópia do conteúdo; os destinatários precisam
++aceder à origem web e estar online para confirmar a visibilidade do post.
++Não há previews Open Graph dinâmicas nem retorno automático à ligação após
++login; a página pública apresenta ligações para participar na aplicação.
++O estado publicado do feed offline pode estar desactualizado: só a leitura
++no destino confirma a disponibilidade actual. Uma página já aberta não recebe
++revogações por push; revalida em foco, reconexão e reabertura.
++A fixação da própria publicação recente no topo e o gate final E10
++(throttling de rede, contagem directa na BD) continuam pendentes. E12 mantém
++responsabilidade pela revisão visual global.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 94a085e..ed4786b 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -49,4 +49,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10c.6–E10d.2 | [Fecho da sincronização, denúncias e isolamento de ambientes](E10d.2-validacao-e-ambientes.md) | Validado |
+ | E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
+ | E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | Validado |
+-| E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | A validar |
++| E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | Validado |
++| E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | A validar |

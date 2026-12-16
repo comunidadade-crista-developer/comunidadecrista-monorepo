@@ -23,6 +23,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as RecoverRouteImport } from './routes/recover'
 import { Route as RecoveryCodeRouteImport } from './routes/recovery-code'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as ShareRouteImport } from './routes/share'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as GospelIndexRouteImport } from './routes/gospel.index'
@@ -98,6 +99,11 @@ const RegisterRoute = RegisterRouteImport.update({
   path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShareRoute = ShareRouteImport.update({
+  id: '/share',
+  path: '/share',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SupportRoute = SupportRouteImport.update({
   id: '/support',
   path: '/support',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
+  '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
+  '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
+  '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/recover'
     | '/recovery-code'
     | '/register'
+    | '/share'
     | '/support'
     | '/terms'
     | '/gospel/$slug'
@@ -217,6 +227,7 @@ export interface FileRouteTypes {
     | '/recover'
     | '/recovery-code'
     | '/register'
+    | '/share'
     | '/support'
     | '/terms'
     | '/gospel/$slug'
@@ -237,6 +248,7 @@ export interface FileRouteTypes {
     | '/recover'
     | '/recovery-code'
     | '/register'
+    | '/share'
     | '/support'
     | '/terms'
     | '/gospel/$slug'
@@ -258,6 +270,7 @@ export interface RootRouteChildren {
   RecoverRoute: typeof RecoverRoute
   RecoveryCodeRoute: typeof RecoveryCodeRoute
   RegisterRoute: typeof RegisterRoute
+  ShareRoute: typeof ShareRoute
   SupportRoute: typeof SupportRoute
   TermsRoute: typeof TermsRoute
   GospelSlugRoute: typeof GospelSlugRoute
@@ -364,6 +377,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/share': {
+      id: '/share'
+      path: '/share'
+      fullPath: '/share'
+      preLoaderRoute: typeof ShareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support': {
       id: '/support'
       path: '/support'
@@ -410,6 +430,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecoverRoute: RecoverRoute,
   RecoveryCodeRoute: RecoveryCodeRoute,
   RegisterRoute: RegisterRoute,
+  ShareRoute: ShareRoute,
   SupportRoute: SupportRoute,
   TermsRoute: TermsRoute,
   GospelSlugRoute: GospelSlugRoute,

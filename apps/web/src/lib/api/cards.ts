@@ -9,10 +9,11 @@ export async function fetchCards(): Promise<GospelCard[]> {
   return res.cards;
 }
 
-export async function fetchCard(slug: string): Promise<GospelCard> {
+export async function fetchCard(slug: string, signal?: AbortSignal): Promise<GospelCard> {
   const res = await apiRequest(`/gospel-cards/${encodeURIComponent(slug)}`, {
     schema: GospelCardResponse,
     skipAuth: true,
+    signal,
   });
   return res.card;
 }

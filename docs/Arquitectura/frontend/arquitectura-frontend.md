@@ -253,6 +253,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Botão 1: **"Deixar o teu entendimento"** → abre a comunhão e o composer pré-preenchido com título do card
 - Botão 2: **"Ler os entendimentos dos irmãos"** → abre a comunhão no mesmo detalhe,
   filtrada por `gospelCardSlug` e `category=entendimento`.
+- Acção **Partilhar**: ligação pública por slug (`/share?teaching=<slug>`), copiável ou enviada pelo utilizador via WhatsApp/Telegram.
 - **Estados**: `loading`, `ready`, `error`
 
 ### 4.6 Composer de entendimento / partilha
@@ -288,6 +289,9 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
   - Título, autor, data (relativa: "há 3 min"), conteúdo
   - Ações: **Amém** (toggle), **Partilhar** (menu: copiar link, WhatsApp, Telegram), **Denunciar**
   - Se o próprio autor: opção "Apagar"
+  - Partilhar apenas posts publicados com ID do servidor (`/share?post=<id>`); não disponível para pendentes, revisão ou rejeitados.
+  - O diálogo inclui cópia e alternativa de selecção manual, e links externos sem texto da publicação ou credenciais.
+  - `/share` é um destino público de leitura, separado das rotas autenticadas. Para posts, consulta `GET /posts/:id` sem token, sem fallback IndexedDB, sem cache HTTP e revalida na reabertura/foco/reconexão. Indisponível offline. A participação continua a exigir sessão.
 - **Primeiro item fixo** (se autenticado e tem post recente): o próprio post, com estado
 - **Estados**:
   - `loading` (skeleton de 5 posts)

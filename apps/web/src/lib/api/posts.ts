@@ -1,6 +1,6 @@
-import { ListPostsResponse, StudyParticipationResponse } from '@comunidade/shared';
-import type { z } from 'zod';
-import { apiRequest } from './client';
+import { ListPostsResponse, StudyParticipationResponse, PostPublic } from '@comunidade/shared';
+import { z } from 'zod';
+import { ApiError, apiRequest } from './client';
 
 export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
 export type PostFilter = 'recent' | 'top' | 'liked';
@@ -46,4 +46,18 @@ export function fetchStudyParticipation(ownerId: string, signal: AbortSignal) {
     expectedOwnerId: ownerId,
     signal,
   });
+}
+
+const PublicPostResponse = z.object({ post: PostPublic });
+
+/** Mesmo o autor ou admin recebe apenas a representação pública neste destino. */
+export async function fetchPublicPost(id: string, signal: AbortSignal): Promise<Post> {
+  const { post } = await apiRequest(`/posts/${encodeURIComponent(id)}`, {
+    schema: PublicPostResponse,
+    skipAuth: true,
+    cache: 'no-store',
+    signal,
+  });
+  if (post.id !== id || post.status !== 'published') throw new ApiError(404, 'not_found');
+  return post;
 }
