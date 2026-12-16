@@ -268,7 +268,11 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Título: *"Comunhão dos irmãos sobre [card]"* ou *"Comunhão"*
 - Botão "Criar partilha" (só em Explorar)
 - Filtros: *Mais recente / Mais amados / Que eu amei*
-- Filtro de área (só em Explorar): *Ensinamentos / Letras de canções / Entendimentos*
+- Filtro de área (só em Explorar): *Todas as categorias / Ensinamentos / Letras de canções / Entendimentos*.
+- A categoria combina-se com a ordenação; cada combinação tem uma chave de consulta e de cache por conta.
+- As partilhas locais pendentes aparecem apenas em Mais recente e na categoria correspondente.
+- A paginação conserva os filtros e elimina IDs repetidos na apresentação; uma página sem itens visíveis não impede carregar a próxima.
+- Uma combinação ainda não guardada offline apresenta um erro de disponibilidade, distinto de um feed vazio.
 - Lista de `PostCard`:
   - Badge de estado (só visível para o próprio autor)
   - Título, autor, data (relativa: "há 3 min"), conteúdo

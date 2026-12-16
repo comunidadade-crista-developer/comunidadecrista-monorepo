@@ -13,6 +13,7 @@ export interface PostListProps {
   pending?: PendingPost[];
   loading?: boolean;
   error?: Error | null;
+  errorDescription?: string;
   emptyTitle?: string;
   emptyDescription?: string;
   hasNextPage?: boolean;
@@ -31,6 +32,7 @@ export function PostList({
   pending = [],
   loading,
   error,
+  errorDescription,
   emptyTitle = 'Sem partilhas ainda',
   emptyDescription = 'Sê o primeiro a partilhar um entendimento.',
   hasNextPage,
@@ -53,13 +55,21 @@ export function PostList({
     );
   }
 
-  if (error && posts.length === 0 && pending.length === 0) {
-    return <ErrorState onRetry={onRetry} />;
+  if (error && posts.length === 0 && pending.length === 0 && !hasNextPage) {
+    return <ErrorState description={errorDescription} onRetry={onRetry} />;
   }
 
-  if (posts.length === 0 && pending.length === 0) {
+  if (posts.length === 0 && pending.length === 0 && !hasNextPage) {
     return <EmptyState icon={Inbox} title={emptyTitle} description={emptyDescription} />;
   }
+
+  // Um cursor de ranking pode repetir um ID quando a ordenação muda.
+  const seen = new Set<string>();
+  const uniquePosts = posts.filter((post) => {
+    if (seen.has(post.id)) return false;
+    seen.add(post.id);
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-3">
@@ -74,16 +84,22 @@ export function PostList({
         />
       ))}
 
-      {posts.map((p) => (
+      {uniquePosts.map((p) => (
         <PostCard
           key={p.id}
           post={p}
+          showStatus={p.isMine}
           readOnly={readOnly}
           onLike={() => onLike?.(p)}
           onDelete={() => onDelete?.(p)}
         />
       ))}
 
+      {error && (
+        <p role="status" className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+          {errorDescription ?? 'Não foi possível actualizar todas as partilhas.'}
+        </p>
+      )}
       {hasNextPage && (
         <Button
           variant="secondary"

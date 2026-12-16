@@ -42,7 +42,10 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
 | RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |
 | RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
-| E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | A validar |
-| E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | A validar |
-| E10c.4 | [Recuperação de operações interrompidas](E10c.4-recuperacao-envios.md) | A validar |
-| E10c.5 | [Reconciliação de Amém e eliminação](E10c.5-reconciliacao-posts.md) | A validar |
+| E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | Validado |
+| E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | Validado |
+| E10c.4 | [Recuperação de operações interrompidas](E10c.4-recuperacao-envios.md) | Validado |
+| E10c.5 | [Reconciliação de Amém e eliminação](E10c.5-reconciliacao-posts.md) | Validado |
+| E10c.6–E10d.2 | [Fecho da sincronização, denúncias e isolamento de ambientes](E10d.2-validacao-e-ambientes.md) | Validado |
+| E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
+| E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | A validar |

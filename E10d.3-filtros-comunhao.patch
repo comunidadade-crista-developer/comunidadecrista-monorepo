@@ -1,0 +1,437 @@
+diff --git a/apps/web/e2e/feed-filters.spec.ts b/apps/web/e2e/feed-filters.spec.ts
+new file mode 100644
+index 0000000..4d8acea
+--- /dev/null
++++ b/apps/web/e2e/feed-filters.spec.ts
+@@ -0,0 +1,127 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser, type TestUser } from './helpers';
++import { signIn } from './session-helpers';
++
++async function seed(request: APIRequestContext, user: TestUser, category: 'entendimento' | 'ensinamento') {
++  const title = `Filtro-${crypto.randomUUID()}`;
++  const response = await request.post(`${E2E_API_URL}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { category, title, content: 'Partilha para validar os filtros da comunhão.' },
++  });
++  expect(response.ok()).toBeTruthy();
++  const body = await response.json();
++  expect(body.post.status).toBe('published');
++  return { id: body.post.id as string, title };
++}
++
++function card(page: Page, title: string) {
++  return page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++}
++
++test.describe('Filtros da comunhão', () => {
++  test.use({ baseURL: 'http://localhost:4173' });
++  test('combina categoria e Améns, preserva caches e filtra a outbox offline', async ({ page, context, request }) => {
++    const user = await createTestUser();
++    const understanding = await seed(request, user, 'entendimento');
++    const teaching = await seed(request, user, 'ensinamento');
++    const liked = await request.post(`${E2E_API_URL}/posts/${understanding.id}/like`, {
++      headers: { Authorization: `Bearer ${user.accessToken}` },
++    });
++    expect(liked.ok()).toBeTruthy();
++
++    await signIn(page, user);
++    await page.goto('/explore');
++    await expect(card(page, understanding.title)).toBeVisible({ timeout: 20_000 });
++    await expect(card(page, teaching.title)).toBeVisible();
++    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++    const category = page.getByLabel('Categoria', { exact: true });
++    await category.selectOption('entendimento');
++    await expect(card(page, understanding.title)).toBeVisible();
++    await expect(card(page, teaching.title)).toHaveCount(0);
++    await page.getByRole('tab', { name: 'Que eu amei' }).click();
++    await expect(card(page, understanding.title)).toBeVisible();
++    await expect(card(page, teaching.title)).toHaveCount(0);
++    await category.selectOption('ensinamento');
++    await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible();
++    await page.getByRole('tab', { name: 'Mais recente' }).click();
++    await expect(card(page, teaching.title)).toBeVisible();
++    await expect(card(page, understanding.title)).toHaveCount(0);
++
++    const popularResponse = page.waitForResponse((response) => {
++      const url = new URL(response.url());
++      return url.pathname === '/posts' && url.searchParams.get('filter') === 'top' &&
++        url.searchParams.get('category') === 'ensinamento' && response.ok();
++    });
++    await page.getByRole('tab', { name: 'Mais amados' }).click();
++    const popular = await (await popularResponse).json();
++    expect(popular.posts.length).toBeGreaterThan(0);
++    expect(popular.posts.every((post: { category: string }) => post.category === 'ensinamento')).toBe(true);
++    await page.getByRole('tab', { name: 'Mais recente' }).click();
++    await expect(card(page, teaching.title)).toBeVisible();
++
++    await context.setOffline(true);
++    await page.reload();
++    await category.selectOption('entendimento');
++    await expect(card(page, understanding.title)).toBeVisible({ timeout: 20_000 });
++    await expect(card(page, teaching.title)).toHaveCount(0);
++    await page.getByRole('tab', { name: 'Que eu amei' }).click();
++    await expect(card(page, understanding.title)).toBeVisible();
++    await category.selectOption('letra_cancao');
++    await expect(page.getByText('Esta combinação de filtros ainda não está disponível offline.')).toBeVisible();
++    await category.selectOption('ensinamento');
++    await expect(page.getByRole('heading', { name: 'Sem partilhas ainda' })).toBeVisible();
++    await page.getByRole('tab', { name: 'Mais recente' }).click();
++    await expect(card(page, teaching.title)).toBeVisible();
++    const pendingTitle = `Pendente-${crypto.randomUUID()}`;
++    await page.getByRole('button', { name: /No que estás a pensar/ }).click();
++    await page.getByLabel('Título').fill(pendingTitle);
++    await page.getByLabel('Conteúdo').fill('Entendimento guardado offline.');
++    await page.getByRole('button', { name: 'Publicar' }).click();
++    await expect(page.getByRole('dialog', { name: 'Criar partilha' })).toHaveCount(0);
++    await expect(page.getByText(pendingTitle, { exact: true })).toHaveCount(0);
++    await category.selectOption('entendimento');
++    await expect(page.getByText(pendingTitle, { exact: true })).toBeVisible();
++    await expect(page.getByText('Aguardando envio')).toBeVisible();
++    await category.selectOption('ensinamento');
++    await expect(page.getByText(pendingTitle, { exact: true })).toHaveCount(0);
++  });
++});
++
++test.describe('Paginação da comunhão', () => {
++  test.use({ serviceWorkers: 'block' });
++  test('não repete IDs entre páginas e mantém a categoria no pedido seguinte', async ({ page, request }) => {
++    const user = await createTestUser();
++    const older = await seed(request, user, 'ensinamento');
++    const newer = await seed(request, user, 'ensinamento');
++    await signIn(page, user);
++    // API real, páginas de um item; injectar apenas uma repetição na fronteira.
++    let previous: unknown;
++    await page.route(`${E2E_API_URL}/posts?**`, async (route) => {
++      const url = new URL(route.request().url());
++      if (url.searchParams.get('category') !== 'ensinamento' || url.searchParams.get('filter') !== 'recent') {
++        await route.continue();
++        return;
++      }
++      url.searchParams.set('limit', '1');
++      const response = await route.fetch({ url: url.toString() });
++      const body = await response.json();
++      if (!url.searchParams.has('cursor')) previous = body.posts[0];
++      else if (previous) body.posts.unshift(previous);
++      await route.fulfill({ response, json: body });
++    });
++    await page.goto('/explore');
++    await page.getByLabel('Categoria', { exact: true }).selectOption('ensinamento');
++    await expect(card(page, newer.title)).toBeVisible({ timeout: 20_000 });
++    await expect(card(page, older.title)).toHaveCount(0);
++    const next = page.waitForRequest((req) => {
++      const url = new URL(req.url());
++      return url.pathname === '/posts' && url.searchParams.has('cursor') &&
++        url.searchParams.get('category') === 'ensinamento' && url.searchParams.get('filter') === 'recent';
++    });
++    await page.getByRole('button', { name: 'Ver mais' }).click();
++    await next;
++    await expect(card(page, older.title)).toBeVisible();
++    await expect(card(page, newer.title)).toHaveCount(1);
++  });
++});
+diff --git a/apps/web/src/components/content/CategoryFilter.tsx b/apps/web/src/components/content/CategoryFilter.tsx
+new file mode 100644
+index 0000000..0446de1
+--- /dev/null
++++ b/apps/web/src/components/content/CategoryFilter.tsx
+@@ -0,0 +1,34 @@
++import { useId } from 'react';
++import type { PostCategory } from '@/lib/api/posts';
++
++export type CategorySelection = 'all' | PostCategory;
++
++const OPTIONS: { value: CategorySelection; label: string }[] = [
++  { value: 'all', label: 'Todas as categorias' },
++  { value: 'ensinamento', label: 'Ensinamentos' },
++  { value: 'letra_cancao', label: 'Letras de canções' },
++  { value: 'entendimento', label: 'Entendimentos' },
++];
++
++export function CategoryFilter({ value, onChange }: {
++  value: CategorySelection;
++  onChange: (value: CategorySelection) => void;
++}) {
++  const id = useId();
++  return (
++    <div className="flex flex-wrap items-center gap-2 text-[length:var(--fs-sm)]">
++      <label htmlFor={id}>Categoria</label>
++      <select
++        id={id}
++        className="min-h-11 min-w-0 max-w-full rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3 text-[color:var(--color-text)]"
++        value={value}
++        onChange={(event) => {
++          const option = OPTIONS.find((item) => item.value === event.target.value);
++          if (option) onChange(option.value);
++        }}
++      >
++        {OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
++      </select>
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/content/PostList.tsx b/apps/web/src/components/content/PostList.tsx
+index 1173467..cae8b06 100644
+--- a/apps/web/src/components/content/PostList.tsx
++++ b/apps/web/src/components/content/PostList.tsx
+@@ -13,6 +13,7 @@ export interface PostListProps {
+   pending?: PendingPost[];
+   loading?: boolean;
+   error?: Error | null;
++  errorDescription?: string;
+   emptyTitle?: string;
+   emptyDescription?: string;
+   hasNextPage?: boolean;
+@@ -31,6 +32,7 @@ export function PostList({
+   pending = [],
+   loading,
+   error,
++  errorDescription,
+   emptyTitle = 'Sem partilhas ainda',
+   emptyDescription = 'Sê o primeiro a partilhar um entendimento.',
+   hasNextPage,
+@@ -53,14 +55,22 @@ export function PostList({
+     );
+   }
+ 
+-  if (error && posts.length === 0 && pending.length === 0) {
+-    return <ErrorState onRetry={onRetry} />;
++  if (error && posts.length === 0 && pending.length === 0 && !hasNextPage) {
++    return <ErrorState description={errorDescription} onRetry={onRetry} />;
+   }
+ 
+-  if (posts.length === 0 && pending.length === 0) {
++  if (posts.length === 0 && pending.length === 0 && !hasNextPage) {
+     return <EmptyState icon={Inbox} title={emptyTitle} description={emptyDescription} />;
+   }
+ 
++  // Um cursor de ranking pode repetir um ID quando a ordenação muda.
++  const seen = new Set<string>();
++  const uniquePosts = posts.filter((post) => {
++    if (seen.has(post.id)) return false;
++    seen.add(post.id);
++    return true;
++  });
++
+   return (
+     <div className="flex flex-col gap-3">
+       {pending.map((p) => (
+@@ -74,16 +84,22 @@ export function PostList({
+         />
+       ))}
+ 
+-      {posts.map((p) => (
++      {uniquePosts.map((p) => (
+         <PostCard
+           key={p.id}
+           post={p}
++          showStatus={p.isMine}
+           readOnly={readOnly}
+           onLike={() => onLike?.(p)}
+           onDelete={() => onDelete?.(p)}
+         />
+       ))}
+ 
++      {error && (
++        <p role="status" className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++          {errorDescription ?? 'Não foi possível actualizar todas as partilhas.'}
++        </p>
++      )}
+       {hasNextPage && (
+         <Button
+           variant="secondary"
+diff --git a/apps/web/src/routes/explore.tsx b/apps/web/src/routes/explore.tsx
+index 041e846..dc9a88b 100644
+--- a/apps/web/src/routes/explore.tsx
++++ b/apps/web/src/routes/explore.tsx
+@@ -2,6 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
+ import { useState } from 'react';
+ import { RequireAuth } from '@/lib/auth/RequireAuth';
+ import { AppLayout } from '@/components/layout/AppLayout';
++import { CategoryFilter, type CategorySelection } from '@/components/content/CategoryFilter';
++import { ApiError } from '@/lib/api/client';
+ import { FilterTabs } from '@/components/content/FilterTabs';
+ import { PostList } from '@/components/content/PostList';
+ import { ComposerTrigger } from '@/components/compose/ComposerTrigger';
+@@ -25,6 +27,7 @@ type Filter = 'recent' | 'top' | 'liked';
+ function ExplorePage() {
+   const { isAuthenticated } = useAuth();
+   const [filter, setFilter] = useState<Filter>('recent');
++  const [category, setCategory] = useState<CategorySelection>('all');
+   const pending = usePendingPosts();
+   const like = useLikePost();
+   const del = useDeletePost();
+@@ -37,7 +40,7 @@ function ExplorePage() {
+       : []),
+   ];
+ 
+-  const query = usePosts({ filter });
++  const query = usePosts({ filter, category: category === 'all' ? undefined : category });
+   const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
+ 
+   return (
+@@ -56,9 +59,15 @@ function ExplorePage() {
+           ariaLabel="Filtrar partilhas"
+         />
+ 
++        <CategoryFilter value={category} onChange={setCategory} />
++
+         <PostList
+           posts={posts}
+-          pending={filter === 'recent' ? pending : []}
++          pending={filter === 'recent' ? pending.filter((p) => category === 'all' || p.post.category === category) : []}
++          emptyDescription="Experimenta seleccionar outro filtro ou categoria."
++          errorDescription={query.error instanceof ApiError && query.error.code === 'offline_no_cache'
++            ? 'Esta combinação de filtros ainda não está disponível offline.'
++            : undefined}
+           loading={query.isLoading}
+           error={query.error as Error | null}
+           hasNextPage={query.hasNextPage}
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index df65cf7..f407b03 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -268,7 +268,11 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - Título: *"Comunhão dos irmãos sobre [card]"* ou *"Comunhão"*
+ - Botão "Criar partilha" (só em Explorar)
+ - Filtros: *Mais recente / Mais amados / Que eu amei*
+-- Filtro de área (só em Explorar): *Ensinamentos / Letras de canções / Entendimentos*
++- Filtro de área (só em Explorar): *Todas as categorias / Ensinamentos / Letras de canções / Entendimentos*.
++- A categoria combina-se com a ordenação; cada combinação tem uma chave de consulta e de cache por conta.
++- As partilhas locais pendentes aparecem apenas em Mais recente e na categoria correspondente.
++- A paginação conserva os filtros e elimina IDs repetidos na apresentação; uma página sem itens visíveis não impede carregar a próxima.
++- Uma combinação ainda não guardada offline apresenta um erro de disponibilidade, distinto de um feed vazio.
+ - Lista de `PostCard`:
+   - Badge de estado (só visível para o próprio autor)
+   - Título, autor, data (relativa: "há 3 min"), conteúdo
+diff --git a/docs/registos/E10d.2-validacao-e-ambientes.md b/docs/registos/E10d.2-validacao-e-ambientes.md
+new file mode 100644
+index 0000000..0ed5f17
+--- /dev/null
++++ b/docs/registos/E10d.2-validacao-e-ambientes.md
+@@ -0,0 +1,49 @@
++# E10c.6–E10d.2 — Fecho da sincronização, denúncias e ambientes
++
++## Contexto e decisões
++
++A validação da sincronização passou de 23 para 27 testes E2E, incluindo
++intenções consecutivas, backoff por publicação, falha local de gravação e
++repetições idempotentes de Amém. A E10d.1 acrescentou confirmação de eliminação
++(29 E2E); a E10d.2 acrescentou denúncia e retirada definitiva (31 E2E).
++
++Na E10c.5, os contadores autenticados passaram a ser obtidos com o estado do
++Amém na mesma leitura em lote do PostgreSQL. A cache pública e a sua ordenação
++por popularidade mantêm o TTL anterior. O contador visível abrevia milhares e
++milhões em pt-PT, sem alterar o valor inteiro na API, cache ou outbox.
++
++Durante a validação da E10d.2, o bootstrap recebeu 71 ensinamentos antigos em
++vez da fixture `card-001`: os testes limpavam PostgreSQL mas não o namespace
++Redis dos ensinamentos. O teste passou após limpar também esse namespace.
++O `post-presenter` passou a executar consultas sequenciais para não sobrepor
++queries numa ligação de transacção. O aviso de depreciação pg não apareceu na
++execução seguinte comunicada pelo responsável do projecto.
++
++## Isolamento e operação
++
++A utilização da base dev pelos testes destrutivos podia eliminar ensinamentos
++necessários ao Playwright. Foi aprovada a separação em três ambientes:
++DEV (dados reais locais), TEST (Vitest/Supertest, fixtures descartáveis), E2E
++(Playwright, seed dos Evangelhos e API própria). Cada ambiente tem PostgreSQL
++e Redis próprios. O helper de TRUNCATE valida a URL de teste; Playwright
++arranca a API própria e verifica a identidade do ambiente e o catálogo.
++
++Consultar [Ambientes locais](../runbooks/ambientes-locais.md) para portas,
++comandos, migrações, seed, limpeza e recuperação. Não executar comandos
++destrutivos no ambiente DEV. As instâncias da mesma suite não devem correr
++em paralelo contra a mesma base de testes.
++
++## Validação comunicada pelo responsável do projecto
++
++- Backend: 57 ficheiros, 720/720 testes; suites seleccionadas 60/60.
++- Frontend: 8/8 nos ficheiros anteriormente afectados; 31/31 na suite completa
++  com a nova infraestrutura (3,5 minutos na última execução).
++- A separação dos ambientes foi confirmada funcionalmente.
++- O teste de isolamento de contas passou a verificar permissões do menu,
++  não a ausência do menu, uma vez que leitores podem denunciar.
++
++## Pendente
++
++Gate E10: throttling de rede, contagem directa de duplicados na base de dados,
++funcionalidades restantes do feed e comunhão contextual. A gestão de denúncias
++no Perfil e a convergência entre dispositivos serão completadas posteriormente.
+diff --git a/docs/registos/E10d.3-filtros-comunhao.md b/docs/registos/E10d.3-filtros-comunhao.md
+new file mode 100644
+index 0000000..1190638
+--- /dev/null
++++ b/docs/registos/E10d.3-filtros-comunhao.md
+@@ -0,0 +1,50 @@
++# E10d.3 — Filtros da comunhão
++
++## Contexto e check
++
++A baseline validada é 720 testes API e 31 testes E2E. A arquitectura frontend
++4.7 e T10.8 prevêem ordenação e categorias em Explorar. A API, `postsQueryKey`
++e `feedKey` já aceitam categoria, ordenação, conta e contexto do ensinamento;
++o cursor distingue páginas persistidas. A interface não expunha as categorias.
++O `PostList` ocultava a paginação quando todas as entradas visíveis eram
++removidas por uma intenção optimista.
++
++## Decisões e alterações
++
++- `CategoryFilter`: select nativo com etiqueta, área de toque e opções reais do
++  contrato (`entendimento`, `ensinamento`, `letra_cancao`), mais Todas.
++- `explore`: combina categoria com ordenação sem alterar o estado do composer;
++  mostra intenções de criação só no recente e na categoria correspondente.
++  Um cache ausente offline é distinguido de uma resposta vazia.
++- `PostList`: elimina IDs repetidos preservando a primeira ocorrência, mostra
++  estados de publicação apenas ao autor, mantém Ver mais mesmo sem itens
++  visíveis se houver cursor e sinaliza falhas com dados ainda apresentados.
++- O backend continua a decidir a ordenação e os cursores; não são feitas novas
++  migrações, alterações de API ou dependências. O select volta ao valor Todas
++  ao reabrir a rota; não há persistência da preferência de filtro.
++
++## Segurança e privacidade
++
++Não há alteração ao isolamento de conta. A selecção apenas restringe dados já
++acessíveis; o cache não mistura categorias e continua específico da conta.
++
++## Testes e operação
++
++`pnpm --filter @comunidade/web test:e2e feed-filters.spec.ts` cobre combinação
++com Améns, cache após reload offline, cache em falta, feed vazio e visibilidade
++da outbox por categoria. O segundo teste usa a API real com páginas de um item
++e introduz uma repetição controlada na fronteira para testar deduplicação.
++
++Validar typecheck, lint, build e suite completa (objectivo 33 E2E). Os dois
++novos testes ainda não foram executados no ambiente do projecto.
++
++## Pendente
++
++A regra de fixar o próprio post recente publicado no topo, mesmo quando não
++está na página carregada, não é implementada neste patch. A API já fixa o
++próprio post em revisão na primeira página recente. A extensão para publicados
++exige definir a paginação sem duplicados e preservar as ordenações top/liked.
++A ordenação popular pode mudar entre páginas: deduplicar a interface não
++assegura que nunca se saltem itens num ranking mutável. A inclusão offline de
++novos Améns em listas liked ainda não cacheadas, a partilha externa e a comunhão
++contextual continuam pendentes. Gate E10 inclui throttling e contagem SQL.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 9bee545..445cb50 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -42,7 +42,10 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | RB-o  | [Etapa 8: desenho do backup e da monitorização](RB-o-etapa8-backup.md)                                    | Feito  |
+ | RB-p  | [Etapa 8: backup e cron validados](RB-p-etapa8-backup-cron.md)                                            | Feito  |
+ | RB-q  | [Etapa 9: go/no-go e pontos de revisão](RB-q-etapa9-preparacao.md)                                        | Feito  |
+-| E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | A validar |
+-| E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | A validar |
+-| E10c.4 | [Recuperação de operações interrompidas](E10c.4-recuperacao-envios.md) | A validar |
+-| E10c.5 | [Reconciliação de Amém e eliminação](E10c.5-reconciliacao-posts.md) | A validar |
++| E10c.3b | [Isolamento do cache dos feeds](E10c.3b-isolamento-cache-feeds.md) | Validado |
++| E10c.3c | [Perfil, logout e progresso por conta](E10c.3c-perfil-logout-progresso.md) | Validado |
++| E10c.4 | [Recuperação de operações interrompidas](E10c.4-recuperacao-envios.md) | Validado |
++| E10c.5 | [Reconciliação de Amém e eliminação](E10c.5-reconciliacao-posts.md) | Validado |
++| E10c.6–E10d.2 | [Fecho da sincronização, denúncias e isolamento de ambientes](E10d.2-validacao-e-ambientes.md) | Validado |
++| E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
++| E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | A validar |

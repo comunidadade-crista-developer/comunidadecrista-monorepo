@@ -2,6 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { CategoryFilter, type CategorySelection } from '@/components/content/CategoryFilter';
+import { ApiError } from '@/lib/api/client';
 import { FilterTabs } from '@/components/content/FilterTabs';
 import { PostList } from '@/components/content/PostList';
 import { ComposerTrigger } from '@/components/compose/ComposerTrigger';
@@ -25,6 +27,7 @@ type Filter = 'recent' | 'top' | 'liked';
 function ExplorePage() {
   const { isAuthenticated } = useAuth();
   const [filter, setFilter] = useState<Filter>('recent');
+  const [category, setCategory] = useState<CategorySelection>('all');
   const pending = usePendingPosts();
   const like = useLikePost();
   const del = useDeletePost();
@@ -37,7 +40,7 @@ function ExplorePage() {
       : []),
   ];
 
-  const query = usePosts({ filter });
+  const query = usePosts({ filter, category: category === 'all' ? undefined : category });
   const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
 
   return (
@@ -56,9 +59,15 @@ function ExplorePage() {
           ariaLabel="Filtrar partilhas"
         />
 
+        <CategoryFilter value={category} onChange={setCategory} />
+
         <PostList
           posts={posts}
-          pending={filter === 'recent' ? pending : []}
+          pending={filter === 'recent' ? pending.filter((p) => category === 'all' || p.post.category === category) : []}
+          emptyDescription="Experimenta seleccionar outro filtro ou categoria."
+          errorDescription={query.error instanceof ApiError && query.error.code === 'offline_no_cache'
+            ? 'Esta combinação de filtros ainda não está disponível offline.'
+            : undefined}
           loading={query.isLoading}
           error={query.error as Error | null}
           hasNextPage={query.hasNextPage}
