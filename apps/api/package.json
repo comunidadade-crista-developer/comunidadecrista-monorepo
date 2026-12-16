@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@comunidade/config": "workspace:*",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.11.10",
     "@types/supertest": "^7.2.1",
     "drizzle-kit": "^0.31.3",
