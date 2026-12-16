@@ -159,6 +159,7 @@ export function decodeCursor(
 export const ListPostsQuery = z
   .object({
     gospelCardId: z.uuid().optional(),
+    gospelCardSlug: CardSlug.optional(),
     category: PostCategory.optional(),
     filter: FeedFilter.default("recent"),
     cursor: z
@@ -169,6 +170,9 @@ export const ListPostsQuery = z
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .superRefine((q, ctx) => {
+    if (q.gospelCardId && q.gospelCardSlug) {
+      ctx.addIssue({ code: "custom", path: ["gospelCardSlug"], message: "Usa apenas um identificador" });
+    }
     if (q.cursor !== undefined && decodeCursor(q.cursor, q.filter) === null) {
       ctx.addIssue({
         code: "custom",
@@ -184,6 +188,12 @@ export const ListPostsResponse = z.object({
   nextCursor: z.string().nullable(),
 });
 export type ListPostsResponse = z.infer<typeof ListPostsResponse>;
+
+/** Participação privada: publicação histórica e revisão actualmente em aberto. */
+export const StudyParticipationResponse = z.object({
+  cards: z.array(z.object({ slug: CardSlug, published: z.boolean(), review: z.boolean() })),
+});
+export type StudyParticipationResponse = z.infer<typeof StudyParticipationResponse>;
 
 export const CreatePostRequest = z.object({
   category: PostCategory,

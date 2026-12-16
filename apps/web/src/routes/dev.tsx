@@ -29,7 +29,6 @@ function DevPage() {
   const toast = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [read, setRead] = useReactState(false);
-  const [understood, setUnderstood] = useReactState(false);
 
   return (
     <main className="p-6 max-w-4xl mx-auto flex flex-col gap-8">
@@ -135,9 +134,8 @@ function DevPage() {
       <Section title="StudyCheckboxes">
   <StudyCheckboxes
     read={read}
-    understood={understood}
+    understood={true}
     onReadChange={setRead}
-    onUnderstoodChange={setUnderstood}
   />
 </Section>
 

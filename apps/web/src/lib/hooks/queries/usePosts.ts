@@ -35,7 +35,7 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
         ownerId,
         filter,
         category: params.category,
-        gospelCardId: params.gospelCardId,
+        gospelCardId: params.gospelCardSlug ? `slug:${params.gospelCardSlug}` : params.gospelCardId,
         limit: params.limit,
         cursor: pageParam,
       });
@@ -58,6 +58,12 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
         throw err;
       }
       assertOwner();
+      if (params.gospelCardSlug && res.posts.some((post) =>
+        post.gospelCardSlug !== params.gospelCardSlug || (params.category && post.category !== params.category),
+      )) {
+        // Não misturar ensinamentos, mesmo perante uma API antiga ou resposta inválida.
+        throw new ApiError(502, 'invalid_context');
+      }
       try {
         await cacheFeed(key, res.posts, res.nextCursor);
       } catch {

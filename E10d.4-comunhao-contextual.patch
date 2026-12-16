@@ -1,0 +1,1468 @@
+diff --git a/apps/api/src/repositories/posts.ts b/apps/api/src/repositories/posts.ts
+index c07c2f3..36ae7db 100644
+--- a/apps/api/src/repositories/posts.ts
++++ b/apps/api/src/repositories/posts.ts
+@@ -7,13 +7,14 @@ import {
+   isNotNull,
+   isNull,
+   lt,
++  or,
+   sql,
+ } from "drizzle-orm";
+ import type { AnyPgColumn } from "drizzle-orm/pg-core";
+ import { decodeCursor, encodeCursor } from "@comunidade/shared";
+ import type { FeedFilter, PostCategory, PostStatus } from "@comunidade/shared";
+ import type { Executor } from "../db/client.js";
+-import { postLikes, posts } from "../db/schema.js";
++import { gospelCards, postLikes, posts } from "../db/schema.js";
+ import type { NewPost, Post } from "../db/schema.js";
+ 
+ export type { FeedFilter };
+@@ -46,6 +47,30 @@ export function exactTs(column: AnyPgColumn) {
+ 
+ export function postsRepo(db: Executor) {
+   return {
++    async studyParticipation(authorId: string): Promise<
++      { slug: string; published: boolean; review: boolean }[]
++    > {
++      return db
++        .select({
++          slug: gospelCards.slug,
++          published: sql<boolean>`bool_or(${posts.publishedAt} is not null)`,
++          review: sql<boolean>`bool_or(${posts.status} = 'pending_review' and ${posts.deletedAt} is null)`,
++        })
++        .from(posts)
++        .innerJoin(gospelCards, eq(posts.gospelCardId, gospelCards.id))
++        .where(
++          and(
++            eq(posts.authorId, authorId),
++            eq(posts.category, "entendimento"),
++            or(
++              isNotNull(posts.publishedAt),
++              and(eq(posts.status, "pending_review"), isNull(posts.deletedAt)),
++            ),
++          ),
++        )
++        .groupBy(gospelCards.slug);
++    },
++
+     async create(data: NewPost): Promise<Post> {
+       const now = new Date();
+       const publishedAt = data.status === "published" ? now : null;
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index 104fcfc..b85ae9a 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -10,6 +10,7 @@ import {
+   PostIdParams,
+   ReportRequest,
+   ReportResponse,
++  StudyParticipationResponse,
+ } from "@comunidade/shared";
+ import type { FastifyInstance, FastifyReply } from "fastify";
+ import type { ZodTypeProvider } from "fastify-type-provider-zod";
+@@ -20,6 +21,7 @@ import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
+ import type { FeedCache } from "../cache/feed-cache.js";
+ import type { Database } from "../db/client.js";
+ import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
++import { cardsRepo } from "../repositories/cards.js";
+ import { usersRepo } from "../repositories/users.js";
+ import { decorateForViewer } from "../services/feed-view.js";
+ import { presentOne, presentPosts } from "../services/post-presenter.js";
+@@ -95,7 +97,16 @@ export async function postsRoutes(
+       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
+       if (!rl.allowed) return tooMany(reply, rl);
+ 
+-      const { gospelCardId, category, filter, cursor, limit } = request.query;
++      const { gospelCardSlug, category, filter, cursor, limit } = request.query;
++      if (filter === "liked" && !viewerId) {
++        return sendError(reply, 401, "missing_token");
++      }
++      let gospelCardId = request.query.gospelCardId;
++      if (gospelCardSlug) {
++        const card = await cardsRepo(db).findBySlug(gospelCardSlug);
++        if (!card) return reply.code(200).send({ posts: [], nextCursor: null });
++        gospelCardId = card.id;
++      }
+ 
+       try {
+         // CodeQL js/user-controlled-bypass: falso positivo. `filter` só escolhe QUE lista devolver;
+@@ -153,6 +164,32 @@ export async function postsRoutes(
+     },
+   );
+ 
++  f.get(
++    "/posts/study-participation",
++    {
++      preValidation: authPre,
++      schema: {
++        response: {
++          200: StudyParticipationResponse,
++          401: ErrorResponse,
++          403: ErrorResponse,
++          429: ErrorResponse,
++        },
++      },
++    },
++    async (request, reply) => {
++      const viewerId = request.user!.id;
++      const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
++      if (!rl.allowed) return tooMany(reply, rl);
++      const user = await users.findById(viewerId);
++      if (!user) return sendError(reply, 401, "invalid_token");
++      if (user.deletionRequestedAt) {
++        return sendError(reply, 403, "account_inactive");
++      }
++      return reply.code(200).send({ cards: await posts.studyParticipation(viewerId) });
++    },
++  );
++
+   f.get(
+     "/posts/:id",
+     {
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index ee87f1d..393865c 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -4,6 +4,7 @@ import request from "supertest";
+ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+ import { users } from "../../src/db/schema.js";
+ import { loadEnv } from "../../src/env.js";
++import { cardsRepo } from "../../src/repositories/cards.js";
+ import { postsRepo } from "../../src/repositories/posts.js";
+ import { buildServer } from "../../src/server.js";
+ import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
+@@ -71,7 +72,70 @@ beforeEach(async () => {
+   }
+ });
+ 
++async function studyCard(slug: string, orderIndex: number) {
++  return cardsRepo(await getTestDb()).create({
++    slug, orderIndex, title: slug, gospelReference: "Mateus 5", summary: "Resumo.",
++    otReferences: [], ntReferences: [],
++  });
++}
++
++describe("GET /posts/study-participation", () => {
++  it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
++    const a = await account();
++    const b = await account();
++    const first = await studyCard("primeiro", 1);
++    const second = await studyCard("segundo", 2);
++    const third = await studyCard("terceiro", 3);
++    await makePost(a.user.id, { gospelCardId: first.id });
++    await makePost(a.user.id, { gospelCardId: first.id });
++    const pending = await makePost(a.user.id, { gospelCardId: second.id, status: "pending_review" });
++    await makePost(a.user.id, { gospelCardId: third.id, status: "rejected" });
++    await makePost(a.user.id, { gospelCardId: third.id, category: "ensinamento" });
++    await makePost(a.user.id);
++    await makePost(b.user.id, { gospelCardId: third.id });
++    expect((await request(app.server).get("/posts/study-participation")).status).toBe(401);
++    const read = (token: string) => request(app.server).get("/posts/study-participation").set(bearer(token));
++    const asA = await read(a.token);
++    expect(asA.status).toBe(200);
++    expect(asA.headers["cache-control"]).toBe("no-store");
++    expect(asA.body.cards).toHaveLength(2);
++    expect(asA.body.cards).toEqual(expect.arrayContaining([
++      { slug: first.slug, published: true, review: false },
++      { slug: second.slug, published: false, review: true },
++    ]));
++    expect((await read(b.token)).body.cards).toEqual([{ slug: third.slug, published: true, review: false }]);
++    const repo = postsRepo(await getTestDb());
++    await repo.setStatus(pending.id, "published");
++    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
++    await repo.softDelete(pending.id, a.user.id);
++    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
++  });
++});
++
+ describe("GET /posts", () => {
++  it("filtra pelo slug sem misturar cards, preserva UUID e recusa identificadores simultâneos", async () => {
++    const a = await account();
++    const first = await studyCard("primeiro", 1);
++    const second = await studyCard("segundo", 2);
++    const included = await makePost(a.user.id, { gospelCardId: first.id });
++    const other = await makePost(a.user.id, { gospelCardId: second.id });
++    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento" });
++    await makePost(a.user.id);
++    const bySlug = await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, category: "entendimento" });
++    expect(bySlug.status).toBe(200);
++    expect(bySlug.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
++    const byId = await request(app.server).get("/posts").query({ gospelCardId: first.id, category: "entendimento" });
++    expect(byId.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
++    await makeLike(included.id, a.user.id);
++    await makeLike(other.id, a.user.id);
++    const liked = await request(app.server).get("/posts").set(bearer(a.token)).query({ gospelCardSlug: first.slug, filter: "liked" });
++    expect(liked.status).toBe(200);
++    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
++    expect((await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, gospelCardId: first.id })).status).toBe(400);
++    const unknown = await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe" });
++    expect(unknown.body).toEqual({ posts: [], nextCursor: null });
++    expect((await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe", filter: "liked" })).status).toBe(401);
++  });
+   it("anónimo: só publicados, sem authorId, isLiked/isMine a false", async () => {
+     const { user } = await account();
+     await makePost(user.id, { title: "visível" });
+diff --git a/apps/web/e2e/contextual-communion.spec.ts b/apps/web/e2e/contextual-communion.spec.ts
+new file mode 100644
+index 0000000..bda16ab
+--- /dev/null
++++ b/apps/web/e2e/contextual-communion.spec.ts
+@@ -0,0 +1,89 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser, type TestUser } from './helpers';
++import { openProfile, signIn } from './session-helpers';
++
++const first = 'profecias-da-vinda-do-messias';
++const second = 'anuncio-do-nascimento-de-jesus';
++test.describe.configure({ timeout: 120_000 });
++test.use({ baseURL: 'http://localhost:4173' });
++
++async function publish(request: APIRequestContext, user: TestUser, slug?: string, category = 'entendimento') {
++  const title = `Contexto-${crypto.randomUUID().replace(/[0-9]/g, (digit) => String.fromCharCode(103 + Number(digit)))}`;
++  const res = await request.post(`${E2E_API_URL}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { category, title, content: 'Partilha para validar comunhão contextual.', ...(slug ? { gospelCardSlug: slug } : {}) },
++  });
++  expect(res.ok()).toBeTruthy();
++  const body = await res.json();
++  expect(body.post.status).toBe('published');
++  return title;
++}
++
++async function openCard(page: Page, slug: string) {
++  await page.locator('a[href="/gospel"]:visible').first().click();
++  await page.locator(`a[href="/gospel/${slug}"]:visible`).first().click();
++  await expect(page.getByRole('button', { name: 'Comunhão', exact: true })).toBeVisible({ timeout: 20_000 });
++}
++
++const card = (page: Page, title: string) => page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++
++async function openCommunion(page: Page) {
++  await page.getByRole('button', { name: 'Comunhão', exact: true }).click();
++}
++
++test('comunhão contextual separa ensinamentos e categorias e conserva cache offline', async ({ page, context, request }) => {
++  const user = await createTestUser();
++  const a = await publish(request, user, first);
++  const b = await publish(request, user, second);
++  const general = await publish(request, user);
++  const otherCategory = await publish(request, user, first, 'ensinamento');
++  await signIn(page, user);
++  await openCard(page, first);
++  await openCommunion(page);
++  await expect(card(page, a)).toBeVisible({ timeout: 20_000 });
++  for (const title of [b, general, otherCategory]) await expect(card(page, title)).toHaveCount(0);
++  await expect(page.getByLabel('Categoria', { exact: true })).toHaveCount(0);
++  await openCard(page, second);
++  await openCommunion(page);
++  await expect(card(page, b)).toBeVisible({ timeout: 20_000 });
++  await expect(card(page, a)).toHaveCount(0);
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  await page.reload();
++  await openCommunion(page);
++  await expect(card(page, b)).toBeVisible({ timeout: 20_000 });
++  await expect(card(page, a)).toHaveCount(0);
++  await openCard(page, first);
++  await openCommunion(page);
++  await expect(card(page, a)).toBeVisible({ timeout: 20_000 });
++  for (const title of [b, general, otherCategory]) await expect(card(page, title)).toHaveCount(0);
++});
++
++test('novo dispositivo recupera participação confirmada sem marcar leitura nem duplicar progresso', async ({ page, browser, request }) => {
++  const user = await createTestUser();
++  await publish(request, user, first);
++  await publish(request, user, first);
++  await publish(request, user);
++  await publish(request, user, second, 'ensinamento');
++  await signIn(page, user);
++  await openProfile(page);
++  await expect(page.getByTestId('study-understood-count')).toHaveText('1', { timeout: 20_000 });
++  await expect(page.getByTestId('study-read-count')).toHaveText('0');
++  await openCard(page, first);
++  await expect(page.getByTestId('understanding-status')).toHaveText('Deixou entendimento');
++  await page.getByRole('checkbox', { name: 'Lido', exact: true }).click();
++  await expect(page.getByRole('checkbox', { name: 'Lido', exact: true })).toHaveAttribute('aria-checked', 'true');
++  const device = await browser.newContext({ baseURL: 'http://localhost:4173' });
++  try {
++    const other = await device.newPage();
++    await signIn(other, user);
++    await openProfile(other);
++    await expect(other.getByTestId('study-understood-count')).toHaveText('1', { timeout: 20_000 });
++    await expect(other.getByTestId('study-read-count')).toHaveText('0');
++    await openCard(other, first);
++    await expect(other.getByTestId('understanding-status')).toHaveText('Deixou entendimento');
++    await openCard(other, second);
++    await expect(other.getByTestId('understanding-status')).toHaveText('Ainda não deixou entendimento');
++  } finally { await device.close(); }
++});
+diff --git a/apps/web/e2e/profile.spec.ts b/apps/web/e2e/profile.spec.ts
+index 9dd2026..73db8e3 100644
+--- a/apps/web/e2e/profile.spec.ts
++++ b/apps/web/e2e/profile.spec.ts
+@@ -11,7 +11,8 @@ async function openStudy(page: Page) {
+   await page.getByRole('heading', { name: title, exact: true }).click();
+   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+   await expect(page.getByRole('checkbox', { name: 'Lido', exact: true })).toBeEnabled();
+-  await expect(page.getByRole('checkbox', { name: 'Deixou entendimento', exact: true })).toBeEnabled();
++  await expect(page.getByRole('checkbox', { name: 'Deixou entendimento', exact: true })).toHaveCount(0);
++  await expect(page.getByTestId('understanding-status')).toBeVisible();
+ }
+ 
+ async function expectSummary(page: Page, read: number, understood: number) {
+@@ -43,15 +44,43 @@ test('Perfil: progresso individual persiste após logout offline e troca de cont
+   const b = await createTestUser();
+   await signIn(page, a);
+   await openStudy(page);
++  // Marca antiga sem prova de publicação: conservar, mas não contar como participação.
++  await page.evaluate(() => new Promise<void>((resolve, reject) => {
++    const ownerId = JSON.parse(localStorage.getItem('cc:user')!).id;
++    const open = indexedDB.open('comunidade-crista');
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const database = open.result;
++      const tx = database.transaction('studyProgress', 'readwrite');
++      tx.objectStore('studyProgress').put({ ownerId, slug: 'profecias-da-vinda-do-messias', read: false, understood: true, updatedAt: Date.now() });
++      tx.oncomplete = () => { database.close(); resolve(); };
++      tx.onabort = () => { database.close(); reject(tx.error); };
++    };
++  }));
++  await page.reload();
++  await expect(page.getByRole('checkbox', { name: 'Lido', exact: true })).toBeEnabled();
+   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+   await context.setOffline(true);
+   const read = page.getByRole('checkbox', { name: 'Lido', exact: true });
+-  const understood = page.getByRole('checkbox', { name: 'Deixou entendimento', exact: true });
++  const understood = page.getByTestId('understanding-status');
+   await read.click();
+-  await understood.click();
+   await expect(read).toHaveAttribute('aria-checked', 'true');
+-  await expect(understood).toHaveAttribute('aria-checked', 'true');
+-  await expectSummary(page, 1, 1);
++  await expect(understood).toHaveText('Ainda não deixou entendimento');
++  await page.getByRole('button', { name: 'Deixar o teu entendimento', exact: true }).click();
++  const dialog = page.getByRole('dialog', { name: 'Criar partilha' });
++  await expect(dialog.getByLabel('Título')).toHaveValue(title);
++  await expect(dialog.getByLabel('Título')).not.toBeEditable();
++  const content = `Entendimento de estudo ${crypto.randomUUID().replace(/[0-9]/g, (digit) => String.fromCharCode(103 + Number(digit)))}`;
++  await dialog.getByLabel('Conteúdo').fill(content);
++  await dialog.getByRole('button', { name: 'Publicar', exact: true }).click();
++  await expect(dialog).toHaveCount(0);
++  await expect(page.getByText(content, { exact: true })).toBeVisible();
++  await page.getByRole('button', { name: 'Ensinamento', exact: true }).click();
++  await expect(understood).toHaveText('Entendimento a sincronizar');
++  await expectSummary(page, 1, 0);
++  await context.setOffline(false);
++  await expect(page.getByTestId('study-understood-count')).toHaveText('1', { timeout: 45_000 });
++  await context.setOffline(true);
+   await signOut(page);
+   await page.reload();
+   await expect(page).toHaveURL(/\/login/);
+@@ -60,7 +89,7 @@ test('Perfil: progresso individual persiste após logout offline e troca de cont
+   await expectSummary(page, 0, 0);
+   await openStudy(page);
+   await expect(read).toHaveAttribute('aria-checked', 'false');
+-  await expect(understood).toHaveAttribute('aria-checked', 'false');
++  await expect(understood).toHaveText('Ainda não deixou entendimento');
+   await read.click();
+   await expect(read).toHaveAttribute('aria-checked', 'true');
+   await expectSummary(page, 1, 0);
+@@ -70,6 +99,6 @@ test('Perfil: progresso individual persiste após logout offline e troca de cont
+   await expectSummary(page, 1, 1);
+   await openStudy(page);
+   await expect(read).toHaveAttribute('aria-checked', 'true');
+-  await expect(understood).toHaveAttribute('aria-checked', 'true');
++  await expect(understood).toHaveText('Deixou entendimento');
+   await context.setOffline(false);
+ });
+diff --git a/apps/web/src/app/providers.tsx b/apps/web/src/app/providers.tsx
+index 49f1f93..8f7a4e3 100644
+--- a/apps/web/src/app/providers.tsx
++++ b/apps/web/src/app/providers.tsx
+@@ -7,6 +7,7 @@ import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
+ import { syncManager } from '@/lib/sync/syncManager';
+ import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
++import { StudyParticipationSync } from '@/components/StudyParticipationSync';
+ import { SyncNotifications } from '@/components/SyncNotifications';
+ import { ToastProvider } from '@/components/Toast';
+ import { TooltipProvider } from '@/components/Tooltip';
+@@ -64,7 +65,7 @@ export function Providers({ children }: { children: ReactNode }) {
+   return (
+     <QueryClientProvider client={client}>
+       <TooltipProvider>
+-        <ToastProvider><SyncNotifications />{children}</ToastProvider>
++        <ToastProvider><SyncNotifications /><StudyParticipationSync />{children}</ToastProvider>
+       </TooltipProvider>
+     </QueryClientProvider>
+   );
+diff --git a/apps/web/src/components/StudyParticipationSync.tsx b/apps/web/src/components/StudyParticipationSync.tsx
+new file mode 100644
+index 0000000..6c9de70
+--- /dev/null
++++ b/apps/web/src/components/StudyParticipationSync.tsx
+@@ -0,0 +1,39 @@
++import { useEffect } from 'react';
++import { fetchStudyParticipation } from '@/lib/api/posts';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { restoreStudyParticipation } from '@/lib/db/confirmedUnderstanding';
++import { useStudyOwner } from '@/lib/hooks/useStudyOwner';
++
++export function StudyParticipationSync() {
++  const ownerId = useStudyOwner();
++  useEffect(() => {
++    if (!ownerId) return;
++    const controller = new AbortController();
++    let running = false;
++    const refresh = async () => {
++      if (running || !navigator.onLine || getActiveOwnerId() !== ownerId) return;
++      running = true;
++      const started = Date.now();
++      try {
++        const { cards } = await fetchStudyParticipation(ownerId, controller.signal);
++        await restoreStudyParticipation(ownerId, cards, started, controller.signal);
++      } catch {
++        // A ausência de rede não apaga o progresso confirmado.
++      } finally {
++        running = false;
++      }
++    };
++    const trigger = () => { void refresh(); };
++    trigger();
++    window.addEventListener('online', trigger);
++    window.addEventListener('focus', trigger);
++    const timer = window.setInterval(() => { if (!document.hidden) trigger(); }, 60_000);
++    return () => {
++      controller.abort();
++      window.removeEventListener('online', trigger);
++      window.removeEventListener('focus', trigger);
++      window.clearInterval(timer);
++    };
++  }, [ownerId]);
++  return null;
++}
+diff --git a/apps/web/src/components/compose/ComposerSheet.tsx b/apps/web/src/components/compose/ComposerSheet.tsx
+index 64c8439..8847271 100644
+--- a/apps/web/src/components/compose/ComposerSheet.tsx
++++ b/apps/web/src/components/compose/ComposerSheet.tsx
+@@ -55,8 +55,8 @@ export function ComposerSheet() {
+     setErrors({});
+ 
+     const parsed = CreatePostRequest.safeParse({
+-      category,
+-      title,
++      category: prefill?.gospelCardSlug ? 'entendimento' : category,
++      title: prefill?.gospelCardSlug ? prefill.title ?? title : title,
+       content,
+       gospelCardSlug: prefill?.gospelCardSlug,
+     });
+@@ -148,7 +148,11 @@ export function ComposerSheet() {
+           </span>
+         </div>
+ 
+-        <div>
++        {prefill?.gospelCardSlug ? (
++          <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++            Entendimento sobre: {prefill.title ?? prefill.gospelCardSlug}
++          </p>
++        ) : <div>
+           <label className="text-[length:var(--fs-sm)] font-medium mb-1 block">
+             Categoria
+           </label>
+@@ -169,11 +173,12 @@ export function ComposerSheet() {
+               </button>
+             ))}
+           </div>
+-        </div>
++        </div>}
+ 
+         <Input
+           label="Título"
+-          value={title}
++          value={prefill?.gospelCardSlug ? prefill.title ?? title : title}
++          readOnly={Boolean(prefill?.gospelCardSlug && prefill.title)}
+           onChange={(e) => setTitle(e.target.value)}
+           maxLength={POST_TITLE_MAX}
+           error={errors.title}
+diff --git a/apps/web/src/components/compose/ComposerTrigger.tsx b/apps/web/src/components/compose/ComposerTrigger.tsx
+index c080795..714625d 100644
+--- a/apps/web/src/components/compose/ComposerTrigger.tsx
++++ b/apps/web/src/components/compose/ComposerTrigger.tsx
+@@ -1,13 +1,14 @@
+-import { useComposerStore } from '@/lib/stores/composerStore';
++import { useComposerStore, type ComposerPrefill } from '@/lib/stores/composerStore';
+ import { useAuth } from '@/lib/hooks/useAuth';
+ import { Avatar } from '../Avatar';
+ import { Card } from '../Card';
+ 
+ export interface ComposerTriggerProps {
+   placeholder?: string;
++  prefill?: ComposerPrefill;
+ }
+ 
+-export function ComposerTrigger({ placeholder }: ComposerTriggerProps) {
++export function ComposerTrigger({ placeholder, prefill }: ComposerTriggerProps) {
+   const { user } = useAuth();
+   const open = useComposerStore((s) => s.open);
+ 
+@@ -16,14 +17,14 @@ export function ComposerTrigger({ placeholder }: ComposerTriggerProps) {
+   return (
+     <Card
+       interactive
+-      onClick={() => open()}
++      onClick={() => open(prefill)}
+       className="flex items-center gap-3 cursor-pointer"
+       role="button"
+       tabIndex={0}
+       onKeyDown={(e) => {
+         if (e.key === 'Enter' || e.key === ' ') {
+           e.preventDefault();
+-          open();
++          open(prefill);
+         }
+       }}
+     >
+diff --git a/apps/web/src/components/content/CommunionFeed.tsx b/apps/web/src/components/content/CommunionFeed.tsx
+new file mode 100644
+index 0000000..75757b6
+--- /dev/null
++++ b/apps/web/src/components/content/CommunionFeed.tsx
+@@ -0,0 +1,75 @@
++import { useState } from 'react';
++import { CategoryFilter, type CategorySelection } from './CategoryFilter';
++import { ApiError } from '@/lib/api/client';
++import { FilterTabs } from './FilterTabs';
++import { PostList } from './PostList';
++import { ComposerTrigger } from '@/components/compose/ComposerTrigger';
++import { usePosts } from '@/lib/hooks/queries/usePosts';
++import { useAuth } from '@/lib/hooks/useAuth';
++import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
++import { useLikePost } from '@/lib/hooks/mutations/useLikePost';
++import { useDeletePost } from '@/lib/hooks/mutations/useDeletePost';
++import { retryOp, removeOp } from '@/lib/sync/enqueue';
++
++type Filter = 'recent' | 'top' | 'liked';
++
++export function CommunionFeed({ slug, title }: { slug?: string; title?: string }) {
++  const { isAuthenticated } = useAuth();
++  const [filter, setFilter] = useState<Filter>('recent');
++  const [category, setCategory] = useState<CategorySelection>('all');
++  const pending = usePendingPosts();
++  const like = useLikePost();
++  const del = useDeletePost();
++
++  const tabs: { value: Filter; label: string }[] = [
++    { value: 'recent', label: 'Mais recente' },
++    { value: 'top', label: 'Mais amados' },
++    ...(isAuthenticated
++      ? [{ value: 'liked' as const, label: 'Que eu amei' }]
++      : []),
++  ];
++
++  const selectedCategory = slug ? 'entendimento' : category === 'all' ? undefined : category;
++  const query = usePosts({ filter, category: selectedCategory, gospelCardSlug: slug });
++  const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
++  const visiblePending = filter === 'recent' ? pending.filter((p) =>
++    (!slug || p.post.gospelCardSlug === slug) && (!selectedCategory || p.post.category === selectedCategory),
++  ) : [];
++
++  return (
++    <div className="flex flex-col gap-4">
++      <ComposerTrigger
++        placeholder={slug ? 'Partilha o teu entendimento...' : undefined}
++        prefill={slug ? { gospelCardSlug: slug, title } : undefined}
++      />
++
++      <FilterTabs
++        tabs={tabs}
++        value={filter}
++        onChange={setFilter}
++        ariaLabel="Filtrar partilhas"
++      />
++
++      {!slug && <CategoryFilter value={category} onChange={setCategory} />}
++
++      <PostList
++        posts={posts}
++        pending={visiblePending}
++        emptyDescription={slug ? 'Partilha o teu entendimento deste ensinamento ou selecciona outro filtro.' : 'Experimenta seleccionar outro filtro ou categoria.'}
++        errorDescription={query.error instanceof ApiError && query.error.code === 'offline_no_cache'
++          ? 'Esta combinação de filtros ainda não está disponível offline.'
++          : undefined}
++        loading={query.isLoading}
++        error={query.error as Error | null}
++        hasNextPage={query.hasNextPage}
++        isFetchingNextPage={query.isFetchingNextPage}
++        onLoadMore={() => query.fetchNextPage()}
++        onRetry={() => query.refetch()}
++        onLike={like}
++        onDelete={del}
++        onPendingRetry={retryOp}
++        onPendingDiscard={removeOp}
++      />
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/profile/StudyProgressCard.tsx b/apps/web/src/components/profile/StudyProgressCard.tsx
+index 63edb4d..113393d 100644
+--- a/apps/web/src/components/profile/StudyProgressCard.tsx
++++ b/apps/web/src/components/profile/StudyProgressCard.tsx
+@@ -18,7 +18,7 @@ export function StudyProgressCard() {
+           <dd data-testid="study-understood-count" className="font-semibold text-[length:var(--fs-2xl)] text-[color:var(--color-primary)]">{isLoading ? '—' : understood}</dd>
+         </div>
+       </dl>
+-      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">O teu progresso é guardado neste dispositivo.</p>
++      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">A leitura é guardada neste dispositivo. Os entendimentos são confirmados pela publicação.</p>
+       <Link to="/gospel" className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-[color:var(--color-border)] px-4 font-medium">Continuar a estudar</Link>
+     </Card>
+   );
+diff --git a/apps/web/src/components/sections/StudyCheckboxes.tsx b/apps/web/src/components/sections/StudyCheckboxes.tsx
+index 338c420..42e60c8 100644
+--- a/apps/web/src/components/sections/StudyCheckboxes.tsx
++++ b/apps/web/src/components/sections/StudyCheckboxes.tsx
+@@ -1,4 +1,4 @@
+-import { Check, PenLine } from 'lucide-react';
++import { Check, Clock, PenLine } from 'lucide-react';
+ import type { ReactNode } from 'react';
+ import { cn } from '@/lib/utils/cn';
+ 
+@@ -7,7 +7,8 @@ export interface StudyCheckboxesProps {
+   read: boolean;
+   understood: boolean;
+   onReadChange: (v: boolean) => void;
+-  onUnderstoodChange: (v: boolean) => void;
++  pending?: boolean;
++  inReview?: boolean;
+ }
+ 
+ export function StudyCheckboxes({
+@@ -15,7 +16,8 @@ export function StudyCheckboxes({
+   read,
+   understood,
+   onReadChange,
+-  onUnderstoodChange,
++  pending = false,
++  inReview = false,
+ }: StudyCheckboxesProps) {
+   return (
+     <div className="flex flex-col gap-2">
+@@ -26,13 +28,10 @@ export function StudyCheckboxes({
+         icon={<Check size={14} aria-hidden />}
+         label="Lido"
+       />
+-      <Checkbox
+-        disabled={disabled}
+-        checked={understood}
+-        onChange={onUnderstoodChange}
+-        icon={<PenLine size={14} aria-hidden />}
+-        label="Deixou entendimento"
+-      />
++      <div role="status" aria-busy={disabled} data-testid="understanding-status" className="flex items-center gap-2 min-h-11 text-[length:var(--fs-sm)]">
++        {understood ? <Check size={20} aria-hidden className="text-[color:var(--color-primary)]" /> : pending ? <Clock size={20} aria-hidden /> : <PenLine size={20} aria-hidden />}
++        {disabled ? 'A carregar progresso…' : understood ? 'Deixou entendimento' : pending ? 'Entendimento a sincronizar' : inReview ? 'Entendimento em revisão' : 'Ainda não deixou entendimento'}
++      </div>
+     </div>
+   );
+ }
+@@ -57,7 +56,7 @@ function Checkbox({
+       aria-checked={checked}
+       disabled={disabled}
+       onClick={() => onChange(!checked)}
+-      className="inline-flex items-center gap-2 bg-transparent text-left select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
++      className="inline-flex min-h-11 items-center gap-2 bg-transparent text-left select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+     >
+       <span
+         aria-hidden
+diff --git a/apps/web/src/lib/api/posts.ts b/apps/web/src/lib/api/posts.ts
+index 4a479b1..f6e0f4b 100644
+--- a/apps/web/src/lib/api/posts.ts
++++ b/apps/web/src/lib/api/posts.ts
+@@ -1,4 +1,4 @@
+-import { ListPostsResponse } from '@comunidade/shared';
++import { ListPostsResponse, StudyParticipationResponse } from '@comunidade/shared';
+ import type { z } from 'zod';
+ import { apiRequest } from './client';
+ 
+@@ -10,6 +10,7 @@ export interface FetchPostsParams {
+   filter?: PostFilter;
+   category?: PostCategory;
+   gospelCardId?: string;
++  gospelCardSlug?: string;
+   cursor?: string;
+   limit?: number;
+ }
+@@ -28,6 +29,7 @@ export async function fetchPosts(
+   if (params.filter) search.set('filter', params.filter);
+   if (params.category) search.set('category', params.category);
+   if (params.gospelCardId) search.set('gospelCardId', params.gospelCardId);
++  if (params.gospelCardSlug) search.set('gospelCardSlug', params.gospelCardSlug);
+   if (params.cursor) search.set('cursor', params.cursor);
+   if (params.limit) search.set('limit', String(params.limit));
+ 
+@@ -37,4 +39,11 @@ export async function fetchPosts(
+     expectedOwnerId,
+     signal,
+   });
+-}
+\ No newline at end of file
++}
++export function fetchStudyParticipation(ownerId: string, signal: AbortSignal) {
++  return apiRequest('/posts/study-participation', {
++    schema: StudyParticipationResponse,
++    expectedOwnerId: ownerId,
++    signal,
++  });
++}
+diff --git a/apps/web/src/lib/db/confirmedUnderstanding.ts b/apps/web/src/lib/db/confirmedUnderstanding.ts
+new file mode 100644
+index 0000000..dca143d
+--- /dev/null
++++ b/apps/web/src/lib/db/confirmedUnderstanding.ts
+@@ -0,0 +1,45 @@
++import type { StudyParticipationResponse } from '@comunidade/shared';
++import { getActiveOwnerId } from '../auth/sessionOwner';
++import { db } from './dexie';
++
++export async function recordUnderstanding(ownerId: string, slug: string, published: boolean, review: boolean) {
++  await db.transaction('rw', db.studyProgress, async () => {
++    const row = await db.studyProgress.get([ownerId, slug]);
++    const confirmed = Boolean(row?.confirmedUnderstanding || published);
++    if (Boolean(row?.confirmedUnderstanding) === confirmed && Boolean(row?.understandingInReview) === review) return;
++    await db.studyProgress.put({
++      ...row, ownerId, slug,
++      read: row?.read ?? false,
++      understood: row?.understood ?? false,
++      confirmedUnderstanding: confirmed,
++      understandingInReview: review,
++      updatedAt: Date.now(),
++    });
++  });
++}
++
++/** Importar apenas informação autenticada. Nunca interpretar marcas manuais como publicações. */
++export async function restoreStudyParticipation(
++  ownerId: string,
++  cards: StudyParticipationResponse['cards'],
++  started: number,
++  signal: AbortSignal,
++): Promise<void> {
++  await db.transaction('rw', db.studyProgress, async () => {
++    if (signal.aborted || getActiveOwnerId() !== ownerId) return;
++    const existing = await db.studyProgress.where('ownerId').equals(ownerId).toArray();
++    const localBySlug = new Map(existing.map((row) => [row.slug, row]));
++    const remoteBySlug = new Map(cards.map((card) => [card.slug, card]));
++    for (const row of existing) {
++      if (row.understandingInReview && row.updatedAt < started && !remoteBySlug.get(row.slug)?.review) {
++        await db.studyProgress.update([ownerId, row.slug], { understandingInReview: false, updatedAt: Date.now() });
++      }
++    }
++    for (const card of cards) {
++      const row = localBySlug.get(card.slug);
++      // Uma confirmação local posterior ao pedido prevalece sobre a revisão antiga.
++      const review = row && row.updatedAt >= started ? Boolean(row.understandingInReview) : card.review;
++      await recordUnderstanding(ownerId, card.slug, card.published, review);
++    }
++  });
++}
+diff --git a/apps/web/src/lib/db/dexie.ts b/apps/web/src/lib/db/dexie.ts
+index 7ee52a5..574a603 100644
+--- a/apps/web/src/lib/db/dexie.ts
++++ b/apps/web/src/lib/db/dexie.ts
+@@ -22,6 +22,8 @@ export interface ReadState {
+ 
+ export interface StudyProgress extends ReadState {
+   ownerId: string;
++  confirmedUnderstanding?: boolean;
++  understandingInReview?: boolean;
+ }
+ 
+ export type OutboxOpType =
+diff --git a/apps/web/src/lib/db/reconcilePostCache.ts b/apps/web/src/lib/db/reconcilePostCache.ts
+index a5acde1..d9b932b 100644
+--- a/apps/web/src/lib/db/reconcilePostCache.ts
++++ b/apps/web/src/lib/db/reconcilePostCache.ts
+@@ -1,5 +1,7 @@
+ import { applyPostEffect, type PostEffect } from '../sync/postEffects';
+ import { db } from './dexie';
++import type { Post } from '../api/posts';
++import { matchesRecentFeed, prependCreatedPost } from '../sync/createdPostEffect';
+ 
+ /** Chamado na mesma transacção que termina a operação da outbox. */
+ export async function reconcilePostCache(ownerId: string, effect: PostEffect): Promise<void> {
+@@ -10,3 +12,14 @@ export async function reconcilePostCache(ownerId: string, effect: PostEffect): P
+     row.posts = applyPostEffect(row.posts, effect, String(key[2]));
+   });
+ }
++
++/** Inserir apenas em primeiras páginas recentes já guardadas e compatíveis. */
++export async function reconcileCreatedPost(ownerId: string, post: Post): Promise<void> {
++  await db.feeds.toCollection().modify((row) => {
++    let key: unknown;
++    try { key = JSON.parse(row.key); } catch { return false; }
++    if (!Array.isArray(key) || key[0] !== 'feed-v5' || key[1] !== ownerId || key[6] !== null) return false;
++    if (!matchesRecentFeed(post, key[2], key[3], key[4])) return false;
++    row.posts = prependCreatedPost(row.posts, post);
++  });
++}
+diff --git a/apps/web/src/lib/db/studyProgress.ts b/apps/web/src/lib/db/studyProgress.ts
+index e26cec7..fa629a3 100644
+--- a/apps/web/src/lib/db/studyProgress.ts
++++ b/apps/web/src/lib/db/studyProgress.ts
+@@ -6,16 +6,16 @@ export interface ReadStateValues {
+   understood: boolean;
+ }
+ 
+-export async function updateStudyProgress(ownerId: string, slug: string, patch: Partial<ReadStateValues>): Promise<void> {
++export async function updateStudyProgress(ownerId: string, slug: string, patch: Pick<ReadStateValues, 'read'>): Promise<void> {
+   if (getActiveOwnerId() !== ownerId) return;
+   await db.transaction('rw', db.studyProgress, async () => {
+     const current = await db.studyProgress.get([ownerId, slug]);
+     if (getActiveOwnerId() !== ownerId) return;
+     await db.studyProgress.put({
++      ...current,
+       ownerId, slug,
+-      read: current?.read ?? false,
++      read: patch.read,
+       understood: current?.understood ?? false,
+-      ...patch,
+       updatedAt: Date.now(),
+     });
+   });
+diff --git a/apps/web/src/lib/hooks/queries/postsKeys.ts b/apps/web/src/lib/hooks/queries/postsKeys.ts
+index ce2ca3d..fd9482a 100644
+--- a/apps/web/src/lib/hooks/queries/postsKeys.ts
++++ b/apps/web/src/lib/hooks/queries/postsKeys.ts
+@@ -9,7 +9,7 @@ export function postsQueryKey(ownerId: string | null, params: FetchPostsParams)
+     ...postsOwnerKey(ownerId),
+     params.filter ?? 'recent',
+     params.category ?? null,
+-    params.gospelCardId ?? null,
++    params.gospelCardSlug ? `slug:${params.gospelCardSlug}` : params.gospelCardId ?? null,
+     params.limit ?? null,
+   ] as const;
+ }
+diff --git a/apps/web/src/lib/hooks/queries/usePosts.ts b/apps/web/src/lib/hooks/queries/usePosts.ts
+index 947d949..5077bd6 100644
+--- a/apps/web/src/lib/hooks/queries/usePosts.ts
++++ b/apps/web/src/lib/hooks/queries/usePosts.ts
+@@ -35,7 +35,7 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
+         ownerId,
+         filter,
+         category: params.category,
+-        gospelCardId: params.gospelCardId,
++        gospelCardId: params.gospelCardSlug ? `slug:${params.gospelCardSlug}` : params.gospelCardId,
+         limit: params.limit,
+         cursor: pageParam,
+       });
+@@ -58,6 +58,12 @@ export function usePosts({ enabled = true, ...params }: UsePostsParams = {}) {
+         throw err;
+       }
+       assertOwner();
++      if (params.gospelCardSlug && res.posts.some((post) =>
++        post.gospelCardSlug !== params.gospelCardSlug || (params.category && post.category !== params.category),
++      )) {
++        // Não misturar ensinamentos, mesmo perante uma API antiga ou resposta inválida.
++        throw new ApiError(502, 'invalid_context');
++      }
+       try {
+         await cacheFeed(key, res.posts, res.nextCursor);
+       } catch {
+diff --git a/apps/web/src/lib/hooks/useReadState.ts b/apps/web/src/lib/hooks/useReadState.ts
+index 2510f24..4735f0d 100644
+--- a/apps/web/src/lib/hooks/useReadState.ts
++++ b/apps/web/src/lib/hooks/useReadState.ts
+@@ -13,15 +13,15 @@ export function useReadState(slug: string) {
+     state: ownerId ? await db.studyProgress.get([ownerId, slug]) : undefined,
+   }), [ownerId, slug]);
+   const current = result?.ownerId === ownerId && result?.slug === slug ? result : undefined;
+-  async function upsert(patch: Partial<ReadStateValues>) {
++  async function upsert(patch: Pick<ReadStateValues, 'read'>) {
+     if (ownerId) await updateStudyProgress(ownerId, slug, patch);
+   }
+   return {
+     read: current?.state?.read ?? false,
+-    understood: current?.state?.understood ?? false,
++    understood: current?.state?.confirmedUnderstanding ?? false,
++    inReview: current?.state?.understandingInReview ?? false,
+     isLoading: !!ownerId && !current,
+     setRead: (v: boolean) => upsert({ read: v }),
+-    setUnderstood: (v: boolean) => upsert({ understood: v }),
+   };
+ }
+ 
+@@ -32,7 +32,7 @@ export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
+     const rows = ownerId && slugs.length > 0
+       ? await db.studyProgress.where('[ownerId+slug]').anyOf(slugs.map((slug) => [ownerId, slug])).toArray()
+       : [];
+-    return { ownerId, joined, map: new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.understood }])) };
++    return { ownerId, joined, map: new Map(rows.map((r) => [r.slug, { read: r.read, understood: r.confirmedUnderstanding ?? false }])) };
+   }, [ownerId, joined]);
+   if (!result || result.ownerId !== ownerId || result.joined !== joined) return new Map();
+   return result.map;
+diff --git a/apps/web/src/lib/hooks/useStudyProgressSummary.ts b/apps/web/src/lib/hooks/useStudyProgressSummary.ts
+index 6056a9c..a1f9776 100644
+--- a/apps/web/src/lib/hooks/useStudyProgressSummary.ts
++++ b/apps/web/src/lib/hooks/useStudyProgressSummary.ts
+@@ -6,7 +6,7 @@ export function useStudyProgressSummary() {
+   const ownerId = useStudyOwner();
+   const result = useLiveQuery(async () => {
+     const rows = ownerId ? await db.studyProgress.where('ownerId').equals(ownerId).toArray() : [];
+-    return { ownerId, read: rows.filter((r) => r.read).length, understood: rows.filter((r) => r.understood).length };
++    return { ownerId, read: rows.filter((r) => r.read).length, understood: rows.filter((r) => r.confirmedUnderstanding).length };
+   }, [ownerId]);
+   const current = result?.ownerId === ownerId ? result : undefined;
+   return { read: current?.read ?? 0, understood: current?.understood ?? 0, isLoading: !!ownerId && !current };
+diff --git a/apps/web/src/lib/sync/createdPostEffect.ts b/apps/web/src/lib/sync/createdPostEffect.ts
+new file mode 100644
+index 0000000..8224783
+--- /dev/null
++++ b/apps/web/src/lib/sync/createdPostEffect.ts
+@@ -0,0 +1,12 @@
++import type { Post } from '../api/posts';
++
++/** Chaves feed-v5 e postsQueryKey partilham estes três elementos. */
++export function matchesRecentFeed(post: Post, filter: unknown, category: unknown, context: unknown): boolean {
++  return post.status === 'published' && filter === 'recent' &&
++    (category == null || category === post.category) &&
++    (context == null || (post.gospelCardSlug !== null && context === `slug:${post.gospelCardSlug}`));
++}
++
++export function prependCreatedPost(posts: Post[], post: Post): Post[] {
++  return posts.some((entry) => entry.id === post.id) ? posts : [post, ...posts];
++}
+diff --git a/apps/web/src/lib/sync/syncInvalidation.ts b/apps/web/src/lib/sync/syncInvalidation.ts
+index f88dc66..f20df83 100644
+--- a/apps/web/src/lib/sync/syncInvalidation.ts
++++ b/apps/web/src/lib/sync/syncInvalidation.ts
+@@ -1,8 +1,9 @@
+ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+ import type { Post, PostsPage } from '../api/posts';
+ import { getActiveOwnerId } from '../auth/sessionOwner';
+-import { postsOwnerKey, postsQueryKey } from '../hooks/queries/postsKeys';
++import { postsOwnerKey } from '../hooks/queries/postsKeys';
+ import { applyPostEffect, interactionTarget, settledPostEffect } from './postEffects';
++import { matchesRecentFeed, prependCreatedPost } from './createdPostEffect';
+ import { syncManager } from './syncManager';
+ 
+ type PostsInfinite = InfiniteData<PostsPage>;
+@@ -38,20 +39,20 @@ export function subscribeSyncInvalidation(queryClient: QueryClient): () => void
+     const ownerKey = postsOwnerKey(ownerId);
+ 
+     // Cancelar uma leitura anterior à publicação, inclusive sem dados em cache.
+-    // Depois, actualizar apenas o feed recente geral e pedir ao servidor os filtros.
++    // Depois, actualizar primeiras páginas recentes compatíveis e pedir ao servidor os filtros.
+     void queryClient.cancelQueries({ queryKey: ownerKey }).then(() => {
+       if (getActiveOwnerId() !== ownerId) return;
+       if (realPost?.status === 'published') {
+-        queryClient.setQueryData<PostsInfinite>(postsQueryKey(ownerId, {}), (old) => {
+-          if (!old || old.pages.length === 0) return old;
+-          if (old.pages.some((page) => page.posts.some((p) => p.id === realPost.id))) return old;
+-          return {
+-            ...old,
+-            pages: old.pages.map((page, i) =>
+-              i === 0 ? { ...page, posts: [realPost, ...page.posts] } : page,
+-            ),
+-          };
+-        });
++        for (const [key] of queryClient.getQueriesData({ queryKey: ownerKey })) {
++          if (!matchesRecentFeed(realPost, key[2], key[3], key[4])) continue;
++          queryClient.setQueryData<PostsInfinite>(key, (old) => {
++            if (!old || old.pages.length === 0 || old.pages.some((page) => page.posts.some((p) => p.id === realPost.id))) return old;
++            return {
++              ...old,
++              pages: old.pages.map((page, i) => i === 0 ? { ...page, posts: prependCreatedPost(page.posts, realPost) } : page),
++            };
++          });
++        }
+       }
+       // O servidor decide ordenação, filtros, moderação e paginação.
+       return queryClient.invalidateQueries({ queryKey: ownerKey });
+diff --git a/apps/web/src/lib/sync/syncManager.ts b/apps/web/src/lib/sync/syncManager.ts
+index a9673f3..185e62f 100644
+--- a/apps/web/src/lib/sync/syncManager.ts
++++ b/apps/web/src/lib/sync/syncManager.ts
+@@ -1,11 +1,12 @@
+-import type { SyncOperation } from '@comunidade/shared';
++import { CreatePostResponse, type SyncOperation } from '@comunidade/shared';
+ import { ApiError } from '../api/client';
+ import { getActiveOwnerId } from '../auth/sessionOwner';
+ import { ownedOutbox } from '../db/ownedOutbox';
+ import { postSync } from '../api/sync';
+ import { db, type OutboxOp } from '../db/dexie';
+ import { useSyncStore } from '../stores/syncStore';
+-import { reconcilePostCache } from '../db/reconcilePostCache';
++import { recordUnderstanding } from '../db/confirmedUnderstanding';
++import { reconcileCreatedPost, reconcilePostCache } from '../db/reconcilePostCache';
+ import { interactionTarget, settledPostEffect } from './postEffects';
+ import { recoverInterruptedOps, withOutboxLock } from './outboxRecovery';
+ import {
+@@ -354,8 +355,16 @@ class SyncManager {
+ 
+   private async markSynced(op: OutboxOp, result: unknown): Promise<void> {
+     const effect = settledPostEffect(op, 'applied', result);
+-    await db.transaction('rw', db.outbox, db.feeds, async () => {
++    await db.transaction('rw', db.outbox, db.feeds, db.studyProgress, async () => {
+       if (effect && op.ownerId) await reconcilePostCache(op.ownerId, effect);
++      const creation = op.type === 'post.create' ? CreatePostResponse.safeParse(result) : undefined;
++      const post = creation?.success ? creation.data.post : undefined;
++      if (op.ownerId && post?.isMine) {
++        if (post.status === 'published') await reconcileCreatedPost(op.ownerId, post);
++        if (post.category === 'entendimento' && post.gospelCardSlug) {
++          await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.status === 'published', post.status === 'pending_review');
++        }
++      }
+       await db.outbox.update(op.id, { status: 'synced', updatedAt: Date.now(), lastError: undefined });
+     });
+   }
+diff --git a/apps/web/src/routes/dev.tsx b/apps/web/src/routes/dev.tsx
+index de3974a..66c71ba 100644
+--- a/apps/web/src/routes/dev.tsx
++++ b/apps/web/src/routes/dev.tsx
+@@ -29,7 +29,6 @@ function DevPage() {
+   const toast = useToast();
+   const [dialogOpen, setDialogOpen] = useState(false);
+   const [read, setRead] = useReactState(false);
+-  const [understood, setUnderstood] = useReactState(false);
+ 
+   return (
+     <main className="p-6 max-w-4xl mx-auto flex flex-col gap-8">
+@@ -135,9 +134,8 @@ function DevPage() {
+       <Section title="StudyCheckboxes">
+   <StudyCheckboxes
+     read={read}
+-    understood={understood}
++    understood={true}
+     onReadChange={setRead}
+-    onUnderstoodChange={setUnderstood}
+   />
+ </Section>
+ 
+diff --git a/apps/web/src/routes/explore.tsx b/apps/web/src/routes/explore.tsx
+index dc9a88b..b4199c9 100644
+--- a/apps/web/src/routes/explore.tsx
++++ b/apps/web/src/routes/explore.tsx
+@@ -1,85 +1,17 @@
+ import { createFileRoute } from '@tanstack/react-router';
+-import { useState } from 'react';
+ import { RequireAuth } from '@/lib/auth/RequireAuth';
+ import { AppLayout } from '@/components/layout/AppLayout';
+-import { CategoryFilter, type CategorySelection } from '@/components/content/CategoryFilter';
+-import { ApiError } from '@/lib/api/client';
+-import { FilterTabs } from '@/components/content/FilterTabs';
+-import { PostList } from '@/components/content/PostList';
+-import { ComposerTrigger } from '@/components/compose/ComposerTrigger';
+-import { usePosts } from '@/lib/hooks/queries/usePosts';
+-import { useAuth } from '@/lib/hooks/useAuth';
+-import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
+-import { useLikePost } from '@/lib/hooks/mutations/useLikePost';
+-import { useDeletePost } from '@/lib/hooks/mutations/useDeletePost';
+-import { retryOp, removeOp } from '@/lib/sync/enqueue';
++import { CommunionFeed } from '@/components/content/CommunionFeed';
+ 
+ export const Route = createFileRoute('/explore')({
+   component: () => (
+     <RequireAuth>
+-      <ExplorePage />
++      <AppLayout>
++        <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
++          <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Comunhão</h1>
++          <CommunionFeed />
++        </div>
++      </AppLayout>
+     </RequireAuth>
+   ),
+ });
+-
+-type Filter = 'recent' | 'top' | 'liked';
+-
+-function ExplorePage() {
+-  const { isAuthenticated } = useAuth();
+-  const [filter, setFilter] = useState<Filter>('recent');
+-  const [category, setCategory] = useState<CategorySelection>('all');
+-  const pending = usePendingPosts();
+-  const like = useLikePost();
+-  const del = useDeletePost();
+-
+-  const tabs: { value: Filter; label: string }[] = [
+-    { value: 'recent', label: 'Mais recente' },
+-    { value: 'top', label: 'Mais amados' },
+-    ...(isAuthenticated
+-      ? [{ value: 'liked' as const, label: 'Que eu amei' }]
+-      : []),
+-  ];
+-
+-  const query = usePosts({ filter, category: category === 'all' ? undefined : category });
+-  const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
+-
+-  return (
+-    <AppLayout>
+-      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
+-        <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">
+-          Comunhão
+-        </h1>
+-
+-        <ComposerTrigger />
+-
+-        <FilterTabs
+-          tabs={tabs}
+-          value={filter}
+-          onChange={setFilter}
+-          ariaLabel="Filtrar partilhas"
+-        />
+-
+-        <CategoryFilter value={category} onChange={setCategory} />
+-
+-        <PostList
+-          posts={posts}
+-          pending={filter === 'recent' ? pending.filter((p) => category === 'all' || p.post.category === category) : []}
+-          emptyDescription="Experimenta seleccionar outro filtro ou categoria."
+-          errorDescription={query.error instanceof ApiError && query.error.code === 'offline_no_cache'
+-            ? 'Esta combinação de filtros ainda não está disponível offline.'
+-            : undefined}
+-          loading={query.isLoading}
+-          error={query.error as Error | null}
+-          hasNextPage={query.hasNextPage}
+-          isFetchingNextPage={query.isFetchingNextPage}
+-          onLoadMore={() => query.fetchNextPage()}
+-          onRetry={() => query.refetch()}
+-          onLike={like}
+-          onDelete={del}
+-          onPendingRetry={retryOp}
+-          onPendingDiscard={removeOp}
+-        />
+-      </div>
+-    </AppLayout>
+-  );
+-}
+\ No newline at end of file
+diff --git a/apps/web/src/routes/gospel.$slug.tsx b/apps/web/src/routes/gospel.$slug.tsx
+index bed91ac..5a69ec9 100644
+--- a/apps/web/src/routes/gospel.$slug.tsx
++++ b/apps/web/src/routes/gospel.$slug.tsx
+@@ -1,4 +1,7 @@
+ import { createFileRoute, Link } from '@tanstack/react-router';
++import { useState } from 'react';
++import { CommunionFeed } from '@/components/content/CommunionFeed';
++import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
+ import { ArrowLeft } from 'lucide-react';
+ import { RequireAuth } from '@/lib/auth/RequireAuth';
+ import { AppLayout } from '@/components/layout/AppLayout';
+@@ -18,14 +21,16 @@ function StudyPageGuarded() {
+   const { slug } = Route.useParams();
+   return (
+     <RequireAuth>
+-      <StudyPage slug={slug} />
++      <StudyPage key={slug} slug={slug} />
+     </RequireAuth>
+   );
+ }
+ 
+ function StudyPage({ slug }: { slug: string }) {
+   const { data: card, isLoading, isError, refetch } = useCard(slug);
+-  const { read, understood, setRead, setUnderstood, isLoading: progressLoading } = useReadState(slug);
++  const { read, understood, inReview, setRead, isLoading: progressLoading } = useReadState(slug);
++  const [tab, setTab] = useState<'study' | 'community'>('study');
++  const pending = usePendingPosts().some((p) => p.post.gospelCardSlug === slug && p.post.category === 'entendimento' && (p.status === 'pending' || p.status === 'syncing'));
+   const openComposer = useComposerStore((s) => s.open);
+   
+   return (
+@@ -49,6 +54,11 @@ function StudyPage({ slug }: { slug: string }) {
+           <>
+             <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
+ 
++            <div role="group" aria-label="Vista do ensinamento" className="grid grid-cols-2 gap-2">
++              <button type="button" aria-pressed={tab === 'study'} onClick={() => setTab('study')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Ensinamento</button>
++              <button type="button" aria-pressed={tab === 'community'} onClick={() => setTab('community')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Comunhão</button>
++            </div>
++            {tab === 'community' ? <CommunionFeed slug={card.slug} title={card.title} /> : <>
+             <Card className="flex flex-col gap-4">
+               <section>
+                 <h2 className="font-semibold mb-2">Leia os versículos</h2>
+@@ -73,7 +83,8 @@ function StudyPage({ slug }: { slug: string }) {
+                   read={read}
+                   understood={understood}
+                   onReadChange={setRead}
+-                  onUnderstoodChange={setUnderstood}
++                  pending={pending}
++                  inReview={inReview}
+                 />
+               </section>
+             </Card>
+@@ -81,21 +92,23 @@ function StudyPage({ slug }: { slug: string }) {
+             <div className="flex flex-col gap-2">
+               <button
+                 type="button"
+-                onClick={() =>
+-                  openComposer({ gospelCardSlug: card.slug, title: card.title })
+-                }
++                onClick={() => {
++                  setTab('community');
++                  openComposer({ gospelCardSlug: card.slug, title: card.title });
++                }}
+                 className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
+               >
+                 Deixar o teu entendimento
+               </button>
+-              <Link
+-                to="/explore"
+-                search={{ gospelCardId: card.slug } as never}
++              <button
++                type="button"
++                onClick={() => setTab('community')}
+                 className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium"
+               >
+                 Ler os entendimentos dos irmãos
+-              </Link>
++              </button>
+             </div>
++            </>}
+           </>
+         )}
+       </div>
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index f407b03..b660304 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -242,8 +242,17 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - Secção **"Leia os versículos"**
+   - Antigo Testamento: lista de referências
+   - Novo Testamento: lista de referências
+-- Botão 1: **"Deixar o teu entendimento"** → composer pré-preenchido com título do card
+-- Botão 2: **"Ler os entendimentos dos irmãos"** → comunhão filtrada por `gospelCardId`
++- Alternância **Ensinamento / Comunhão** no detalhe, sem perder o contexto do card.
++- **Lido** é a única marcação manual. **Deixou entendimento** é um indicador automático,
++  actualizado quando um entendimento contextual é efectivamente publicado. Um envio pendente
++  ou em revisão não conta até à confirmação; publicações gerais ou de outras categorias não contam.
++- O progresso de leitura continua local por conta. A participação confirmada é registada localmente
++  uma vez por slug e recuperada de `GET /posts/study-participation` na autenticação, retorno à rede,
++  foco e a cada minuto enquanto a aplicação está visível. Marcas manuais antigas ficam preservadas
++  em `understood`, mas não servem de prova de publicação (`confirmedUnderstanding`).
++- Botão 1: **"Deixar o teu entendimento"** → abre a comunhão e o composer pré-preenchido com título do card
++- Botão 2: **"Ler os entendimentos dos irmãos"** → abre a comunhão no mesmo detalhe,
++  filtrada por `gospelCardSlug` e `category=entendimento`.
+ - **Estados**: `loading`, `ready`, `error`
+ 
+ ### 4.6 Composer de entendimento / partilha
+@@ -251,7 +260,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - Modal ou página inteira (mobile → página, desktop → dialog)
+ - Nome do utilizador (readonly)
+ - Título (readonly quando vem do card; editável quando partilha livre)
+-- Categoria (só no composer de Explorar): Ensinamentos / Letras de canções / Entendimentos
++- Categoria (só no composer de Explorar): Ensinamentos / Letras de canções / Entendimentos. No contexto de um card, fixa-se `entendimento` e o slug correspondente.
+ - Textarea com placeholder
+ - Contador de caracteres (0/5000)
+ - Botão **"Publicar"** disabled até ≥ 1 caractere
+@@ -266,11 +275,12 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ 
+ - Header + área de apoio
+ - Título: *"Comunhão dos irmãos sobre [card]"* ou *"Comunhão"*
+-- Botão "Criar partilha" (só em Explorar)
++- Composer de Explorar ou contextual ("Partilha o teu entendimento...")
+ - Filtros: *Mais recente / Mais amados / Que eu amei*
+ - Filtro de área (só em Explorar): *Todas as categorias / Ensinamentos / Letras de canções / Entendimentos*.
+ - A categoria combina-se com a ordenação; cada combinação tem uma chave de consulta e de cache por conta.
+-- As partilhas locais pendentes aparecem apenas em Mais recente e na categoria correspondente.
++- As partilhas locais pendentes aparecem apenas em Mais recente, na categoria e no contexto correspondentes. O componente `CommunionFeed` é comum a Explorar e ao detalhe.
++- As chaves das páginas contextuais incluem `slug:<slug>` no campo de contexto (distinto dos UUID legados). A confirmação de publicação actualiza as primeiras páginas recentes compatíveis que já estavam guardadas; não inventa páginas sem cache.
+ - A paginação conserva os filtros e elimina IDs repetidos na apresentação; uma página sem itens visíveis não impede carregar a próxima.
+ - Uma combinação ainda não guardada offline apresenta um erro de disponibilidade, distinto de um feed vazio.
+ - Lista de `PostCard`:
+diff --git a/docs/api/api.md b/docs/api/api.md
+index 0244263..3dbee1b 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -179,9 +179,10 @@ Modelo (`PostPublic`):
+ Sessão **opcional**: sem `Authorization` o pedido é anónimo; com `Authorization` o token tem de ser válido
+ (senão `401 invalid_token`, para o cliente renovar a sessão em vez de ficar sem os seus likes).
+ 
+-Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
++Query: `category`, `gospelCardId` (uuid) ou `gospelCardSlug` (slug), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
+ (1–50, 20 por omissão).
+ 
++- Os dois identificadores do card são mutuamente exclusivos (`400 validation_error` se ambos forem fornecidos). Um slug válido mas inexistente devolve uma página vazia, sem cair no feed geral. O slug é resolvido para UUID antes da consulta/cache.
+ - Só devolve partilhas `published` e não apagadas.
+ - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
+ - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
+@@ -190,6 +191,18 @@ Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`
+ 
+ **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
+ 
++### GET /posts/study-participation
++
++Sessão obrigatória. Devolve apenas a participação do próprio utilizador, agrupada por slug, para
++partilhas da categoria `entendimento` associadas a um card. Não devolve texto, IDs de posts ou dados de outros utilizadores.
++
++- `published`: existe uma publicação com `publishedAt` preenchido (participação histórica enquanto a respectiva linha existir na BD).
++- `review`: existe uma partilha não apagada actualmente em `pending_review`.
++- Partilhas gerais, outras categorias, rejeições que nunca foram publicadas e cards sem participação não contam.
++- A leitura não é inferida nem sincronizada por este endpoint. Resposta privada `Cache-Control: no-store`; usa o rate limit de leitura autenticada.
++
++**200** `{ "cards": [{ "slug": "…", "published": true, "review": false }] }` · **401** · **403 account_inactive** · **429**
++
+ ### GET /posts/:id
+ 
+ Sessão opcional (como acima). Uma partilha `published` é pública. `pending_review`, `hidden` e `rejected` só
+diff --git a/docs/registos/E10d.3-filtros-comunhao.md b/docs/registos/E10d.3-filtros-comunhao.md
+index 1190638..a602796 100644
+--- a/docs/registos/E10d.3-filtros-comunhao.md
++++ b/docs/registos/E10d.3-filtros-comunhao.md
+@@ -35,8 +35,8 @@ com Améns, cache após reload offline, cache em falta, feed vazio e visibilidad
+ da outbox por categoria. O segundo teste usa a API real com páginas de um item
+ e introduz uma repetição controlada na fronteira para testar deduplicação.
+ 
+-Validar typecheck, lint, build e suite completa (objectivo 33 E2E). Os dois
+-novos testes ainda não foram executados no ambiente do projecto.
++Validação comunicada pelo responsável do projecto: 2/2 testes específicos e
++33/33 na suite E2E completa (16 de Dezembro de 2026).
+ 
+ ## Pendente
+ 
+@@ -46,5 +46,6 @@ próprio post em revisão na primeira página recente. A extensão para publicad
+ exige definir a paginação sem duplicados e preservar as ordenações top/liked.
+ A ordenação popular pode mudar entre páginas: deduplicar a interface não
+ assegura que nunca se saltem itens num ranking mutável. A inclusão offline de
+-novos Améns em listas liked ainda não cacheadas, a partilha externa e a comunhão
+-contextual continuam pendentes. Gate E10 inclui throttling e contagem SQL.
++novos Améns em listas liked ainda não cacheadas e a partilha externa continuam
++pendentes. A comunhão contextual é tratada na E10d.4. Gate E10 inclui throttling
++e contagem SQL.
+diff --git a/docs/registos/E10d.4-comunhao-contextual.md b/docs/registos/E10d.4-comunhao-contextual.md
+new file mode 100644
+index 0000000..fdb225c
+--- /dev/null
++++ b/docs/registos/E10d.4-comunhao-contextual.md
+@@ -0,0 +1,86 @@
++# E10d.4 — Comunhão contextual e progresso automático
++
++## Contexto e check
++
++Baseline: ZIP actualizado fornecido em 16 de Dezembro de 2026, após validação
++comunicada de 720 testes API, 33 testes E2E e separação DEV/TEST/E2E.
++O detalhe do ensinamento abria Explorar sem aplicar o contexto; o catálogo
++público identifica os cards por slug, mas a API de feed só aceitava UUID.
++O indicador de entendimento era uma marcação manual, sem prova de publicação.
++
++## Decisões
++
++- Separadores Ensinamento / Comunhão no mesmo detalhe; `CommunionFeed` reutiliza
++  a mesma infraestrutura de Explorar (ordenação, paginação, Amém, denúncia,
++  eliminação, outbox e cache). Categoria contextual fixa em `entendimento` e
++  título do Composer readonly, conforme arquitectura 4.6/4.7.
++- A API aceita `gospelCardSlug` ou `gospelCardId`, nunca ambos. Slug inexistente
++  devolve lista vazia, não o feed geral. O backend resolve o slug para UUID.
++- Lido continua manual e local por conta. Deixou entendimento passa a ser
++  participação histórica: só uma confirmação efectiva de publicação conta,
++  uma vez por ensinamento, sem inferir leitura. Um pedido pendente ou em
++  revisão não conta; uma rejeição que nunca foi publicada também não conta.
++- Não eliminar dados antigos: `understood` legado fica na linha existente,
++  `confirmedUnderstanding` é o novo campo opcional de confirmação e
++  `understandingInReview` o último estado de revisão conhecido. Nenhuma
++  alteração de índices, versão Dexie (v6), esquema PostgreSQL ou dependência.
++
++## Alterações
++
++- `CommunionFeed`, detalhe `gospel.$slug`, Composer e `StudyCheckboxes`:
++  interface contextual, título fixo, estado informativo em vez de checkbox.
++- `postsKeys`, `usePosts`, `api/posts`: contexto `slug:<slug>` nas chaves
++  de cache e consulta, pedido por slug e validação da resposta contextual.
++- `confirmedUnderstanding`, `syncManager`: registar confirmação juntamente
++  com a conclusão da outbox na mesma transacção; preservar `read` e dados
++  antigos. Actualizar páginas recentes compatíveis já em cache, incluindo
++  TanStack Query, sem alterar filtros top/liked nem fabricar páginas ausentes.
++- `StudyParticipationResponse`, `postsRepo.studyParticipation` e rota privada
++  `/posts/study-participation`: agregação por card com `publishedAt` e revisão,
++  sem limite de últimas publicações; recuperação noutro dispositivo através
++  de `StudyParticipationSync` ao autenticar, recuperar rede, foco e a cada
++  minuto em primeiro plano. O estado confirmado local nunca é desmarcado
++  por ausência de rede ou ausência de uma linha no snapshot remoto.
++- A lista dos ensinamentos e o resumo do Perfil usam a confirmação, não a
++  marca manual antiga. O resumo conta cards distintos, não o total de posts.
++
++## Segurança e privacidade
++
++O endpoint exige sessão e revalida a conta; a consulta usa o autor do JWT,
++sem identificadores de conta no pedido ou dados de terceiros na resposta.
++Usa `no-store` e rate limit de leitura. O cache de feeds conserva a conta,
++contexto, ordenação, categoria, cursor e limite. A leitura de participação
++valida a sessão capturada e cancela o pedido ao trocar de conta; confirmações
++da outbox persistem exclusivamente para o proprietário original.
++
++## Testes e operação
++
++- API `posts.test.ts`: filtro por slug e UUID, combinação inválida,
++  isolamento de cards, liked, slug inexistente, agregação privada,
++  revisão, aprovação, categorias excluídas e soft delete histórico.
++- `profile.spec.ts`: marca manual antiga não conta; publicação offline,
++  confirmação, logout offline e troca de conta preservam o progresso correcto.
++- `contextual-communion.spec.ts`: dois ensinamentos e categorias separados
++  mesmo offline, e novo dispositivo recupera participação sem marcar leitura.
++- Executar `pnpm --filter @comunidade/shared typecheck/lint/build` (comandos
++  separados), os mesmos comandos para API e web, e os testes API e Playwright.
++  Infraestrutura: `pnpm docker:test:up`. Objectivos: 722 testes API e 35 E2E.
++  A execução real fica a cargo do ambiente do projecto; o patch é validado
++  estaticamente contra o ZIP actualizado.
++- Deploy: actualizar shared e API antes do frontend, sem migrações. O frontend
++  não deve usar uma API antiga para o feed contextual; valida o contexto
++  recebido e não guarda respostas incompatíveis.
++
++## Pendente e limites
++
++A recuperação em dispositivos novos depende das linhas ainda presentes na
++base de dados. Após purga física de todas as publicações desse card, um
++novo dispositivo não tem prova histórica para recuperar; o dispositivo que
++já confirmou conserva o progresso. A opção de um histórico permanente no
++servidor exigiria uma decisão de retenção de dados e outra migração.
++Uma rejeição de conteúdo após ter sido publicado não apaga a participação
++histórica já confirmada. Revisões e aprovações remotas são actualizadas
++com a próxima leitura bem-sucedida, não por push em tempo real.
++A partilha externa, fixação da própria partilha recente no topo e o gate
++final de throttling/contagem SQL continuam pendentes. A revisão visual
++abrangente mantém-se reservada à E12.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 445cb50..94a085e 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -48,4 +48,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10c.5 | [Reconciliação de Amém e eliminação](E10c.5-reconciliacao-posts.md) | Validado |
+ | E10c.6–E10d.2 | [Fecho da sincronização, denúncias e isolamento de ambientes](E10d.2-validacao-e-ambientes.md) | Validado |
+ | E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
+-| E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | A validar |
++| E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | Validado |
++| E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | A validar |
+diff --git a/packages/shared/src/posts.ts b/packages/shared/src/posts.ts
+index fc8bedd..f2bb724 100644
+--- a/packages/shared/src/posts.ts
++++ b/packages/shared/src/posts.ts
+@@ -159,6 +159,7 @@ export function decodeCursor(
+ export const ListPostsQuery = z
+   .object({
+     gospelCardId: z.uuid().optional(),
++    gospelCardSlug: CardSlug.optional(),
+     category: PostCategory.optional(),
+     filter: FeedFilter.default("recent"),
+     cursor: z
+@@ -169,6 +170,9 @@ export const ListPostsQuery = z
+     limit: z.coerce.number().int().min(1).max(50).default(20),
+   })
+   .superRefine((q, ctx) => {
++    if (q.gospelCardId && q.gospelCardSlug) {
++      ctx.addIssue({ code: "custom", path: ["gospelCardSlug"], message: "Usa apenas um identificador" });
++    }
+     if (q.cursor !== undefined && decodeCursor(q.cursor, q.filter) === null) {
+       ctx.addIssue({
+         code: "custom",
+@@ -185,6 +189,12 @@ export const ListPostsResponse = z.object({
+ });
+ export type ListPostsResponse = z.infer<typeof ListPostsResponse>;
+ 
++/** Participação privada: publicação histórica e revisão actualmente em aberto. */
++export const StudyParticipationResponse = z.object({
++  cards: z.array(z.object({ slug: CardSlug, published: z.boolean(), review: z.boolean() })),
++});
++export type StudyParticipationResponse = z.infer<typeof StudyParticipationResponse>;
++
+ export const CreatePostRequest = z.object({
+   category: PostCategory,
+   title: userText(1, POST_TITLE_MAX, "título"),

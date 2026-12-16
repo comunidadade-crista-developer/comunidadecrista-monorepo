@@ -7,13 +7,14 @@ import {
   isNotNull,
   isNull,
   lt,
+  or,
   sql,
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { decodeCursor, encodeCursor } from "@comunidade/shared";
 import type { FeedFilter, PostCategory, PostStatus } from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
-import { postLikes, posts } from "../db/schema.js";
+import { gospelCards, postLikes, posts } from "../db/schema.js";
 import type { NewPost, Post } from "../db/schema.js";
 
 export type { FeedFilter };
@@ -46,6 +47,30 @@ export function exactTs(column: AnyPgColumn) {
 
 export function postsRepo(db: Executor) {
   return {
+    async studyParticipation(authorId: string): Promise<
+      { slug: string; published: boolean; review: boolean }[]
+    > {
+      return db
+        .select({
+          slug: gospelCards.slug,
+          published: sql<boolean>`bool_or(${posts.publishedAt} is not null)`,
+          review: sql<boolean>`bool_or(${posts.status} = 'pending_review' and ${posts.deletedAt} is null)`,
+        })
+        .from(posts)
+        .innerJoin(gospelCards, eq(posts.gospelCardId, gospelCards.id))
+        .where(
+          and(
+            eq(posts.authorId, authorId),
+            eq(posts.category, "entendimento"),
+            or(
+              isNotNull(posts.publishedAt),
+              and(eq(posts.status, "pending_review"), isNull(posts.deletedAt)),
+            ),
+          ),
+        )
+        .groupBy(gospelCards.slug);
+    },
+
     async create(data: NewPost): Promise<Post> {
       const now = new Date();
       const publishedAt = data.status === "published" ? now : null;

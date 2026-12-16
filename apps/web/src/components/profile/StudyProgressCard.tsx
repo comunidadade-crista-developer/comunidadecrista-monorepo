@@ -18,7 +18,7 @@ export function StudyProgressCard() {
           <dd data-testid="study-understood-count" className="font-semibold text-[length:var(--fs-2xl)] text-[color:var(--color-primary)]">{isLoading ? '—' : understood}</dd>
         </div>
       </dl>
-      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">O teu progresso é guardado neste dispositivo.</p>
+      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">A leitura é guardada neste dispositivo. Os entendimentos são confirmados pela publicação.</p>
       <Link to="/gospel" className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-md)] border border-[color:var(--color-border)] px-4 font-medium">Continuar a estudar</Link>
     </Card>
   );

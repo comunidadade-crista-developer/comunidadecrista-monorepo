@@ -4,6 +4,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
+import { cardsRepo } from "../../src/repositories/cards.js";
 import { postsRepo } from "../../src/repositories/posts.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
@@ -71,7 +72,70 @@ beforeEach(async () => {
   }
 });
 
+async function studyCard(slug: string, orderIndex: number) {
+  return cardsRepo(await getTestDb()).create({
+    slug, orderIndex, title: slug, gospelReference: "Mateus 5", summary: "Resumo.",
+    otReferences: [], ntReferences: [],
+  });
+}
+
+describe("GET /posts/study-participation", () => {
+  it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const third = await studyCard("terceiro", 3);
+    await makePost(a.user.id, { gospelCardId: first.id });
+    await makePost(a.user.id, { gospelCardId: first.id });
+    const pending = await makePost(a.user.id, { gospelCardId: second.id, status: "pending_review" });
+    await makePost(a.user.id, { gospelCardId: third.id, status: "rejected" });
+    await makePost(a.user.id, { gospelCardId: third.id, category: "ensinamento" });
+    await makePost(a.user.id);
+    await makePost(b.user.id, { gospelCardId: third.id });
+    expect((await request(app.server).get("/posts/study-participation")).status).toBe(401);
+    const read = (token: string) => request(app.server).get("/posts/study-participation").set(bearer(token));
+    const asA = await read(a.token);
+    expect(asA.status).toBe(200);
+    expect(asA.headers["cache-control"]).toBe("no-store");
+    expect(asA.body.cards).toHaveLength(2);
+    expect(asA.body.cards).toEqual(expect.arrayContaining([
+      { slug: first.slug, published: true, review: false },
+      { slug: second.slug, published: false, review: true },
+    ]));
+    expect((await read(b.token)).body.cards).toEqual([{ slug: third.slug, published: true, review: false }]);
+    const repo = postsRepo(await getTestDb());
+    await repo.setStatus(pending.id, "published");
+    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
+    await repo.softDelete(pending.id, a.user.id);
+    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
+  });
+});
+
 describe("GET /posts", () => {
+  it("filtra pelo slug sem misturar cards, preserva UUID e recusa identificadores simultâneos", async () => {
+    const a = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const included = await makePost(a.user.id, { gospelCardId: first.id });
+    const other = await makePost(a.user.id, { gospelCardId: second.id });
+    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento" });
+    await makePost(a.user.id);
+    const bySlug = await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, category: "entendimento" });
+    expect(bySlug.status).toBe(200);
+    expect(bySlug.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
+    const byId = await request(app.server).get("/posts").query({ gospelCardId: first.id, category: "entendimento" });
+    expect(byId.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
+    await makeLike(included.id, a.user.id);
+    await makeLike(other.id, a.user.id);
+    const liked = await request(app.server).get("/posts").set(bearer(a.token)).query({ gospelCardSlug: first.slug, filter: "liked" });
+    expect(liked.status).toBe(200);
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
+    expect((await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, gospelCardId: first.id })).status).toBe(400);
+    const unknown = await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe" });
+    expect(unknown.body).toEqual({ posts: [], nextCursor: null });
+    expect((await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe", filter: "liked" })).status).toBe(401);
+  });
   it("anónimo: só publicados, sem authorId, isLiked/isMine a false", async () => {
     const { user } = await account();
     await makePost(user.id, { title: "visível" });

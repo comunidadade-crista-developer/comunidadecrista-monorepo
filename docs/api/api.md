@@ -179,9 +179,10 @@ Modelo (`PostPublic`):
 Sessão **opcional**: sem `Authorization` o pedido é anónimo; com `Authorization` o token tem de ser válido
 (senão `401 invalid_token`, para o cliente renovar a sessão em vez de ficar sem os seus likes).
 
-Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
+Query: `category`, `gospelCardId` (uuid) ou `gospelCardSlug` (slug), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
 (1–50, 20 por omissão).
 
+- Os dois identificadores do card são mutuamente exclusivos (`400 validation_error` se ambos forem fornecidos). Um slug válido mas inexistente devolve uma página vazia, sem cair no feed geral. O slug é resolvido para UUID antes da consulta/cache.
 - Só devolve partilhas `published` e não apagadas.
 - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
 - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
@@ -189,6 +190,18 @@ Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`
 - A 1.ª página de `recent`/`top` vem de uma cache de 30 s: o contador do feed anónimo e a ordenação de `top` podem atrasar-se esse tempo; no feed autenticado, `likesCount` e `isLiked` são lidos juntos da BD. Publicar, apagar e escalar invalidam logo.
 
 **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
+
+### GET /posts/study-participation
+
+Sessão obrigatória. Devolve apenas a participação do próprio utilizador, agrupada por slug, para
+partilhas da categoria `entendimento` associadas a um card. Não devolve texto, IDs de posts ou dados de outros utilizadores.
+
+- `published`: existe uma publicação com `publishedAt` preenchido (participação histórica enquanto a respectiva linha existir na BD).
+- `review`: existe uma partilha não apagada actualmente em `pending_review`.
+- Partilhas gerais, outras categorias, rejeições que nunca foram publicadas e cards sem participação não contam.
+- A leitura não é inferida nem sincronizada por este endpoint. Resposta privada `Cache-Control: no-store`; usa o rate limit de leitura autenticada.
+
+**200** `{ "cards": [{ "slug": "…", "published": true, "review": false }] }` · **401** · **403 account_inactive** · **429**
 
 ### GET /posts/:id
 

@@ -9,7 +9,7 @@ export function postsQueryKey(ownerId: string | null, params: FetchPostsParams) 
     ...postsOwnerKey(ownerId),
     params.filter ?? 'recent',
     params.category ?? null,
-    params.gospelCardId ?? null,
+    params.gospelCardSlug ? `slug:${params.gospelCardSlug}` : params.gospelCardId ?? null,
     params.limit ?? null,
   ] as const;
 }

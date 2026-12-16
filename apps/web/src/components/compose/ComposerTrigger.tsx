@@ -1,13 +1,14 @@
-import { useComposerStore } from '@/lib/stores/composerStore';
+import { useComposerStore, type ComposerPrefill } from '@/lib/stores/composerStore';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Avatar } from '../Avatar';
 import { Card } from '../Card';
 
 export interface ComposerTriggerProps {
   placeholder?: string;
+  prefill?: ComposerPrefill;
 }
 
-export function ComposerTrigger({ placeholder }: ComposerTriggerProps) {
+export function ComposerTrigger({ placeholder, prefill }: ComposerTriggerProps) {
   const { user } = useAuth();
   const open = useComposerStore((s) => s.open);
 
@@ -16,14 +17,14 @@ export function ComposerTrigger({ placeholder }: ComposerTriggerProps) {
   return (
     <Card
       interactive
-      onClick={() => open()}
+      onClick={() => open(prefill)}
       className="flex items-center gap-3 cursor-pointer"
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          open();
+          open(prefill);
         }
       }}
     >

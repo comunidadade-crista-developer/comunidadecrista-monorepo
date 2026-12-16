@@ -242,8 +242,17 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Secção **"Leia os versículos"**
   - Antigo Testamento: lista de referências
   - Novo Testamento: lista de referências
-- Botão 1: **"Deixar o teu entendimento"** → composer pré-preenchido com título do card
-- Botão 2: **"Ler os entendimentos dos irmãos"** → comunhão filtrada por `gospelCardId`
+- Alternância **Ensinamento / Comunhão** no detalhe, sem perder o contexto do card.
+- **Lido** é a única marcação manual. **Deixou entendimento** é um indicador automático,
+  actualizado quando um entendimento contextual é efectivamente publicado. Um envio pendente
+  ou em revisão não conta até à confirmação; publicações gerais ou de outras categorias não contam.
+- O progresso de leitura continua local por conta. A participação confirmada é registada localmente
+  uma vez por slug e recuperada de `GET /posts/study-participation` na autenticação, retorno à rede,
+  foco e a cada minuto enquanto a aplicação está visível. Marcas manuais antigas ficam preservadas
+  em `understood`, mas não servem de prova de publicação (`confirmedUnderstanding`).
+- Botão 1: **"Deixar o teu entendimento"** → abre a comunhão e o composer pré-preenchido com título do card
+- Botão 2: **"Ler os entendimentos dos irmãos"** → abre a comunhão no mesmo detalhe,
+  filtrada por `gospelCardSlug` e `category=entendimento`.
 - **Estados**: `loading`, `ready`, `error`
 
 ### 4.6 Composer de entendimento / partilha
@@ -251,7 +260,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Modal ou página inteira (mobile → página, desktop → dialog)
 - Nome do utilizador (readonly)
 - Título (readonly quando vem do card; editável quando partilha livre)
-- Categoria (só no composer de Explorar): Ensinamentos / Letras de canções / Entendimentos
+- Categoria (só no composer de Explorar): Ensinamentos / Letras de canções / Entendimentos. No contexto de um card, fixa-se `entendimento` e o slug correspondente.
 - Textarea com placeholder
 - Contador de caracteres (0/5000)
 - Botão **"Publicar"** disabled até ≥ 1 caractere
@@ -266,11 +275,12 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 - Header + área de apoio
 - Título: *"Comunhão dos irmãos sobre [card]"* ou *"Comunhão"*
-- Botão "Criar partilha" (só em Explorar)
+- Composer de Explorar ou contextual ("Partilha o teu entendimento...")
 - Filtros: *Mais recente / Mais amados / Que eu amei*
 - Filtro de área (só em Explorar): *Todas as categorias / Ensinamentos / Letras de canções / Entendimentos*.
 - A categoria combina-se com a ordenação; cada combinação tem uma chave de consulta e de cache por conta.
-- As partilhas locais pendentes aparecem apenas em Mais recente e na categoria correspondente.
+- As partilhas locais pendentes aparecem apenas em Mais recente, na categoria e no contexto correspondentes. O componente `CommunionFeed` é comum a Explorar e ao detalhe.
+- As chaves das páginas contextuais incluem `slug:<slug>` no campo de contexto (distinto dos UUID legados). A confirmação de publicação actualiza as primeiras páginas recentes compatíveis que já estavam guardadas; não inventa páginas sem cache.
 - A paginação conserva os filtros e elimina IDs repetidos na apresentação; uma página sem itens visíveis não impede carregar a próxima.
 - Uma combinação ainda não guardada offline apresenta um erro de disponibilidade, distinto de um feed vazio.
 - Lista de `PostCard`:

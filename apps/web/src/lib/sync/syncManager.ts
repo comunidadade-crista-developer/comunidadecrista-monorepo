@@ -1,11 +1,12 @@
-import type { SyncOperation } from '@comunidade/shared';
+import { CreatePostResponse, type SyncOperation } from '@comunidade/shared';
 import { ApiError } from '../api/client';
 import { getActiveOwnerId } from '../auth/sessionOwner';
 import { ownedOutbox } from '../db/ownedOutbox';
 import { postSync } from '../api/sync';
 import { db, type OutboxOp } from '../db/dexie';
 import { useSyncStore } from '../stores/syncStore';
-import { reconcilePostCache } from '../db/reconcilePostCache';
+import { recordUnderstanding } from '../db/confirmedUnderstanding';
+import { reconcileCreatedPost, reconcilePostCache } from '../db/reconcilePostCache';
 import { interactionTarget, settledPostEffect } from './postEffects';
 import { recoverInterruptedOps, withOutboxLock } from './outboxRecovery';
 import {
@@ -354,8 +355,16 @@ class SyncManager {
 
   private async markSynced(op: OutboxOp, result: unknown): Promise<void> {
     const effect = settledPostEffect(op, 'applied', result);
-    await db.transaction('rw', db.outbox, db.feeds, async () => {
+    await db.transaction('rw', db.outbox, db.feeds, db.studyProgress, async () => {
       if (effect && op.ownerId) await reconcilePostCache(op.ownerId, effect);
+      const creation = op.type === 'post.create' ? CreatePostResponse.safeParse(result) : undefined;
+      const post = creation?.success ? creation.data.post : undefined;
+      if (op.ownerId && post?.isMine) {
+        if (post.status === 'published') await reconcileCreatedPost(op.ownerId, post);
+        if (post.category === 'entendimento' && post.gospelCardSlug) {
+          await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.status === 'published', post.status === 'pending_review');
+        }
+      }
       await db.outbox.update(op.id, { status: 'synced', updatedAt: Date.now(), lastError: undefined });
     });
   }

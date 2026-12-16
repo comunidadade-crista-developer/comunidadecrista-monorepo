@@ -10,6 +10,7 @@ import {
   PostIdParams,
   ReportRequest,
   ReportResponse,
+  StudyParticipationResponse,
 } from "@comunidade/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -20,6 +21,7 @@ import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
 import type { FeedCache } from "../cache/feed-cache.js";
 import type { Database } from "../db/client.js";
 import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
+import { cardsRepo } from "../repositories/cards.js";
 import { usersRepo } from "../repositories/users.js";
 import { decorateForViewer } from "../services/feed-view.js";
 import { presentOne, presentPosts } from "../services/post-presenter.js";
@@ -95,7 +97,16 @@ export async function postsRoutes(
       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
       if (!rl.allowed) return tooMany(reply, rl);
 
-      const { gospelCardId, category, filter, cursor, limit } = request.query;
+      const { gospelCardSlug, category, filter, cursor, limit } = request.query;
+      if (filter === "liked" && !viewerId) {
+        return sendError(reply, 401, "missing_token");
+      }
+      let gospelCardId = request.query.gospelCardId;
+      if (gospelCardSlug) {
+        const card = await cardsRepo(db).findBySlug(gospelCardSlug);
+        if (!card) return reply.code(200).send({ posts: [], nextCursor: null });
+        gospelCardId = card.id;
+      }
 
       try {
         // CodeQL js/user-controlled-bypass: falso positivo. `filter` só escolhe QUE lista devolver;
@@ -150,6 +161,32 @@ export async function postsRoutes(
         }
         throw err;
       }
+    },
+  );
+
+  f.get(
+    "/posts/study-participation",
+    {
+      preValidation: authPre,
+      schema: {
+        response: {
+          200: StudyParticipationResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const viewerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await users.findById(viewerId);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt) {
+        return sendError(reply, 403, "account_inactive");
+      }
+      return reply.code(200).send({ cards: await posts.studyParticipation(viewerId) });
     },
   );
 

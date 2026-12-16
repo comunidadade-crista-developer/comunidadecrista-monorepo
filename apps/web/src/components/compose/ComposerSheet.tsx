@@ -55,8 +55,8 @@ export function ComposerSheet() {
     setErrors({});
 
     const parsed = CreatePostRequest.safeParse({
-      category,
-      title,
+      category: prefill?.gospelCardSlug ? 'entendimento' : category,
+      title: prefill?.gospelCardSlug ? prefill.title ?? title : title,
       content,
       gospelCardSlug: prefill?.gospelCardSlug,
     });
@@ -148,7 +148,11 @@ export function ComposerSheet() {
           </span>
         </div>
 
-        <div>
+        {prefill?.gospelCardSlug ? (
+          <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+            Entendimento sobre: {prefill.title ?? prefill.gospelCardSlug}
+          </p>
+        ) : <div>
           <label className="text-[length:var(--fs-sm)] font-medium mb-1 block">
             Categoria
           </label>
@@ -169,11 +173,12 @@ export function ComposerSheet() {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         <Input
           label="Título"
-          value={title}
+          value={prefill?.gospelCardSlug ? prefill.title ?? title : title}
+          readOnly={Boolean(prefill?.gospelCardSlug && prefill.title)}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={POST_TITLE_MAX}
           error={errors.title}

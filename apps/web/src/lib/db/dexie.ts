@@ -22,6 +22,8 @@ export interface ReadState {
 
 export interface StudyProgress extends ReadState {
   ownerId: string;
+  confirmedUnderstanding?: boolean;
+  understandingInReview?: boolean;
 }
 
 export type OutboxOpType =

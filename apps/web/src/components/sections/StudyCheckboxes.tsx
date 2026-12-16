@@ -1,4 +1,4 @@
-import { Check, PenLine } from 'lucide-react';
+import { Check, Clock, PenLine } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
@@ -7,7 +7,8 @@ export interface StudyCheckboxesProps {
   read: boolean;
   understood: boolean;
   onReadChange: (v: boolean) => void;
-  onUnderstoodChange: (v: boolean) => void;
+  pending?: boolean;
+  inReview?: boolean;
 }
 
 export function StudyCheckboxes({
@@ -15,7 +16,8 @@ export function StudyCheckboxes({
   read,
   understood,
   onReadChange,
-  onUnderstoodChange,
+  pending = false,
+  inReview = false,
 }: StudyCheckboxesProps) {
   return (
     <div className="flex flex-col gap-2">
@@ -26,13 +28,10 @@ export function StudyCheckboxes({
         icon={<Check size={14} aria-hidden />}
         label="Lido"
       />
-      <Checkbox
-        disabled={disabled}
-        checked={understood}
-        onChange={onUnderstoodChange}
-        icon={<PenLine size={14} aria-hidden />}
-        label="Deixou entendimento"
-      />
+      <div role="status" aria-busy={disabled} data-testid="understanding-status" className="flex items-center gap-2 min-h-11 text-[length:var(--fs-sm)]">
+        {understood ? <Check size={20} aria-hidden className="text-[color:var(--color-primary)]" /> : pending ? <Clock size={20} aria-hidden /> : <PenLine size={20} aria-hidden />}
+        {disabled ? 'A carregar progresso…' : understood ? 'Deixou entendimento' : pending ? 'Entendimento a sincronizar' : inReview ? 'Entendimento em revisão' : 'Ainda não deixou entendimento'}
+      </div>
     </div>
   );
 }
@@ -57,7 +56,7 @@ function Checkbox({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 bg-transparent text-left select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+      className="inline-flex min-h-11 items-center gap-2 bg-transparent text-left select-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <span
         aria-hidden

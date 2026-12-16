@@ -1,4 +1,4 @@
-import { ListPostsResponse } from '@comunidade/shared';
+import { ListPostsResponse, StudyParticipationResponse } from '@comunidade/shared';
 import type { z } from 'zod';
 import { apiRequest } from './client';
 
@@ -10,6 +10,7 @@ export interface FetchPostsParams {
   filter?: PostFilter;
   category?: PostCategory;
   gospelCardId?: string;
+  gospelCardSlug?: string;
   cursor?: string;
   limit?: number;
 }
@@ -28,6 +29,7 @@ export async function fetchPosts(
   if (params.filter) search.set('filter', params.filter);
   if (params.category) search.set('category', params.category);
   if (params.gospelCardId) search.set('gospelCardId', params.gospelCardId);
+  if (params.gospelCardSlug) search.set('gospelCardSlug', params.gospelCardSlug);
   if (params.cursor) search.set('cursor', params.cursor);
   if (params.limit) search.set('limit', String(params.limit));
 
@@ -35,6 +37,13 @@ export async function fetchPosts(
   return apiRequest(`/posts${qs ? `?${qs}` : ''}`, {
     schema: ListPostsResponse,
     expectedOwnerId,
+    signal,
+  });
+}
+export function fetchStudyParticipation(ownerId: string, signal: AbortSignal) {
+  return apiRequest('/posts/study-participation', {
+    schema: StudyParticipationResponse,
+    expectedOwnerId: ownerId,
     signal,
   });
 }

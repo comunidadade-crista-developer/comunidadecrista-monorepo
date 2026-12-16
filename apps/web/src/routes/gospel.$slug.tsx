@@ -1,4 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { useState } from 'react';
+import { CommunionFeed } from '@/components/content/CommunionFeed';
+import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
 import { ArrowLeft } from 'lucide-react';
 import { RequireAuth } from '@/lib/auth/RequireAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -18,14 +21,16 @@ function StudyPageGuarded() {
   const { slug } = Route.useParams();
   return (
     <RequireAuth>
-      <StudyPage slug={slug} />
+      <StudyPage key={slug} slug={slug} />
     </RequireAuth>
   );
 }
 
 function StudyPage({ slug }: { slug: string }) {
   const { data: card, isLoading, isError, refetch } = useCard(slug);
-  const { read, understood, setRead, setUnderstood, isLoading: progressLoading } = useReadState(slug);
+  const { read, understood, inReview, setRead, isLoading: progressLoading } = useReadState(slug);
+  const [tab, setTab] = useState<'study' | 'community'>('study');
+  const pending = usePendingPosts().some((p) => p.post.gospelCardSlug === slug && p.post.category === 'entendimento' && (p.status === 'pending' || p.status === 'syncing'));
   const openComposer = useComposerStore((s) => s.open);
   
   return (
@@ -49,6 +54,11 @@ function StudyPage({ slug }: { slug: string }) {
           <>
             <h1 className="font-serif text-[length:var(--fs-3xl)]">{card.title}</h1>
 
+            <div role="group" aria-label="Vista do ensinamento" className="grid grid-cols-2 gap-2">
+              <button type="button" aria-pressed={tab === 'study'} onClick={() => setTab('study')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Ensinamento</button>
+              <button type="button" aria-pressed={tab === 'community'} onClick={() => setTab('community')} className="min-h-11 rounded border border-[color:var(--color-border)] aria-pressed:bg-[color:var(--color-surface-2)]">Comunhão</button>
+            </div>
+            {tab === 'community' ? <CommunionFeed slug={card.slug} title={card.title} /> : <>
             <Card className="flex flex-col gap-4">
               <section>
                 <h2 className="font-semibold mb-2">Leia os versículos</h2>
@@ -73,7 +83,8 @@ function StudyPage({ slug }: { slug: string }) {
                   read={read}
                   understood={understood}
                   onReadChange={setRead}
-                  onUnderstoodChange={setUnderstood}
+                  pending={pending}
+                  inReview={inReview}
                 />
               </section>
             </Card>
@@ -81,21 +92,23 @@ function StudyPage({ slug }: { slug: string }) {
             <div className="flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  openComposer({ gospelCardSlug: card.slug, title: card.title })
-                }
+                onClick={() => {
+                  setTab('community');
+                  openComposer({ gospelCardSlug: card.slug, title: card.title });
+                }}
                 className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
               >
                 Deixar o teu entendimento
               </button>
-              <Link
-                to="/explore"
-                search={{ gospelCardId: card.slug } as never}
+              <button
+                type="button"
+                onClick={() => setTab('community')}
                 className="inline-flex items-center justify-center h-11 px-5 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium"
               >
                 Ler os entendimentos dos irmãos
-              </Link>
+              </button>
             </div>
+            </>}
           </>
         )}
       </div>
