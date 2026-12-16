@@ -72,7 +72,7 @@ function sync(a: App, token: string, operations: unknown[]) {
 
 async function flush(): Promise<void> {
   if (!redis) return;
-  for (const pattern of ["cc:v1:feed:*", "rl:*"]) {
+  for (const pattern of ["cc:v1:feed:*", "cc:v1:cards:*", "rl:*"]) {
     const keys = await redis.keys(pattern);
     if (keys.length > 0) await redis.del(...keys);
   }
@@ -165,7 +165,7 @@ describe("POST /sync", () => {
       likesCount: 1,
       isLiked: true,
     });
-    expect(first.body.results[2].result).toEqual({ outcome: "created" });
+    expect(first.body.results[2].result).toEqual({ outcome: "created", viewerReportStatus: "open" });
     expect(first.body.results[0].result).not.toHaveProperty("replayed");
 
     const second = await sync(app, me.token, batch);
@@ -192,7 +192,7 @@ describe("POST /sync", () => {
     const r1 = await sync(app, reporter.token, [unreport]);
     expect(r1.body.results[0]).toMatchObject({
       status: "applied",
-      result: { withdrawn: true },
+      result: { withdrawn: true, viewerReportStatus: "withdrawn" },
     });
     const r2 = await sync(app, reporter.token, [
       { ...unreport, op_id: uuid() },

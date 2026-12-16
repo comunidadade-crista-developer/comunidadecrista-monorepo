@@ -1,4 +1,4 @@
-import type { PostPublic } from '@comunidade/shared';
+import type { Post } from '@/lib/api/posts';
 import { Avatar } from '../Avatar';
 import { Badge } from '../Badge';
 import { Card } from '../Card';
@@ -28,7 +28,7 @@ function formatRelative(iso: string): string {
 }
 
 export interface PostCardProps {
-  post: PostPublic;
+  post: Post;
   showStatus?: boolean;
   readOnly?: boolean;
   onLike?: () => void;
@@ -60,7 +60,7 @@ export function PostCard({
             {formatRelative(post.createdAt)}
           </p>
         </div>
-        {!readOnly && <PostMenu isMine={post.isMine} onDelete={onDelete} />}
+        {!readOnly && <PostMenu post={post} onDelete={onDelete} />}
       </header>
 
       <div>

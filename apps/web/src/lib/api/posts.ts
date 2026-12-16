@@ -2,7 +2,7 @@ import { ListPostsResponse } from '@comunidade/shared';
 import type { z } from 'zod';
 import { apiRequest } from './client';
 
-export type Post = z.infer<typeof ListPostsResponse>['posts'][number];
+export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
 export type PostFilter = 'recent' | 'top' | 'liked';
 export type PostCategory = 'entendimento' | 'ensinamento' | 'letra_cancao';
 

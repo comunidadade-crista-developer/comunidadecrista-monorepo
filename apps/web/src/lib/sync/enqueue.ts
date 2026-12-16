@@ -1,6 +1,7 @@
 import type { Post } from '../api/posts';
 import { getActiveOwnerId } from '../auth/sessionOwner';
 import { db, type OutboxOpType } from '../db/dexie';
+import { ownedOutbox } from '../db/ownedOutbox';
 import { syncManager } from './syncManager';
 import { makeOutboxOp } from './outboxHelpers';
 
@@ -17,7 +18,21 @@ export async function enqueueOp(params: EnqueueParams): Promise<string> {
     throw new Error('Sessão alterada. Inicia sessão novamente.');
   }
   const op = makeOutboxOp(params);
-  await db.outbox.put(op);
+  if (params.type === 'post.report' || params.type === 'post.unreport') {
+    // Duas abas podem abrir o mesmo menu antes de a live query actualizar.
+    await db.transaction('rw', db.outbox, async () => {
+      if (getActiveOwnerId() !== params.ownerId) throw new Error('Sessão alterada.');
+      const pending = await ownedOutbox(params.ownerId).filter((entry) =>
+        (entry.type === 'post.report' || entry.type === 'post.unreport') &&
+        entry.payload.postId === params.payload.postId &&
+        (entry.status === 'pending' || entry.status === 'syncing'),
+      ).first();
+      if (pending) throw new Error('Pedido de denúncia já pendente.');
+      await db.outbox.put(op);
+    });
+  } else {
+    await db.outbox.put(op);
+  }
   void syncManager.syncNow();
   return op.id;
 }

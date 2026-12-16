@@ -1,0 +1,58 @@
+# Infraestrutura exclusivamente descartável. Não usa volumes nem portas de dev.
+name: comunidade-test
+services:
+  postgres-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: comunidade
+      POSTGRES_PASSWORD: comunidade_test
+      POSTGRES_DB: comunidade_test
+    ports:
+      - "127.0.0.1:5431:5432"
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U comunidade -d comunidade_test"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  redis-test:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6381:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  postgres-e2e:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: comunidade_e2e
+      POSTGRES_PASSWORD: comunidade_e2e
+      POSTGRES_DB: comunidade_e2e
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_e2e_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U comunidade_e2e -d comunidade_e2e"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  redis-e2e:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6382:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_test_data:
+  postgres_e2e_data:

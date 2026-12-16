@@ -3,6 +3,7 @@ import type { Executor } from "../db/client.js";
 import type { Post, User } from "../db/schema.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { postLikesRepo } from "../repositories/posts.js";
+import { reportsRepo } from "../repositories/reports.js";
 import { usersRepo } from "../repositories/users.js";
 
 /**
@@ -24,8 +25,8 @@ function visibleAuthor(
 
 /**
  * Converte posts da base de dados no formato público. Corre na mesma ligação/transacção
- * que o chamador (`exec`) e faz no máximo 3 consultas por página, seja qual for o tamanho:
- * autores, cards e (se houver `viewerId`) likes do espectador.
+ * que o chamador (`exec`) e faz no máximo 4 consultas por página, seja qual for o tamanho:
+ * autores, cards e (se houver `viewerId`) likes e denúncias do espectador.
  */
 export async function presentPosts(
   posts: Post[],
@@ -50,20 +51,22 @@ export async function presentPosts(
     ),
   ];
 
-  const [authors, cards, likedIds] = await Promise.all([
-    usersRepo(exec).findManyByIds(authorIds),
-    cardsRepo(exec).findByIds(cardIds),
-    viewerId
-      ? postLikesRepo(exec).findLikedPostIds(
-          viewerId,
-          posts.map((p) => p.id),
-        )
-      : Promise.resolve<string[]>([]),
-  ]);
+  // O executor pode ser uma transacção com uma única ligação pg.
+  // Não executar consultas concorrentes nessa ligação.
+  const authors = await usersRepo(exec).findManyByIds(authorIds);
+  const cards = await cardsRepo(exec).findByIds(cardIds);
+  const postIds = posts.map((p) => p.id);
+  const likedIds = viewerId
+    ? await postLikesRepo(exec).findLikedPostIds(viewerId, postIds)
+    : [];
+  const viewerReports = viewerId
+    ? await reportsRepo(exec).findViewerStatuses(viewerId, postIds)
+    : [];
 
   const authorById = new Map(authors.map((a) => [a.id, a]));
   const slugByCardId = new Map(cards.map((c) => [c.id, c.slug]));
   const liked = new Set(likedIds);
+  const reportById = new Map(viewerReports.map((r) => [r.postId, r.status]));
 
   return posts.map((p) => ({
     id: p.id,
@@ -73,6 +76,7 @@ export async function presentPosts(
     status: p.status,
     likesCount: p.likesCount,
     isLiked: liked.has(p.id),
+    ...(viewerId ? { viewerReportStatus: reportById.get(p.id) ?? null } : {}),
     isMine: viewerId !== undefined && p.authorId === viewerId,
     author: visibleAuthor(
       p,

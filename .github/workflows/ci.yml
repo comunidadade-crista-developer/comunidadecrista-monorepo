@@ -27,7 +27,7 @@ jobs:
           POSTGRES_PASSWORD: comunidade_test
           POSTGRES_DB: comunidade_test
         ports:
-          - 5432:5432
+          - 5431:5432
         options: >-
           --health-cmd "pg_isready -U comunidade -d comunidade_test"
           --health-interval 5s
@@ -37,7 +37,7 @@ jobs:
       redis:
         image: redis:7-alpine
         ports:
-          - 6379:6379
+          - 6381:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -45,8 +45,8 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgres://comunidade:comunidade_test@localhost:5432/comunidade_test
-      REDIS_URL: redis://localhost:6379
+      DATABASE_URL: postgres://comunidade:comunidade_test@127.0.0.1:5431/comunidade_test
+      REDIS_URL: redis://127.0.0.1:6381
       NODE_ENV: test
 
     steps:

@@ -1,22 +1,17 @@
-import "dotenv/config";
 import { sql } from "drizzle-orm";
 import type { Pool } from "pg";
 import { createDb, type Database } from "../../src/db/client.js";
 import { runMigrations } from "../../src/db/migrate.js";
+import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
 
 type Instance = { db: Database; pool: Pool };
 let instance: Instance | null = null;
 
 export async function getTestDb(): Promise<Database> {
+  assertTestDatabase();
   if (!instance) {
-    const url = process.env.DATABASE_URL;
-    if (!url) {
-      throw new Error(
-        "DATABASE_URL não definido. Cria apps/api/.env (copia de .env.example) ou define a variável no ambiente.",
-      );
-    }
-    await runMigrations(url);
-    instance = createDb(url);
+    await runMigrations(TEST_DATABASE_URL);
+    instance = createDb(TEST_DATABASE_URL);
   }
   return instance.db;
 }

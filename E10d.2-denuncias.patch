@@ -1,0 +1,735 @@
+diff --git a/apps/api/src/repositories/reports.ts b/apps/api/src/repositories/reports.ts
+index 2f86fee..5d70488 100644
+--- a/apps/api/src/repositories/reports.ts
++++ b/apps/api/src/repositories/reports.ts
+@@ -1,4 +1,4 @@
+-import { and, count, desc, eq, lte, sql } from "drizzle-orm";
++import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
+ import type { ReportCategory, ReportSeverity } from "@comunidade/shared";
+ import type { DbTransaction, Executor } from "../db/client.js";
+ import { moderationLog, posts, reports, users } from "../db/schema.js";
+@@ -100,6 +100,13 @@ export function reportsRepo(db: Executor) {
+       return result[0] ?? null;
+     },
+ 
++    async findViewerStatuses(reporterId: string, postIds: string[]) {
++      if (postIds.length === 0) return [];
++      return db.select({ postId: reports.postId, status: reports.status })
++        .from(reports)
++        .where(and(eq(reports.reporterId, reporterId), inArray(reports.postId, postIds)));
++    },
++
+     async findByPostAndReporter(
+       postId: string,
+       reporterId: string,
+diff --git a/apps/api/src/routes/sync.ts b/apps/api/src/routes/sync.ts
+index 7eb023a..d7e381e 100644
+--- a/apps/api/src/routes/sync.ts
++++ b/apps/api/src/routes/sync.ts
+@@ -180,17 +180,19 @@ export async function syncRoutes(
+           op.payload.reason,
+         );
+         if (!r.ok) return fromFailure(op.op_id, r);
++        const report = await reportsRepo(db).findByPostAndReporter(op.payload.postId, userId);
+         return done(
+           op.op_id,
+           !r.data.changed,
+-          { outcome: r.data.outcome },
++          { outcome: r.data.outcome, ...(report ? { viewerReportStatus: report.status } : {}) },
+           r.data.escalated,
+         );
+       }
+       case "post.unreport": {
+         const r = await unreportPostService(deps, userId, op.payload.postId);
+         if (!r.ok) return fromFailure(op.op_id, r);
+-        return done(op.op_id, !r.data.changed, { withdrawn: true });
++        const report = await reportsRepo(db).findByPostAndReporter(op.payload.postId, userId);
++        return done(op.op_id, !r.data.changed, { withdrawn: true, ...(report ? { viewerReportStatus: report.status } : {}) });
+       }
+     }
+   }
+diff --git a/apps/api/src/services/feed-view.ts b/apps/api/src/services/feed-view.ts
+index 7a7d575..bb6b7a5 100644
+--- a/apps/api/src/services/feed-view.ts
++++ b/apps/api/src/services/feed-view.ts
+@@ -1,6 +1,7 @@
+ import type { PostPublic } from "@comunidade/shared";
+ import type { Executor } from "../db/client.js";
+ import type { FeedPage } from "../cache/feed-cache.js";
++import { reportsRepo } from "../repositories/reports.js";
+ import { postLikesRepo } from "../repositories/posts.js";
+ 
+ export async function decorateForViewer(
+@@ -9,15 +10,18 @@ export async function decorateForViewer(
+   exec: Executor,
+ ): Promise<PostPublic[]> {
+   if (!viewerId || page.posts.length === 0) return [...page.posts];
+-  const states = await postLikesRepo(exec).findViewerLikeStates(
+-    viewerId,
+-    page.posts.map((p) => p.id),
+-  );
++  const ids = page.posts.map((p) => p.id);
++  const [states, reports] = await Promise.all([
++    postLikesRepo(exec).findViewerLikeStates(viewerId, ids),
++    reportsRepo(exec).findViewerStatuses(viewerId, ids),
++  ]);
++  const reportById = new Map(reports.map((r) => [r.postId, r.status]));
+   const byId = new Map(states.map((state) => [state.postId, state]));
+   return page.posts.map((p, i) => ({
+     ...p,
+     likesCount: byId.get(p.id)?.likesCount ?? p.likesCount,
+     isLiked: byId.get(p.id)?.isLiked ?? false,
+     isMine: page.authorIds[i] === viewerId,
++    viewerReportStatus: reportById.get(p.id) ?? null,
+   }));
+ }
+diff --git a/apps/api/src/services/post-presenter.ts b/apps/api/src/services/post-presenter.ts
+index c4417cc..3a4df20 100644
+--- a/apps/api/src/services/post-presenter.ts
++++ b/apps/api/src/services/post-presenter.ts
+@@ -3,6 +3,7 @@ import type { Executor } from "../db/client.js";
+ import type { Post, User } from "../db/schema.js";
+ import { cardsRepo } from "../repositories/cards.js";
+ import { postLikesRepo } from "../repositories/posts.js";
++import { reportsRepo } from "../repositories/reports.js";
+ import { usersRepo } from "../repositories/users.js";
+ 
+ /**
+@@ -24,7 +25,7 @@ function visibleAuthor(
+ 
+ /**
+  * Converte posts da base de dados no formato público. Corre na mesma ligação/transacção
+- * que o chamador (`exec`) e faz no máximo 3 consultas por página, seja qual for o tamanho:
++ * que o chamador (`exec`) e faz no máximo 4 consultas por página, seja qual for o tamanho:
+  * autores, cards e (se houver `viewerId`) likes do espectador.
+  */
+ export async function presentPosts(
+@@ -50,7 +51,7 @@ export async function presentPosts(
+     ),
+   ];
+ 
+-  const [authors, cards, likedIds] = await Promise.all([
++  const [authors, cards, likedIds, viewerReports] = await Promise.all([
+     usersRepo(exec).findManyByIds(authorIds),
+     cardsRepo(exec).findByIds(cardIds),
+     viewerId
+@@ -59,11 +60,13 @@ export async function presentPosts(
+           posts.map((p) => p.id),
+         )
+       : Promise.resolve<string[]>([]),
++    viewerId ? reportsRepo(exec).findViewerStatuses(viewerId, posts.map((p) => p.id)) : [],
+   ]);
+ 
+   const authorById = new Map(authors.map((a) => [a.id, a]));
+   const slugByCardId = new Map(cards.map((c) => [c.id, c.slug]));
+   const liked = new Set(likedIds);
++  const reportById = new Map(viewerReports.map((r) => [r.postId, r.status]));
+ 
+   return posts.map((p) => ({
+     id: p.id,
+@@ -73,6 +76,7 @@ export async function presentPosts(
+     status: p.status,
+     likesCount: p.likesCount,
+     isLiked: liked.has(p.id),
++    ...(viewerId ? { viewerReportStatus: reportById.get(p.id) ?? null } : {}),
+     isMine: viewerId !== undefined && p.authorId === viewerId,
+     author: visibleAuthor(
+       p,
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index d383096..ee87f1d 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -527,6 +527,25 @@ describe("denúncias", () => {
+     expect((await send()).body).toEqual({ outcome: "duplicate" });
+   });
+ 
++  it("estado da denúncia no feed é privado e actualizado sem esperar pela cache", async () => {
++    const author = await account();
++    const reporter = await account();
++    const post = await makePost(author.user.id);
++    const read = async (token?: string) => {
++      const req = request(app.server).get("/posts");
++      const res = await (token ? req.set(bearer(token)) : req);
++      expect(res.status).toBe(200);
++      return res.body.posts.find((p: { id: string }) => p.id === post.id);
++    };
++    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: null });
++    expect((await request(app.server).post(`/posts/${post.id}/report`).set(bearer(reporter.token)).send({ category: "spam" })).status).toBe(200);
++    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "open" });
++    expect(await read(author.token)).toMatchObject({ viewerReportStatus: null });
++    expect(await read()).not.toHaveProperty("viewerReportStatus");
++    expect((await request(app.server).delete(`/posts/${post.id}/report`).set(bearer(reporter.token))).status).toBe(200);
++    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "withdrawn" });
++  });
++
+   it("retirar sem nunca ter denunciado → 404", async () => {
+     const author = await account();
+     const reporter = await account();
+diff --git a/apps/api/test/routes/sync.test.ts b/apps/api/test/routes/sync.test.ts
+index cfc0bc1..ba93fda 100644
+--- a/apps/api/test/routes/sync.test.ts
++++ b/apps/api/test/routes/sync.test.ts
+@@ -165,7 +165,7 @@ describe("POST /sync", () => {
+       likesCount: 1,
+       isLiked: true,
+     });
+-    expect(first.body.results[2].result).toEqual({ outcome: "created" });
++    expect(first.body.results[2].result).toEqual({ outcome: "created", viewerReportStatus: "open" });
+     expect(first.body.results[0].result).not.toHaveProperty("replayed");
+ 
+     const second = await sync(app, me.token, batch);
+@@ -192,7 +192,7 @@ describe("POST /sync", () => {
+     const r1 = await sync(app, reporter.token, [unreport]);
+     expect(r1.body.results[0]).toMatchObject({
+       status: "applied",
+-      result: { withdrawn: true },
++      result: { withdrawn: true, viewerReportStatus: "withdrawn" },
+     });
+     const r2 = await sync(app, reporter.token, [
+       { ...unreport, op_id: uuid() },
+diff --git a/apps/web/e2e/report.spec.ts b/apps/web/e2e/report.spec.ts
+new file mode 100644
+index 0000000..d29acd1
+--- /dev/null
++++ b/apps/web/e2e/report.spec.ts
+@@ -0,0 +1,125 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { createTestUser, type TestUser } from './helpers';
++import { signIn, signOut } from './session-helpers';
++
++const apiUrl = process.env.VITE_API_URL ?? 'http://localhost:3000';
++test.describe.configure({ timeout: 120_000 });
++test.use({ baseURL: 'http://localhost:4173' });
++
++async function seed(request: APIRequestContext, user: TestUser) {
++  const title = `Report-${crypto.randomUUID()}`;
++  const response = await request.post(`${apiUrl}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { category: 'entendimento', title, content: 'Partilha para testar denúncias.' },
++  });
++  expect(response.ok()).toBeTruthy();
++  const body = await response.json();
++  expect(body.post.id).toBeTruthy();
++  expect(body.post.status).toBe('published');
++  return { title, id: body.post.id as string };
++}
++
++function card(page: Page, title: string) {
++  return page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++}
++
++async function openFeed(page: Page, user: TestUser, title: string) {
++  await signIn(page, user);
++  await page.goto('/explore');
++  await expect(card(page, title)).toBeVisible({ timeout: 20_000 });
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++}
++
++function nextResult(page: Page, id: string, type: string) {
++  return page.waitForResponse((response) => {
++    const req = response.request();
++    if (req.method() !== 'POST' || new URL(response.url()).pathname !== '/sync') return false;
++    return req.postDataJSON().operations.some((op: { type: string; payload: { postId?: string } }) =>
++      op.type === type && op.payload.postId === id);
++  }, { timeout: 45_000 }).then(async (response) => {
++    expect(response.ok()).toBeTruthy();
++    const op = response.request().postDataJSON().operations.find((entry: { type: string; payload: { postId?: string } }) =>
++      entry.type === type && entry.payload.postId === id);
++    const body = await response.json();
++    return body.results.find((entry: { op_id: string }) => entry.op_id === op.op_id);
++  });
++}
++
++async function state(page: Page, id: string, type: string) {
++  return page.evaluate(({ id, type }) => new Promise<string | undefined>((resolve, reject) => {
++    const open = indexedDB.open('comunidade-crista');
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const db = open.result;
++      const tx = db.transaction('outbox', 'readonly');
++      const req = tx.objectStore('outbox').getAll();
++      tx.oncomplete = () => { db.close(); resolve(req.result.find((op) => op.type === type && op.payload?.postId === id)?.status); };
++      tx.onabort = () => { db.close(); reject(tx.error); };
++    };
++  }), { id, type });
++}
++
++async function menu(page: Page, title: string) {
++  await card(page, title).getByRole('button', { name: 'Menu da partilha' }).click();
++}
++
++test('denúncia offline persiste e retirada definitiva também sincroniza offline', async ({ page, context, request }) => {
++  const author = await createTestUser();
++  const reader = await createTestUser();
++  const post = await seed(request, author);
++  await openFeed(page, reader, post.title);
++  await context.setOffline(true);
++  await menu(page, post.title);
++  await page.getByRole('menuitem', { name: 'Denunciar', exact: true }).click();
++  const dialog = page.getByRole('dialog', { name: 'Porque denuncias esta partilha?' });
++  await dialog.getByRole('radio', { name: 'Outro motivo' }).check();
++  await expect(dialog.getByRole('button', { name: 'Denunciar' })).toBeDisabled();
++  await dialog.getByRole('textbox', { name: /Motivo/ }).fill('Motivo para teste de denúncia.');
++  await dialog.getByRole('button', { name: 'Denunciar' }).click();
++  await expect(dialog).not.toBeVisible();
++  await expect.poll(() => state(page, post.id, 'post.report')).toBe('pending');
++  await page.reload();
++  await expect(card(page, post.title)).toBeVisible();
++  await menu(page, post.title);
++  await expect(page.getByRole('menuitem', { name: 'Denúncia a sincronizar' })).toBeDisabled();
++  await page.keyboard.press('Escape');
++  const report = nextResult(page, post.id, 'post.report');
++  await context.setOffline(false);
++  expect(await report).toMatchObject({ status: 'applied', result: { outcome: 'created', viewerReportStatus: 'open' } });
++  await expect.poll(() => state(page, post.id, 'post.report')).toBe('synced');
++  await context.setOffline(true);
++  await page.reload();
++  await expect(card(page, post.title)).toBeVisible();
++  await menu(page, post.title);
++  await page.getByRole('menuitem', { name: 'Cancelar denúncia' }).click();
++  await page.getByRole('dialog', { name: 'Cancelar denúncia?' }).getByRole('button', { name: 'Retirar denúncia' }).click();
++  await expect.poll(() => state(page, post.id, 'post.unreport')).toBe('pending');
++  const withdrawal = nextResult(page, post.id, 'post.unreport');
++  await context.setOffline(false);
++  expect(await withdrawal).toMatchObject({ status: 'applied', result: { withdrawn: true, viewerReportStatus: 'withdrawn' } });
++  await expect.poll(() => state(page, post.id, 'post.unreport')).toBe('synced');
++  await context.setOffline(true);
++  await page.reload();
++  await expect(card(page, post.title)).toBeVisible();
++  await menu(page, post.title);
++  await expect(page.getByRole('menuitem', { name: 'Denúncia retirada' })).toBeDisabled();
++  await expect(page.getByRole('menuitem', { name: 'Denunciar', exact: true })).toHaveCount(0);
++});
++
++test('cancelar formulário não cria denúncia e autor não pode denunciar', async ({ page, request }) => {
++  const author = await createTestUser();
++  const reader = await createTestUser();
++  const post = await seed(request, author);
++  await openFeed(page, reader, post.title);
++  await menu(page, post.title);
++  await page.getByRole('menuitem', { name: 'Denunciar', exact: true }).click();
++  const dialog = page.getByRole('dialog', { name: 'Porque denuncias esta partilha?' });
++  await dialog.getByRole('radio', { name: 'Spam ou publicidade' }).check();
++  await dialog.getByRole('button', { name: 'Cancelar' }).click();
++  expect(await state(page, post.id, 'post.report')).toBeUndefined();
++  await signOut(page);
++  await openFeed(page, author, post.title);
++  await menu(page, post.title);
++  await expect(page.getByRole('menuitem', { name: 'Denunciar', exact: true })).toHaveCount(0);
++  await expect(page.getByRole('menuitem', { name: 'Apagar' })).toBeVisible();
++});
+diff --git a/apps/web/src/components/SyncNotifications.tsx b/apps/web/src/components/SyncNotifications.tsx
+index d3b2a20..c35e37e 100644
+--- a/apps/web/src/components/SyncNotifications.tsx
++++ b/apps/web/src/components/SyncNotifications.tsx
+@@ -8,12 +8,21 @@ import { syncManager } from '@/lib/sync/syncManager';
+ export function SyncNotifications() {
+   const { push } = useToast();
+   useEffect(() => syncManager.subscribe((event) => {
++    if (event.type === 'op.applied' && event.op.ownerId === getActiveOwnerId()) {
++      if (event.op.type === 'post.report') {
++        const outcome = (event.result as { outcome?: string } | undefined)?.outcome;
++        push('success', outcome === 'duplicate' ? 'Já denunciaste esta partilha.' : 'Denúncia registada. Obrigado.');
++      } else if (event.op.type === 'post.unreport') {
++        push('success', 'Pedido de retirada concluído.');
++      }
++      return;
++    }
+     if (event.type !== 'op.rejected' && event.type !== 'op.failed') return;
+     if (!interactionTarget(event.op)) return;
+     if (event.type === 'op.failed' && event.op.attempts + 1 < MAX_ATTEMPTS) return;
+     if (event.op.ownerId !== getActiveOwnerId()) return;
+     const reason = event.error.code === 'not_found'
+-      ? 'A partilha já não está disponível.'
++      ? event.op.type === 'post.unreport' ? 'Não foi encontrada uma denúncia tua desta partilha.' : 'A partilha já não está disponível.'
+       : event.error.code === 'forbidden'
+         ? 'Não tens permissão para esta acção.'
+         : `Não foi possível sincronizar a acção (${event.error.code}).`;
+diff --git a/apps/web/src/components/sections/PostCard.tsx b/apps/web/src/components/sections/PostCard.tsx
+index 34ee693..eb66674 100644
+--- a/apps/web/src/components/sections/PostCard.tsx
++++ b/apps/web/src/components/sections/PostCard.tsx
+@@ -1,4 +1,4 @@
+-import type { PostPublic } from '@comunidade/shared';
++import type { Post } from '@/lib/api/posts';
+ import { Avatar } from '../Avatar';
+ import { Badge } from '../Badge';
+ import { Card } from '../Card';
+@@ -28,7 +28,7 @@ function formatRelative(iso: string): string {
+ }
+ 
+ export interface PostCardProps {
+-  post: PostPublic;
++  post: Post;
+   showStatus?: boolean;
+   readOnly?: boolean;
+   onLike?: () => void;
+@@ -60,7 +60,7 @@ export function PostCard({
+             {formatRelative(post.createdAt)}
+           </p>
+         </div>
+-        {!readOnly && <PostMenu isMine={post.isMine} onDelete={onDelete} />}
++        {!readOnly && <PostMenu post={post} onDelete={onDelete} />}
+       </header>
+ 
+       <div>
+diff --git a/apps/web/src/components/sections/PostMenu.tsx b/apps/web/src/components/sections/PostMenu.tsx
+index e1dcdc4..8c750fd 100644
+--- a/apps/web/src/components/sections/PostMenu.tsx
++++ b/apps/web/src/components/sections/PostMenu.tsx
+@@ -1,16 +1,24 @@
+ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+-import { MoreHorizontal, Trash2 } from 'lucide-react';
++import { Flag, MoreHorizontal, Trash2 } from 'lucide-react';
+ import { useState } from 'react';
+ import { DeletePostDialog } from './DeletePostDialog';
++import { ReportPostDialog } from './ReportPostDialog';
++import type { Post } from '@/lib/api/posts';
++import { useReportPost } from '@/lib/hooks/mutations/useReportPost';
+ 
+ export interface PostMenuProps {
+-  isMine: boolean;
++  post: Post;
+   onDelete?: () => void;
+ }
+ 
+-export function PostMenu({ isMine, onDelete }: PostMenuProps) {
++export function PostMenu({ post, onDelete }: PostMenuProps) {
++  const { isMine, viewerReportStatus, reportPending } = post;
++  const submitReport = useReportPost(post);
++  const [reportMode, setReportMode] = useState<'report' | 'withdraw' | null>(null);
+   const [confirmOpen, setConfirmOpen] = useState(false);
+-  if (!isMine || !onDelete) return null;
++  if (isMine && !onDelete) return null;
++  const withdraw = viewerReportStatus === 'open';
++  const canReport = viewerReportStatus === null && post.status === 'published';
+ 
+   return (
+     <>
+@@ -31,25 +39,33 @@ export function PostMenu({ isMine, onDelete }: PostMenuProps) {
+             sideOffset={4}
+             className="min-w-[10rem] rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] shadow-[var(--shadow-md)] p-1 animate-fade-in z-50"
+           >
+-            <DropdownMenu.Item
++            {isMine ? <DropdownMenu.Item
+               onSelect={() => setConfirmOpen(true)}
+               className="flex items-center gap-2 min-h-11 px-3 py-2 rounded-[var(--radius-sm)] text-[length:var(--fs-sm)] text-[color:var(--color-danger)] cursor-pointer outline-none focus:bg-[color:var(--color-surface-2)]"
+             >
+               <Trash2 size={14} aria-hidden />
+               Apagar
+-            </DropdownMenu.Item>
++            </DropdownMenu.Item> : <DropdownMenu.Item
++              disabled={reportPending || (!withdraw && !canReport)}
++              onSelect={() => setReportMode(withdraw ? 'withdraw' : 'report')}
++              className="flex items-center gap-2 min-h-11 px-3 py-2 rounded-[var(--radius-sm)] text-[length:var(--fs-sm)] cursor-pointer outline-none focus:bg-[color:var(--color-surface-2)] data-[disabled]:opacity-60"
++            >
++              <Flag size={14} aria-hidden />
++              {reportPending ? 'Denúncia a sincronizar' : withdraw ? 'Cancelar denúncia' : canReport ? 'Denunciar' : viewerReportStatus === 'withdrawn' ? 'Denúncia retirada' : viewerReportStatus ? 'Denúncia encerrada' : 'Denúncia indisponível'}
++            </DropdownMenu.Item>}
+           </DropdownMenu.Content>
+         </DropdownMenu.Portal>
+       </DropdownMenu.Root>
+-      <DeletePostDialog
++      {reportMode && <ReportPostDialog withdraw={reportMode === 'withdraw'} onOpenChange={(open) => { if (!open) setReportMode(null); }} onConfirm={submitReport} />}
++      {isMine && <DeletePostDialog
+         open={confirmOpen}
+         onOpenChange={setConfirmOpen}
+         onConfirm={() => {
+           if (!confirmOpen) return;
+           setConfirmOpen(false);
+-          onDelete();
++          onDelete?.();
+         }}
+-      />
++      />}
+     </>
+   );
+ }
+diff --git a/apps/web/src/components/sections/ReportPostDialog.tsx b/apps/web/src/components/sections/ReportPostDialog.tsx
+new file mode 100644
+index 0000000..fd0a313
+--- /dev/null
++++ b/apps/web/src/components/sections/ReportPostDialog.tsx
+@@ -0,0 +1,55 @@
++import { ReportRequest, REPORT_REASON_MAX, type ReportCategory, type ReportRequest as ReportData } from '@comunidade/shared';
++import { useState } from 'react';
++import { Button } from '../Button';
++import { Dialog } from '../Dialog';
++
++const categories: ReadonlyArray<{ value: ReportCategory; label: string }> = [
++  { value: 'spam', label: 'Spam ou publicidade' },
++  { value: 'off_topic', label: 'Fora do tema' },
++  { value: 'offensive', label: 'Ofensa ou desrespeito' },
++  { value: 'doctrine', label: 'Ensino contrário à Palavra' },
++  { value: 'other', label: 'Outro motivo' },
++];
++
++interface Props {
++  onOpenChange: (open: boolean) => void;
++  onConfirm: (data?: ReportData) => Promise<boolean>;
++  withdraw: boolean;
++}
++
++export function ReportPostDialog({ onOpenChange, onConfirm, withdraw }: Props) {
++  const [category, setCategory] = useState<ReportCategory | null>(null);
++  const [reason, setReason] = useState('');
++  const [busy, setBusy] = useState(false);
++  const parsed = ReportRequest.safeParse({ category, ...(reason.trim() ? { reason } : {}) });
++  async function submit() {
++    if (busy || (!withdraw && !parsed.success)) return;
++    setBusy(true);
++    try {
++      const saved = withdraw ? await onConfirm() : parsed.success && await onConfirm(parsed.data);
++      if (saved) onOpenChange(false);
++    } finally { setBusy(false); }
++  }
++  return (
++    <Dialog open onOpenChange={(open) => { if (!busy) onOpenChange(open); }}
++      title={withdraw ? 'Cancelar denúncia?' : 'Porque denuncias esta partilha?'}
++      description={withdraw ? 'Ao retirar a denúncia, não poderás denunciar novamente esta partilha.' : 'Selecciona o motivo. A denúncia será avaliada pela moderação.'}
++      footer={<>
++        <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>Cancelar</Button>
++        <Button loading={busy} disabled={!withdraw && !parsed.success} onClick={() => void submit()}>{withdraw ? 'Retirar denúncia' : 'Denunciar'}</Button>
++      </>}>
++      {!withdraw && <fieldset disabled={busy} className="flex flex-col gap-2">
++        <legend className="sr-only">Motivo da denúncia</legend>
++        {categories.map((item) => <label key={item.value} className="flex min-h-11 items-center gap-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] px-3 py-2 cursor-pointer">
++          <input type="radio" name="report-category" checked={category === item.value} onChange={() => { setCategory(item.value); setReason(''); }} />
++          <span className="text-[length:var(--fs-sm)]">{item.label}</span>
++        </label>)}
++        {category === 'other' && <label className="flex flex-col gap-2 text-[length:var(--fs-sm)]">
++          Motivo (3–500 caracteres)
++          <textarea required minLength={3} maxLength={REPORT_REASON_MAX} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] p-3" />
++        </label>}
++      </fieldset>}
++      <p className="mt-3 text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Sem ligação, o pedido fica guardado neste dispositivo até ser sincronizado.</p>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/lib/api/posts.ts b/apps/web/src/lib/api/posts.ts
+index f67e3e3..4a479b1 100644
+--- a/apps/web/src/lib/api/posts.ts
++++ b/apps/web/src/lib/api/posts.ts
+@@ -2,7 +2,7 @@ import { ListPostsResponse } from '@comunidade/shared';
+ import type { z } from 'zod';
+ import { apiRequest } from './client';
+ 
+-export type Post = z.infer<typeof ListPostsResponse>['posts'][number];
++export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
+ export type PostFilter = 'recent' | 'top' | 'liked';
+ export type PostCategory = 'entendimento' | 'ensinamento' | 'letra_cancao';
+ 
+diff --git a/apps/web/src/lib/hooks/mutations/useReportPost.ts b/apps/web/src/lib/hooks/mutations/useReportPost.ts
+new file mode 100644
+index 0000000..70080a9
+--- /dev/null
++++ b/apps/web/src/lib/hooks/mutations/useReportPost.ts
+@@ -0,0 +1,29 @@
++import { ReportRequest, type ReportRequest as ReportData } from '@comunidade/shared';
++import { useToast } from '@/components/Toast';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import type { Post } from '@/lib/api/posts';
++import { enqueueOp } from '@/lib/sync/enqueue';
++import { useAuthStore } from '@/lib/stores/authStore';
++
++export function useReportPost(post: Post) {
++  const toast = useToast();
++  const ownerId = useAuthStore((s) => s.user?.id ?? null);
++
++  return async (data?: ReportData): Promise<boolean> => {
++    if (!ownerId || getActiveOwnerId() !== ownerId) return false;
++    if (post.isMine || post.reportPending || (data ? post.viewerReportStatus !== null || post.status !== 'published' : post.viewerReportStatus !== 'open')) {
++      toast.push('error', 'O estado da denúncia mudou. Fecha o formulário e consulta novamente a partilha.');
++      return false;
++    }
++    try {
++      const payload = data ? { postId: post.id, ...ReportRequest.parse(data) } : { postId: post.id };
++      await enqueueOp({ ownerId, type: data ? 'post.report' : 'post.unreport', payload });
++      if (getActiveOwnerId() !== ownerId) return false;
++      toast.push('info', data ? 'Denúncia guardada para envio.' : 'Retirada guardada para envio.');
++      return true;
++    } catch {
++      if (getActiveOwnerId() === ownerId) toast.push('error', 'Não foi possível guardar o pedido.');
++      return false;
++    }
++  };
++}
+diff --git a/apps/web/src/lib/sync/enqueue.ts b/apps/web/src/lib/sync/enqueue.ts
+index 2b2729f..0157873 100644
+--- a/apps/web/src/lib/sync/enqueue.ts
++++ b/apps/web/src/lib/sync/enqueue.ts
+@@ -1,6 +1,7 @@
+ import type { Post } from '../api/posts';
+ import { getActiveOwnerId } from '../auth/sessionOwner';
+ import { db, type OutboxOpType } from '../db/dexie';
++import { ownedOutbox } from '../db/ownedOutbox';
+ import { syncManager } from './syncManager';
+ import { makeOutboxOp } from './outboxHelpers';
+ 
+@@ -17,7 +18,21 @@ export async function enqueueOp(params: EnqueueParams): Promise<string> {
+     throw new Error('Sessão alterada. Inicia sessão novamente.');
+   }
+   const op = makeOutboxOp(params);
+-  await db.outbox.put(op);
++  if (params.type === 'post.report' || params.type === 'post.unreport') {
++    // Duas abas podem abrir o mesmo menu antes de a live query actualizar.
++    await db.transaction('rw', db.outbox, async () => {
++      if (getActiveOwnerId() !== params.ownerId) throw new Error('Sessão alterada.');
++      const pending = await ownedOutbox(params.ownerId).filter((entry) =>
++        (entry.type === 'post.report' || entry.type === 'post.unreport') &&
++        entry.payload.postId === params.payload.postId &&
++        (entry.status === 'pending' || entry.status === 'syncing'),
++      ).first();
++      if (pending) throw new Error('Pedido de denúncia já pendente.');
++      await db.outbox.put(op);
++    });
++  } else {
++    await db.outbox.put(op);
++  }
+   void syncManager.syncNow();
+   return op.id;
+ }
+diff --git a/apps/web/src/lib/sync/postEffects.ts b/apps/web/src/lib/sync/postEffects.ts
+index c3c37e5..e232963 100644
+--- a/apps/web/src/lib/sync/postEffects.ts
++++ b/apps/web/src/lib/sync/postEffects.ts
+@@ -1,19 +1,22 @@
++import { ViewerReportStatus } from '@comunidade/shared';
+ import type { Post } from '../api/posts';
+ import type { OutboxOp } from '../db/dexie';
+ 
+ export type PostEffect = { postId: string; remove: true } | {
+   postId: string; remove: false; isLiked: boolean; likesCount: number;
+-};
++} | { postId: string; remove: false; viewerReportStatus: ViewerReportStatus };
+ 
+ export function interactionTarget(op: OutboxOp): string | undefined {
+-  if (op.type !== 'post.like' && op.type !== 'post.unlike' && op.type !== 'post.delete') return undefined;
++  if (op.type === 'post.create') return undefined;
+   return typeof op.payload.postId === 'string' ? op.payload.postId : undefined;
+ }
+ 
+ export function applyPostEffect(posts: Post[], effect: PostEffect, filter: string): Post[] {
+   return posts.flatMap((post) => {
+     if (post.id !== effect.postId) return [post];
+-    if (effect.remove || (filter === 'liked' && !effect.isLiked)) return [];
++    if (effect.remove) return [];
++    if ('viewerReportStatus' in effect) return [{ ...post, viewerReportStatus: effect.viewerReportStatus }];
++    if (filter === 'liked' && !effect.isLiked) return [];
+     return [{ ...post, isLiked: effect.isLiked, likesCount: effect.likesCount }];
+   });
+ }
+@@ -22,9 +25,13 @@ export function settledPostEffect(op: OutboxOp, outcome: 'applied' | 'rejected',
+   const postId = interactionTarget(op);
+   if (!postId) return undefined;
+   if (outcome === 'rejected') {
+-    return (result as { code?: string } | undefined)?.code === 'not_found' ? { postId, remove: true } : undefined;
++    return op.type !== 'post.unreport' && (result as { code?: string } | undefined)?.code === 'not_found' ? { postId, remove: true } : undefined;
+   }
+   if (op.type === 'post.delete') return { postId, remove: true };
++  if (op.type === 'post.report' || op.type === 'post.unreport') {
++    const parsed = ViewerReportStatus.safeParse((result as { viewerReportStatus?: unknown } | undefined)?.viewerReportStatus);
++    return parsed.success ? { postId, remove: false, viewerReportStatus: parsed.data } : undefined;
++  }
+   const value = result as { isLiked?: unknown; likesCount?: unknown } | undefined;
+   if (typeof value?.isLiked !== 'boolean' || typeof value.likesCount !== 'number') return undefined;
+   return { postId, remove: false, isLiked: value.isLiked, likesCount: value.likesCount };
+@@ -39,6 +46,10 @@ export function projectPendingPosts(posts: Post[], ops: OutboxOp[], filter: stri
+     for (const op of intents) {
+       if (interactionTarget(op) !== post.id) continue;
+       if (op.type === 'post.delete') return [];
++      if (op.type === 'post.report' || op.type === 'post.unreport') {
++        current = { ...current, reportPending: true };
++        continue;
++      }
+       const isLiked = op.type === 'post.like';
+       if (current.isLiked !== isLiked) {
+         current = { ...current, isLiked, likesCount: Math.max(0, current.likesCount + (isLiked ? 1 : -1)) };
+diff --git a/docs/api/api.md b/docs/api/api.md
+index dc7b279..0244263 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -228,6 +228,10 @@ Curtir e descurtir são idempotentes. Só se curtem partilhas publicadas e não
+ 
+ **200** `{ "likesCount": 3, "isLiked": true }` · **401** · **403** · **404** · **429**
+ 
++### Estado privado da denúncia no feed (E10d.2)
++
++Nos posts apresentados a um utilizador autenticado, `viewerReportStatus` é `null` se nunca denunciou, ou `open`, `withdrawn`, `resolved_kept`, `resolved_removed`. O campo é omitido para leitores anónimos e não é guardado na cache pública. O `/sync` devolve o estado da própria denúncia quando disponível; a retirada não reabre denúncias encerradas.
++
+ ### POST /posts/:id/report
+ 
+ Corpo: `{ "category": "spam" | "off_topic" | "offensive" | "doctrine" | "other", "reason"?: "3–500 caracteres" }`.
+@@ -260,8 +264,8 @@ Requer sessão. Corpo: `{ "operations": [ … ] }` (1 a 20 operações; `op_id`
+ | `post.delete`   | `{ postId }`                                    | `{ deleted: true }`       |
+ | `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }` |
+ | `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }` |
+-| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome }`             |
+-| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true }`     |
++| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome, viewerReportStatus? }` |
++| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true, viewerReportStatus? }` |
+ 
+ As operações correm **em série, pela ordem do cliente**, cada uma pelo mesmo serviço do REST (mesmas regras, mesmo
+ filtro anti-spam) e pagando o **mesmo limite por operação** que o REST.
+diff --git a/docs/registos/E10d.2-denuncias.md b/docs/registos/E10d.2-denuncias.md
+new file mode 100644
+index 0000000..9d6935e
+--- /dev/null
++++ b/docs/registos/E10d.2-denuncias.md
+@@ -0,0 +1,9 @@
++# E10d.2 — Denúncias e retirada
++
++- Categorias e validação conforme ADR-014 e ReportRequest.
++- Estado da própria denúncia devolvido no feed autenticado, consulta em lote; não expõe dados de terceiros.
++- Outbox existente guarda report/unreport, projecta pedido pendente e reconcilia estado confirmado. Guarda de concorrência impede pedidos de denúncia simultâneos já pendentes para a mesma conta e publicação. Sem migração Dexie.
++- Retirada apenas após confirmação de denúncia aberta; uma denúncia por conta e post em qualquer estado.
++- Cache legado sem viewerReportStatus exige leitura online antes de denunciar.
++- Testes novos: fluxo offline e retirada, cancelar e permissões; API verifica isolamento.
++- Validação integral no ambiente de desenvolvimento pendente.
+diff --git a/packages/shared/src/posts.ts b/packages/shared/src/posts.ts
+index dc7cc0f..fc8bedd 100644
+--- a/packages/shared/src/posts.ts
++++ b/packages/shared/src/posts.ts
+@@ -49,6 +49,9 @@ export const REPORT_REASON_MAX = 500;
+ export const PostAuthor = z.object({ username: z.string() });
+ export type PostAuthor = z.infer<typeof PostAuthor>;
+ 
++export const ViewerReportStatus = z.enum(["open", "resolved_kept", "resolved_removed", "withdrawn"]);
++export type ViewerReportStatus = z.infer<typeof ViewerReportStatus>;
++
+ export const PostPublic = z.object({
+   id: z.uuid(),
+   category: PostCategory,
+@@ -58,6 +61,8 @@ export const PostPublic = z.object({
+   likesCount: z.number().int().nonnegative(),
+   isLiked: z.boolean(),
+   isMine: z.boolean(),
++  /** Só a denúncia do próprio leitor; null = nunca denunciou. */
++  viewerReportStatus: ViewerReportStatus.nullable().optional(),
+   author: PostAuthor.nullable(),
+   gospelCardSlug: z.string().nullable(),
+   createdAt: z.iso.datetime(),
+diff --git a/packages/shared/src/sync.ts b/packages/shared/src/sync.ts
+index e228b72..de3e2e8 100644
+--- a/packages/shared/src/sync.ts
++++ b/packages/shared/src/sync.ts
+@@ -8,6 +8,7 @@ import {
+   REASON_REQUIRED_FOR_OTHER,
+   ReportCategory,
+   ReportReason,
++  ViewerReportStatus,
+   ReportResponse,
+ } from "./posts.js";
+ 
+@@ -117,9 +118,9 @@ export type SyncErrorCode = z.infer<typeof SyncErrorCode>;
+ export const SyncOpResult = z.union([
+   CreatePostResponse,
+   LikeResponse,
+-  ReportResponse,
++  ReportResponse.extend({ viewerReportStatus: ViewerReportStatus.optional() }),
+   z.object({ deleted: z.literal(true) }),
+-  z.object({ withdrawn: z.literal(true) }),
++  z.object({ withdrawn: z.literal(true), viewerReportStatus: ViewerReportStatus.optional() }),
+ ]);
+ export type SyncOpResult = z.infer<typeof SyncOpResult>;
+ 

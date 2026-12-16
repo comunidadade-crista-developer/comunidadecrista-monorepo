@@ -49,6 +49,9 @@ export const REPORT_REASON_MAX = 500;
 export const PostAuthor = z.object({ username: z.string() });
 export type PostAuthor = z.infer<typeof PostAuthor>;
 
+export const ViewerReportStatus = z.enum(["open", "resolved_kept", "resolved_removed", "withdrawn"]);
+export type ViewerReportStatus = z.infer<typeof ViewerReportStatus>;
+
 export const PostPublic = z.object({
   id: z.uuid(),
   category: PostCategory,
@@ -58,6 +61,8 @@ export const PostPublic = z.object({
   likesCount: z.number().int().nonnegative(),
   isLiked: z.boolean(),
   isMine: z.boolean(),
+  /** Só a denúncia do próprio leitor; null = nunca denunciou. */
+  viewerReportStatus: ViewerReportStatus.nullable().optional(),
   author: PostAuthor.nullable(),
   gospelCardSlug: z.string().nullable(),
   createdAt: z.iso.datetime(),

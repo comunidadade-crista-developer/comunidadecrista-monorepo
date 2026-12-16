@@ -8,12 +8,21 @@ import { syncManager } from '@/lib/sync/syncManager';
 export function SyncNotifications() {
   const { push } = useToast();
   useEffect(() => syncManager.subscribe((event) => {
+    if (event.type === 'op.applied' && event.op.ownerId === getActiveOwnerId()) {
+      if (event.op.type === 'post.report') {
+        const outcome = (event.result as { outcome?: string } | undefined)?.outcome;
+        push('success', outcome === 'duplicate' ? 'Já denunciaste esta partilha.' : 'Denúncia registada. Obrigado.');
+      } else if (event.op.type === 'post.unreport') {
+        push('success', 'Pedido de retirada concluído.');
+      }
+      return;
+    }
     if (event.type !== 'op.rejected' && event.type !== 'op.failed') return;
     if (!interactionTarget(event.op)) return;
     if (event.type === 'op.failed' && event.op.attempts + 1 < MAX_ATTEMPTS) return;
     if (event.op.ownerId !== getActiveOwnerId()) return;
     const reason = event.error.code === 'not_found'
-      ? 'A partilha já não está disponível.'
+      ? event.op.type === 'post.unreport' ? 'Não foi encontrada uma denúncia tua desta partilha.' : 'A partilha já não está disponível.'
       : event.error.code === 'forbidden'
         ? 'Não tens permissão para esta acção.'
         : `Não foi possível sincronizar a acção (${event.error.code}).`;

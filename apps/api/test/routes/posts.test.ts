@@ -527,6 +527,25 @@ describe("denúncias", () => {
     expect((await send()).body).toEqual({ outcome: "duplicate" });
   });
 
+  it("estado da denúncia no feed é privado e actualizado sem esperar pela cache", async () => {
+    const author = await account();
+    const reporter = await account();
+    const post = await makePost(author.user.id);
+    const read = async (token?: string) => {
+      const req = request(app.server).get("/posts");
+      const res = await (token ? req.set(bearer(token)) : req);
+      expect(res.status).toBe(200);
+      return res.body.posts.find((p: { id: string }) => p.id === post.id);
+    };
+    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: null });
+    expect((await request(app.server).post(`/posts/${post.id}/report`).set(bearer(reporter.token)).send({ category: "spam" })).status).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "open" });
+    expect(await read(author.token)).toMatchObject({ viewerReportStatus: null });
+    expect(await read()).not.toHaveProperty("viewerReportStatus");
+    expect((await request(app.server).delete(`/posts/${post.id}/report`).set(bearer(reporter.token))).status).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "withdrawn" });
+  });
+
   it("retirar sem nunca ter denunciado → 404", async () => {
     const author = await account();
     const reporter = await account();

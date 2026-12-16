@@ -1,4 +1,4 @@
-import { and, count, desc, eq, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import type { ReportCategory, ReportSeverity } from "@comunidade/shared";
 import type { DbTransaction, Executor } from "../db/client.js";
 import { moderationLog, posts, reports, users } from "../db/schema.js";
@@ -98,6 +98,13 @@ export function reportsRepo(db: Executor) {
         .onConflictDoNothing()
         .returning();
       return result[0] ?? null;
+    },
+
+    async findViewerStatuses(reporterId: string, postIds: string[]) {
+      if (postIds.length === 0) return [];
+      return db.select({ postId: reports.postId, status: reports.status })
+        .from(reports)
+        .where(and(eq(reports.reporterId, reporterId), inArray(reports.postId, postIds)));
     },
 
     async findByPostAndReporter(

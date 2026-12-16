@@ -267,11 +267,21 @@ test.describe('Isolamento dos feeds por conta', () => {
     const recentTab = page.getByRole('tab', { name: 'Mais recente' });
     const assertA = async () => {
       await expect(post.getByRole('button', { name: 'Remover Amém' })).toBeVisible({ timeout: 20_000 });
-      await expect(post.getByRole('button', { name: 'Menu da partilha' })).toBeVisible();
+      const menu = post.getByRole('button', { name: 'Menu da partilha' });
+      await expect(menu).toBeVisible();
+      await menu.click();
+      await expect(page.getByRole('menuitem', { name: 'Apagar', exact: true })).toBeEnabled();
+      await expect(page.getByRole('menuitem', { name: 'Denunciar', exact: true })).toHaveCount(0);
+      await page.keyboard.press('Escape');
     };
     const assertB = async () => {
       await expect(post.getByRole('button', { name: 'Dar Amém' })).toBeVisible({ timeout: 20_000 });
-      await expect(post.getByRole('button', { name: 'Menu da partilha' })).toHaveCount(0);
+      const menu = post.getByRole('button', { name: 'Menu da partilha' });
+      await expect(menu).toBeVisible();
+      await menu.click();
+      await expect(page.getByRole('menuitem', { name: 'Apagar', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('menuitem', { name: 'Denunciar', exact: true })).toBeEnabled();
+      await page.keyboard.press('Escape');
     };
 
     await test.step('A popula os caches recente e amado e reabre offline', async () => {

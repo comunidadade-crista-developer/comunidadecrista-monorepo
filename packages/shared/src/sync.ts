@@ -8,6 +8,7 @@ import {
   REASON_REQUIRED_FOR_OTHER,
   ReportCategory,
   ReportReason,
+  ViewerReportStatus,
   ReportResponse,
 } from "./posts.js";
 
@@ -117,9 +118,9 @@ export type SyncErrorCode = z.infer<typeof SyncErrorCode>;
 export const SyncOpResult = z.union([
   CreatePostResponse,
   LikeResponse,
-  ReportResponse,
+  ReportResponse.extend({ viewerReportStatus: ViewerReportStatus.optional() }),
   z.object({ deleted: z.literal(true) }),
-  z.object({ withdrawn: z.literal(true) }),
+  z.object({ withdrawn: z.literal(true), viewerReportStatus: ViewerReportStatus.optional() }),
 ]);
 export type SyncOpResult = z.infer<typeof SyncOpResult>;
 

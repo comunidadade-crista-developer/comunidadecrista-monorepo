@@ -228,6 +228,10 @@ Curtir e descurtir são idempotentes. Só se curtem partilhas publicadas e não 
 
 **200** `{ "likesCount": 3, "isLiked": true }` · **401** · **403** · **404** · **429**
 
+### Estado privado da denúncia no feed (E10d.2)
+
+Nos posts apresentados a um utilizador autenticado, `viewerReportStatus` é `null` se nunca denunciou, ou `open`, `withdrawn`, `resolved_kept`, `resolved_removed`. O campo é omitido para leitores anónimos e não é guardado na cache pública. O `/sync` devolve o estado da própria denúncia quando disponível; a retirada não reabre denúncias encerradas.
+
 ### POST /posts/:id/report
 
 Corpo: `{ "category": "spam" | "off_topic" | "offensive" | "doctrine" | "other", "reason"?: "3–500 caracteres" }`.
@@ -260,8 +264,8 @@ Requer sessão. Corpo: `{ "operations": [ … ] }` (1 a 20 operações; `op_id` 
 | `post.delete`   | `{ postId }`                                    | `{ deleted: true }`       |
 | `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }` |
 | `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }` |
-| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome }`             |
-| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true }`     |
+| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome, viewerReportStatus? }` |
+| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true, viewerReportStatus? }` |
 
 As operações correm **em série, pela ordem do cliente**, cada uma pelo mesmo serviço do REST (mesmas regras, mesmo
 filtro anti-spam) e pagando o **mesmo limite por operação** que o REST.

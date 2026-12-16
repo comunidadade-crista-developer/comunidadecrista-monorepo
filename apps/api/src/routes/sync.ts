@@ -180,17 +180,19 @@ export async function syncRoutes(
           op.payload.reason,
         );
         if (!r.ok) return fromFailure(op.op_id, r);
+        const report = await reportsRepo(db).findByPostAndReporter(op.payload.postId, userId);
         return done(
           op.op_id,
           !r.data.changed,
-          { outcome: r.data.outcome },
+          { outcome: r.data.outcome, ...(report ? { viewerReportStatus: report.status } : {}) },
           r.data.escalated,
         );
       }
       case "post.unreport": {
         const r = await unreportPostService(deps, userId, op.payload.postId);
         if (!r.ok) return fromFailure(op.op_id, r);
-        return done(op.op_id, !r.data.changed, { withdrawn: true });
+        const report = await reportsRepo(db).findByPostAndReporter(op.payload.postId, userId);
+        return done(op.op_id, !r.data.changed, { withdrawn: true, ...(report ? { viewerReportStatus: report.status } : {}) });
       }
     }
   }

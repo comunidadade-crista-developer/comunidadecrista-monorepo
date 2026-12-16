@@ -1,9 +1,7 @@
 import { request } from '@playwright/test';
 import { Redis } from 'ioredis';
 
-const API_URL = process.env.VITE_API_URL ?? 'http://localhost:3000';
-const REDIS_URL =
-  process.env.E2E_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379';
+import { E2E_API_URL as API_URL, E2E_REDIS_URL as REDIS_URL } from './environment';
 
 let counter = 0;
 let redis: Redis | null = null;
@@ -23,7 +21,7 @@ async function getRedis(): Promise<Redis> {
 /**
  * Limpa TODAS as chaves de rate limit no Redis. Chamado antes de cada teste
  * E2E para não colidir com o bucket partilhado entre execuções.
- * Só faz sentido em ambiente local/dev (mesmo Redis do backend).
+ * Usa exclusivamente o Redis da API E2E.
  */
 export async function flushRateLimits(): Promise<void> {
   try {
@@ -33,7 +31,7 @@ export async function flushRateLimits(): Promise<void> {
   } catch (err) {
     throw new Error(
       `Não foi possível limpar o Redis em ${REDIS_URL}: ${(err as Error).message}. ` +
-        'Confirma que o docker-compose está a correr (pnpm docker:up) e que REDIS_URL está correcto.',
+        'Confirma que a infraestrutura E2E está a correr (pnpm docker:test:up).',
     );
   }
 }
