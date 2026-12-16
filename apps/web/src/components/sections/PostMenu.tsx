@@ -1,5 +1,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { DeletePostDialog } from './DeletePostDialog';
 
 export interface PostMenuProps {
   isMine: boolean;
@@ -7,34 +9,47 @@ export interface PostMenuProps {
 }
 
 export function PostMenu({ isMine, onDelete }: PostMenuProps) {
-  if (!isMine) return null;
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  if (!isMine || !onDelete) return null;
 
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button
-          aria-label="Menu da partilha"
-          className="p-2 rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
-        >
-          <MoreHorizontal size={16} aria-hidden />
-        </button>
-      </DropdownMenu.Trigger>
-
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="end"
-          sideOffset={4}
-          className="min-w-[10rem] rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] shadow-[var(--shadow-md)] p-1 animate-fade-in z-50"
-        >
-          <DropdownMenu.Item
-            onSelect={onDelete}
-            className="flex items-center gap-2 px-3 py-2 rounded-[var(--radius-sm)] text-[length:var(--fs-sm)] text-[color:var(--color-danger)] cursor-pointer outline-none focus:bg-[color:var(--color-surface-2)]"
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Menu da partilha"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
           >
-            <Trash2 size={14} aria-hidden />
-            Apagar
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+            <MoreHorizontal size={16} aria-hidden />
+          </button>
+        </DropdownMenu.Trigger>
+
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={4}
+            className="min-w-[10rem] rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] shadow-[var(--shadow-md)] p-1 animate-fade-in z-50"
+          >
+            <DropdownMenu.Item
+              onSelect={() => setConfirmOpen(true)}
+              className="flex items-center gap-2 min-h-11 px-3 py-2 rounded-[var(--radius-sm)] text-[length:var(--fs-sm)] text-[color:var(--color-danger)] cursor-pointer outline-none focus:bg-[color:var(--color-surface-2)]"
+            >
+              <Trash2 size={14} aria-hidden />
+              Apagar
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      <DeletePostDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onConfirm={() => {
+          if (!confirmOpen) return;
+          setConfirmOpen(false);
+          onDelete();
+        }}
+      />
+    </>
   );
 }

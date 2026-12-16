@@ -111,6 +111,7 @@ test('eliminação offline permanece oculta após reload e é confirmada pelo se
   await context.setOffline(true);
   await card(page, post.title).getByRole('button', { name: 'Menu da partilha' }).click();
   await page.getByRole('menuitem', { name: 'Apagar' }).click();
+  await page.getByRole('dialog', { name: 'Apagar partilha?' }).getByRole('button', { name: 'Apagar', exact: true }).click();
   await expect(card(page, post.title)).toHaveCount(0);
   await page.reload();
   await expect(card(page, witness.title)).toBeVisible({ timeout: 20_000 });
@@ -123,4 +124,37 @@ test('eliminação offline permanece oculta após reload e é confirmada pelo se
   await page.reload();
   await expect(card(page, witness.title)).toBeVisible({ timeout: 20_000 });
   await expect(card(page, post.title)).toHaveCount(0);
+});
+
+
+test('cancelar eliminação não cria operação nem remove a partilha', async ({ page, context, request }) => {
+  const user = await createTestUser();
+  const post = await seed(request, user);
+  await openFeed(page, user, post.title);
+  await context.setOffline(true);
+  const target = card(page, post.title);
+  await target.getByRole('button', { name: 'Menu da partilha' }).click();
+  await page.getByRole('menuitem', { name: 'Apagar' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Apagar partilha?' });
+  await expect(dialog).toBeVisible();
+  expect(await state(page, post.id, 'post.delete')).toBeUndefined();
+  await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(target).toBeVisible();
+  expect(await state(page, post.id, 'post.delete')).toBeUndefined();
+  await page.reload();
+  await expect(target).toBeVisible({ timeout: 20_000 });
+  expect(await state(page, post.id, 'post.delete')).toBeUndefined();
+});
+
+test('leitor não tem acção de apagar uma partilha alheia', async ({ page, request }) => {
+  const author = await createTestUser();
+  const reader = await createTestUser();
+  const post = await seed(request, author);
+  await openFeed(page, reader, post.title);
+  const target = card(page, post.title);
+  const menu = target.getByRole('button', { name: 'Menu da partilha' });
+  if (await menu.count()) await menu.click();
+  await expect(page.getByRole('menuitem', { name: 'Apagar', exact: true })).toHaveCount(0);
+  expect(await state(page, post.id, 'post.delete')).toBeUndefined();
 });
