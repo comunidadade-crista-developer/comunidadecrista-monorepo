@@ -77,7 +77,13 @@ const CursorTimestamp = z
   );
 
 export const CursorPayload = z.discriminatedUnion("k", [
-  z.object({ k: z.literal("recent"), t: CursorTimestamp, id: z.uuid() }),
+  z.object({
+    k: z.literal("recent"),
+    t: CursorTimestamp,
+    id: z.uuid(),
+    // ID já apresentado ao espectador fora da página cronológica. Não é autorização.
+    pinnedId: z.uuid().optional(),
+  }),
   z.object({
     k: z.literal("top"),
     l: z.number().int().nonnegative(),

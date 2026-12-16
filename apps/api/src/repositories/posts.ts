@@ -3,10 +3,12 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -87,6 +89,7 @@ export function postsRepo(db: Executor) {
         gospelCardId?: string;
         category?: PostCategory;
         statuses?: PostStatus[];
+        publishedSince?: Date;
       } = {},
     ): Promise<Post | null> {
       const conds = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
@@ -97,6 +100,13 @@ export function postsRepo(db: Executor) {
       conds.push(
         inArray(posts.status, opts.statuses ?? ["published", "pending_review"]),
       );
+      // Só limitar a idade das publicações confirmadas; as que aguardam
+      // revisão continuam elegíveis até serem resolvidas.
+      if (opts.publishedSince) {
+        conds.push(
+          or(ne(posts.status, "published"), gte(posts.createdAt, opts.publishedSince))!,
+        );
+      }
       const [row] = await db
         .select()
         .from(posts)

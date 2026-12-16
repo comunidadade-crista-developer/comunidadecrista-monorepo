@@ -23,7 +23,7 @@ import type { Database } from "../db/client.js";
 import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { usersRepo } from "../repositories/users.js";
-import { decorateForViewer } from "../services/feed-view.js";
+import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
 import { presentOne, presentPosts } from "../services/post-presenter.js";
 import {
   createPostService,
@@ -135,25 +135,15 @@ export async function postsRoutes(
           cursor,
         });
 
-        let items = await decorateForViewer(page, viewerId, db);
-
-        // CodeQL js/user-controlled-bypass: falso positivo. `filter`/`cursor` só decidem se esta é a
-        // primeira página do feed; a consulta é sempre limitada ao `viewerId` do token, por isso
-        // ninguém vê posts em revisão de outro autor, qualquer que seja o valor enviado.
-        if (viewerId && filter === "recent" && cursor === undefined) {
-          const pending = await posts.findLatestByAuthorInFilter(viewerId, {
-            statuses: ["pending_review"],
-            ...(gospelCardId ? { gospelCardId } : {}),
-            ...(category ? { category } : {}),
-          });
-          if (pending) {
-            items = [await presentOne(pending, db, viewerId), ...items];
-          }
-        }
-
+        // O espectador vem exclusivamente do token. A personalização ocorre
+        // depois de ler a página pública, sem escrever dados privados no Redis.
+        const view = viewerId && filter === "recent"
+          ? await pinOwnRecentPost(page, viewerId, db, { category, gospelCardId, cursor })
+          : page;
+        const items = await decorateForViewer(view, viewerId, db);
         return reply
           .code(200)
-          .send({ posts: items, nextCursor: page.nextCursor });
+          .send({ posts: items, nextCursor: view.nextCursor });
       } catch (err) {
         // A rota já valida o cursor; isto é a rede de segurança.
         if (err instanceof InvalidCursorError) {

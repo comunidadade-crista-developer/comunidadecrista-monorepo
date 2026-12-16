@@ -292,7 +292,8 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
   - Partilhar apenas posts publicados com ID do servidor (`/share?post=<id>`); não disponível para pendentes, revisão ou rejeitados.
   - O diálogo inclui cópia e alternativa de selecção manual, e links externos sem texto da publicação ou credenciais.
   - `/share` é um destino público de leitura, separado das rotas autenticadas. Para posts, consulta `GET /posts/:id` sem token, sem fallback IndexedDB, sem cache HTTP e revalida na reabertura/foco/reconexão. Indisponível offline. A participação continua a exigir sessão.
-- **Primeiro item fixo** (se autenticado e tem post recente): o próprio post, com estado
+- **Primeiro item fixo** em Mais recente (se autenticado): a própria partilha elegível mais recente, dentro da categoria e do ensinamento seleccionados. O servidor considera publicados criados nas últimas 24 h e posts em revisão sem limite de idade. As operações locais continuam antes das publicações confirmadas, com os estados da outbox; falhas, rejeições e pendências continuam privadas. Mais amados e Que eu amei conservam a sua ordenação.
+- A fixação não muda o cursor cronológico; quando a partilha vem de fora da página, o cursor personalizado evita repeti-la nas páginas seguintes. `PostList` mantém a deduplicação defensiva e o botão Ver mais mesmo se a página não tiver itens novos. Offline é apresentada a última ordem confirmada no cache da conta; a janela de 24 h é reavaliada ao consultar o servidor, não por um temporizador local.
 - **Estados**:
   - `loading` (skeleton de 5 posts)
   - `ready`

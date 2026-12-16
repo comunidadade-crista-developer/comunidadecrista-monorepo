@@ -202,6 +202,90 @@ describe("GET /posts", () => {
     expect(others.body.posts).toHaveLength(1);
   });
 
+  it("fixa a publicação recente do autor sem repetir IDs nem saltar a página cronológica", async () => {
+    const a = await account();
+    const b = await account();
+    const now = Date.now();
+    const older = await makePost(b.user.id, { createdAt: new Date(now - 4000) });
+    const own = await makePost(a.user.id, { createdAt: new Date(now - 3000) });
+    const newer = await makePost(b.user.id, { createdAt: new Date(now - 2000) });
+    const newest = await makePost(b.user.id, { createdAt: new Date(now - 1000) });
+    const read = (token?: string, cursor?: string) => {
+      const r = request(app.server).get("/posts").query({ limit: 1, ...(cursor ? { cursor } : {}) });
+      return token ? r.set(bearer(token)) : r;
+    };
+    const ids = (response: request.Response) => response.body.posts.map((p: { id: string }) => p.id);
+    const publicPage = await read(); // Aquecer Redis com a página pública.
+    expect(publicPage.status).toBe(200);
+    expect(ids(publicPage)).toEqual([newest.id]);
+    const first = await read(a.token);
+    expect(first.status).toBe(200);
+    expect(ids(first)).toEqual([own.id, newest.id]);
+    expect(first.body.posts[0]).toMatchObject({ isMine: true, status: "published" });
+    expect(first.body.nextCursor).toBeTruthy();
+    const second = await read(a.token, first.body.nextCursor);
+    expect(second.status).toBe(200);
+    expect(ids(second)).toEqual([newer.id]);
+    expect(second.body.nextCursor).toBeTruthy();
+    const third = await read(a.token, second.body.nextCursor);
+    expect(third.status).toBe(200);
+    expect(ids(third)).toEqual([]); // Item já mostrado; o cursor tem de avançar.
+    expect(third.body.nextCursor).toBeTruthy();
+    const fourth = await read(a.token, third.body.nextCursor);
+    expect(fourth.status).toBe(200);
+    expect(ids(fourth)).toEqual([older.id]);
+    expect(fourth.body.nextCursor).toBeNull();
+    expect(ids(await read())).toEqual([newest.id]); // Não personalizar a cache pública.
+    expect(ids(await read(b.token))).toEqual([newest.id]); // Já estava na página, sem duplicar.
+    // Cursor de A não pode ocultar um post alheio para B.
+    expect(ids(await read(b.token, second.body.nextCursor))).toEqual([own.id]);
+  });
+
+  it("fixação respeita contexto, categoria, estado e restantes filtros", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const now = Date.now();
+    const own = await makePost(a.user.id, { gospelCardId: first.id, createdAt: new Date(now - 5000) });
+    const other = await makePost(b.user.id, { gospelCardId: first.id, createdAt: new Date(now - 4000) });
+    await makePost(a.user.id, { gospelCardId: second.id, createdAt: new Date(now - 3000) });
+    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento", createdAt: new Date(now - 2000) });
+    await makePost(a.user.id, { gospelCardId: first.id, status: "hidden", createdAt: new Date(now - 1000) });
+    await makeLike(other.id, a.user.id);
+    const read = (filter: string) => request(app.server).get("/posts").set(bearer(a.token))
+      .query({ filter, gospelCardSlug: first.slug, category: "entendimento" });
+    const recent = await read("recent");
+    expect(recent.status).toBe(200);
+    expect(recent.body.posts.map((p: { id: string }) => p.id)).toEqual([own.id, other.id]);
+    const top = await read("top");
+    expect(top.status).toBe(200);
+    expect(top.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id, own.id]);
+    const liked = await read("liked");
+    expect(liked.status).toBe(200);
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id]);
+  });
+
+  it("não fixa publicados antigos ou indisponíveis; revisão continua elegível", async () => {
+    const a = await account();
+    const b = await account();
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const expired = await makePost(a.user.id, { createdAt: old });
+    const newest = await makePost(b.user.id);
+    await makePost(a.user.id, { status: "rejected" });
+    const gone = await makePost(a.user.id);
+    await postsRepo(await getTestDb()).softDelete(gone.id, a.user.id);
+    const read = () => request(app.server).get("/posts").set(bearer(a.token));
+    const initial = await read();
+    expect(initial.status).toBe(200);
+    expect(initial.body.posts.map((p: { id: string }) => p.id)).toEqual([newest.id, expired.id]);
+    const review = await makePost(a.user.id, { status: "pending_review", createdAt: old });
+    const pending = await read();
+    expect(pending.status).toBe(200);
+    expect(pending.body.posts.map((p: { id: string }) => p.id)).toEqual([review.id, newest.id, expired.id]);
+    expect(pending.body.posts[0]).toMatchObject({ isMine: true, status: "pending_review" });
+  });
+
   it("pagina por cursor sem repetir nem saltar; limite respeitado", async () => {
     const { user } = await account();
     for (let i = 0; i < 5; i++) await makePost(user.id, { title: `P${i}` });

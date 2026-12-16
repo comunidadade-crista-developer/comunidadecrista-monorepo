@@ -1,0 +1,522 @@
+diff --git a/apps/api/src/repositories/posts.ts b/apps/api/src/repositories/posts.ts
+index 36ae7db..affdf7b 100644
+--- a/apps/api/src/repositories/posts.ts
++++ b/apps/api/src/repositories/posts.ts
+@@ -3,10 +3,12 @@ import {
+   count,
+   desc,
+   eq,
++  gte,
+   inArray,
+   isNotNull,
+   isNull,
+   lt,
++  ne,
+   or,
+   sql,
+ } from "drizzle-orm";
+@@ -87,6 +89,7 @@ export function postsRepo(db: Executor) {
+         gospelCardId?: string;
+         category?: PostCategory;
+         statuses?: PostStatus[];
++        publishedSince?: Date;
+       } = {},
+     ): Promise<Post | null> {
+       const conds = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
+@@ -97,6 +100,13 @@ export function postsRepo(db: Executor) {
+       conds.push(
+         inArray(posts.status, opts.statuses ?? ["published", "pending_review"]),
+       );
++      // Só limitar a idade das publicações confirmadas; as que aguardam
++      // revisão continuam elegíveis até serem resolvidas.
++      if (opts.publishedSince) {
++        conds.push(
++          or(ne(posts.status, "published"), gte(posts.createdAt, opts.publishedSince))!,
++        );
++      }
+       const [row] = await db
+         .select()
+         .from(posts)
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index b85ae9a..2220acd 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -23,7 +23,7 @@ import type { Database } from "../db/client.js";
+ import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
+ import { cardsRepo } from "../repositories/cards.js";
+ import { usersRepo } from "../repositories/users.js";
+-import { decorateForViewer } from "../services/feed-view.js";
++import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
+ import { presentOne, presentPosts } from "../services/post-presenter.js";
+ import {
+   createPostService,
+@@ -135,25 +135,15 @@ export async function postsRoutes(
+           cursor,
+         });
+ 
+-        let items = await decorateForViewer(page, viewerId, db);
+-
+-        // CodeQL js/user-controlled-bypass: falso positivo. `filter`/`cursor` só decidem se esta é a
+-        // primeira página do feed; a consulta é sempre limitada ao `viewerId` do token, por isso
+-        // ninguém vê posts em revisão de outro autor, qualquer que seja o valor enviado.
+-        if (viewerId && filter === "recent" && cursor === undefined) {
+-          const pending = await posts.findLatestByAuthorInFilter(viewerId, {
+-            statuses: ["pending_review"],
+-            ...(gospelCardId ? { gospelCardId } : {}),
+-            ...(category ? { category } : {}),
+-          });
+-          if (pending) {
+-            items = [await presentOne(pending, db, viewerId), ...items];
+-          }
+-        }
+-
++        // O espectador vem exclusivamente do token. A personalização ocorre
++        // depois de ler a página pública, sem escrever dados privados no Redis.
++        const view = viewerId && filter === "recent"
++          ? await pinOwnRecentPost(page, viewerId, db, { category, gospelCardId, cursor })
++          : page;
++        const items = await decorateForViewer(view, viewerId, db);
+         return reply
+           .code(200)
+-          .send({ posts: items, nextCursor: page.nextCursor });
++          .send({ posts: items, nextCursor: view.nextCursor });
+       } catch (err) {
+         // A rota já valida o cursor; isto é a rede de segurança.
+         if (err instanceof InvalidCursorError) {
+diff --git a/apps/api/src/services/feed-view.ts b/apps/api/src/services/feed-view.ts
+index bb6b7a5..7200c12 100644
+--- a/apps/api/src/services/feed-view.ts
++++ b/apps/api/src/services/feed-view.ts
+@@ -1,8 +1,14 @@
+-import type { PostPublic } from "@comunidade/shared";
++import {
++  decodeCursor,
++  encodeCursor,
++  type PostPublic,
++  type PostCategory,
++} from "@comunidade/shared";
+ import type { Executor } from "../db/client.js";
+ import type { FeedPage } from "../cache/feed-cache.js";
+ import { reportsRepo } from "../repositories/reports.js";
+-import { postLikesRepo } from "../repositories/posts.js";
++import { postLikesRepo, postsRepo } from "../repositories/posts.js";
++import { presentOne } from "./post-presenter.js";
+ 
+ export async function decorateForViewer(
+   page: Pick<FeedPage, "posts" | "authorIds">,
+@@ -25,3 +31,69 @@ export async function decorateForViewer(
+     viewerReportStatus: reportById.get(p.id) ?? null,
+   }));
+ }
++
++/** Janela de fixação de um post publicado; a revisão não tem este limite. */
++export const OWN_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
++
++/**
++ * Personalização fora do Redis. O cursor continua a avançar sobre a página
++ * pública original, nunca sobre o item promovido. Se o item veio de fora da
++ * página, transportar o ID já entregue ao espectador permite suprimi-lo nas
++ * páginas seguintes.
++ */
++export async function pinOwnRecentPost(
++  page: FeedPage,
++  viewerId: string,
++  exec: Executor,
++  opts: {
++    category?: PostCategory | undefined;
++    gospelCardId?: string | undefined;
++    cursor?: string | undefined;
++  },
++): Promise<FeedPage> {
++  let pinnedId: string | undefined;
++  let result = page;
++  if (opts.cursor === undefined) {
++    const own = await postsRepo(exec).findLatestByAuthorInFilter(viewerId, {
++      statuses: ["published", "pending_review"],
++      publishedSince: new Date(Date.now() - OWN_RECENT_WINDOW_MS),
++      ...(opts.category ? { category: opts.category } : {}),
++      ...(opts.gospelCardId ? { gospelCardId: opts.gospelCardId } : {}),
++    });
++    if (!own) return page;
++    const existing = page.posts.find((post) => post.id === own.id);
++    const rest = page.posts
++      .map((post, i) => ({ post, authorId: page.authorIds[i] ?? null }))
++      .filter(({ post }) => post.id !== own.id);
++    const pinned = existing && existing.status === own.status
++      ? existing
++      : await presentOne(own, exec);
++    result = {
++      posts: [pinned, ...rest.map(({ post }) => post)],
++      authorIds: [own.authorId, ...rest.map(({ authorId }) => authorId)],
++      nextCursor: page.nextCursor,
++    };
++    if (!existing) pinnedId = own.id;
++  } else {
++    const cursor = decodeCursor(opts.cursor, "recent");
++    if (cursor?.k !== "recent" || !cursor.pinnedId) return page;
++    pinnedId = cursor.pinnedId;
++    // O cursor é controlado pelo cliente: só suprimir um post do próprio
++    // espectador, nunca alterar permissões nem ocultar um post alheio.
++    const rest = page.posts
++      .map((post, i) => ({ post, authorId: page.authorIds[i] ?? null }))
++      .filter(({ post, authorId }) => post.id !== pinnedId || authorId !== viewerId);
++    result = {
++      posts: rest.map(({ post }) => post),
++      authorIds: rest.map(({ authorId }) => authorId),
++      nextCursor: page.nextCursor,
++    };
++  }
++  if (pinnedId && result.nextCursor) {
++    const next = decodeCursor(result.nextCursor, "recent");
++    if (next?.k === "recent") {
++      result = { ...result, nextCursor: encodeCursor({ ...next, pinnedId }) };
++    }
++  }
++  return result;
++}
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index 393865c..75d1968 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -202,6 +202,90 @@ describe("GET /posts", () => {
+     expect(others.body.posts).toHaveLength(1);
+   });
+ 
++  it("fixa a publicação recente do autor sem repetir IDs nem saltar a página cronológica", async () => {
++    const a = await account();
++    const b = await account();
++    const now = Date.now();
++    const older = await makePost(b.user.id, { createdAt: new Date(now - 4000) });
++    const own = await makePost(a.user.id, { createdAt: new Date(now - 3000) });
++    const newer = await makePost(b.user.id, { createdAt: new Date(now - 2000) });
++    const newest = await makePost(b.user.id, { createdAt: new Date(now - 1000) });
++    const read = (token?: string, cursor?: string) => {
++      const r = request(app.server).get("/posts").query({ limit: 1, ...(cursor ? { cursor } : {}) });
++      return token ? r.set(bearer(token)) : r;
++    };
++    const ids = (response: request.Response) => response.body.posts.map((p: { id: string }) => p.id);
++    const publicPage = await read(); // Aquecer Redis com a página pública.
++    expect(publicPage.status).toBe(200);
++    expect(ids(publicPage)).toEqual([newest.id]);
++    const first = await read(a.token);
++    expect(first.status).toBe(200);
++    expect(ids(first)).toEqual([own.id, newest.id]);
++    expect(first.body.posts[0]).toMatchObject({ isMine: true, status: "published" });
++    expect(first.body.nextCursor).toBeTruthy();
++    const second = await read(a.token, first.body.nextCursor);
++    expect(second.status).toBe(200);
++    expect(ids(second)).toEqual([newer.id]);
++    expect(second.body.nextCursor).toBeTruthy();
++    const third = await read(a.token, second.body.nextCursor);
++    expect(third.status).toBe(200);
++    expect(ids(third)).toEqual([]); // Item já mostrado; o cursor tem de avançar.
++    expect(third.body.nextCursor).toBeTruthy();
++    const fourth = await read(a.token, third.body.nextCursor);
++    expect(fourth.status).toBe(200);
++    expect(ids(fourth)).toEqual([older.id]);
++    expect(fourth.body.nextCursor).toBeNull();
++    expect(ids(await read())).toEqual([newest.id]); // Não personalizar a cache pública.
++    expect(ids(await read(b.token))).toEqual([newest.id]); // Já estava na página, sem duplicar.
++    // Cursor de A não pode ocultar um post alheio para B.
++    expect(ids(await read(b.token, second.body.nextCursor))).toEqual([own.id]);
++  });
++
++  it("fixação respeita contexto, categoria, estado e restantes filtros", async () => {
++    const a = await account();
++    const b = await account();
++    const first = await studyCard("primeiro", 1);
++    const second = await studyCard("segundo", 2);
++    const now = Date.now();
++    const own = await makePost(a.user.id, { gospelCardId: first.id, createdAt: new Date(now - 5000) });
++    const other = await makePost(b.user.id, { gospelCardId: first.id, createdAt: new Date(now - 4000) });
++    await makePost(a.user.id, { gospelCardId: second.id, createdAt: new Date(now - 3000) });
++    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento", createdAt: new Date(now - 2000) });
++    await makePost(a.user.id, { gospelCardId: first.id, status: "hidden", createdAt: new Date(now - 1000) });
++    await makeLike(other.id, a.user.id);
++    const read = (filter: string) => request(app.server).get("/posts").set(bearer(a.token))
++      .query({ filter, gospelCardSlug: first.slug, category: "entendimento" });
++    const recent = await read("recent");
++    expect(recent.status).toBe(200);
++    expect(recent.body.posts.map((p: { id: string }) => p.id)).toEqual([own.id, other.id]);
++    const top = await read("top");
++    expect(top.status).toBe(200);
++    expect(top.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id, own.id]);
++    const liked = await read("liked");
++    expect(liked.status).toBe(200);
++    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id]);
++  });
++
++  it("não fixa publicados antigos ou indisponíveis; revisão continua elegível", async () => {
++    const a = await account();
++    const b = await account();
++    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
++    const expired = await makePost(a.user.id, { createdAt: old });
++    const newest = await makePost(b.user.id);
++    await makePost(a.user.id, { status: "rejected" });
++    const gone = await makePost(a.user.id);
++    await postsRepo(await getTestDb()).softDelete(gone.id, a.user.id);
++    const read = () => request(app.server).get("/posts").set(bearer(a.token));
++    const initial = await read();
++    expect(initial.status).toBe(200);
++    expect(initial.body.posts.map((p: { id: string }) => p.id)).toEqual([newest.id, expired.id]);
++    const review = await makePost(a.user.id, { status: "pending_review", createdAt: old });
++    const pending = await read();
++    expect(pending.status).toBe(200);
++    expect(pending.body.posts.map((p: { id: string }) => p.id)).toEqual([review.id, newest.id, expired.id]);
++    expect(pending.body.posts[0]).toMatchObject({ isMine: true, status: "pending_review" });
++  });
++
+   it("pagina por cursor sem repetir nem saltar; limite respeitado", async () => {
+     const { user } = await account();
+     for (let i = 0; i < 5; i++) await makePost(user.id, { title: `P${i}` });
+diff --git a/apps/web/e2e/own-recent-post.spec.ts b/apps/web/e2e/own-recent-post.spec.ts
+new file mode 100644
+index 0000000..31bb84b
+--- /dev/null
++++ b/apps/web/e2e/own-recent-post.spec.ts
+@@ -0,0 +1,107 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser, type TestUser } from './helpers';
++import { signIn } from './session-helpers';
++
++const first = 'profecias-da-vinda-do-messias';
++const second = 'anuncio-do-nascimento-de-jesus';
++const origin = 'http://localhost:4173';
++
++async function publish(request: APIRequestContext, user: TestUser, slug: string) {
++  const title = `Fixacao-${crypto.randomUUID().replace(/[0-9]/g, (digit) => String.fromCharCode(103 + Number(digit)))}`;
++  const res = await request.post(`${E2E_API_URL}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { category: 'entendimento', title, content: 'Partilha para verificar a fixação no feed contextual.', gospelCardSlug: slug },
++  });
++  expect(res.ok()).toBeTruthy();
++  const { post } = await res.json();
++  expect(post.status).toBe('published');
++  return { id: post.id as string, title };
++}
++
++async function openCommunion(page: Page, slug: string) {
++  // A lista guarda o catálogo no IndexedDB, necessário para recarregar offline.
++  await page.goto('/gospel');
++  await page.locator(`a[href="/gospel/${slug}"]:visible`).first().click();
++  await page.getByRole('button', { name: 'Comunhão', exact: true }).click();
++}
++
++const cards = (page: Page) => page.getByTestId('post-card');
++const card = (page: Page, title: string) => cards(page).filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++
++async function expectFirst(page: Page, title: string) {
++  await expect(cards(page).first().getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 20_000 });
++}
++
++test.describe('Fixação e paginação', () => {
++  test.use({ baseURL: origin, serviceWorkers: 'block' });
++  test('fixa o próprio post fora da primeira página e preserva o cursor mesmo numa página vazia', async ({ page, request }) => {
++    const author = await createTestUser();
++    const other = await createTestUser();
++    const older = await publish(request, other, first);
++    const own = await publish(request, author, first);
++    const newer = await publish(request, other, first);
++    await signIn(page, author);
++    // A API real pagina a um item; não alterar o corpo de nenhuma resposta.
++    await page.route(`${E2E_API_URL}/posts?**`, async (route) => {
++      const url = new URL(route.request().url());
++      if (url.searchParams.get('gospelCardSlug') === first && url.searchParams.get('filter') === 'recent') {
++        url.searchParams.set('limit', '1');
++        const response = await route.fetch({ url: url.toString() });
++        await route.fulfill({ response });
++      } else await route.continue();
++    });
++    await openCommunion(page, first);
++    await expectFirst(page, own.title);
++    await expect(card(page, newer.title)).toBeVisible();
++    await expect(card(page, older.title)).toHaveCount(0);
++    const nextPage = page.waitForResponse((response) => {
++      const url = new URL(response.url());
++      return url.pathname === '/posts' && url.searchParams.has('cursor') && response.ok();
++    });
++    await page.getByRole('button', { name: 'Ver mais' }).click();
++    const body = await (await nextPage).json();
++    expect(body.posts).toEqual([]);
++    expect(body.nextCursor).toBeTruthy();
++    await expect(page.getByRole('button', { name: 'Ver mais' })).toBeEnabled();
++    await page.getByRole('button', { name: 'Ver mais' }).click();
++    await expect(card(page, older.title)).toBeVisible();
++    await expect(card(page, own.title)).toHaveCount(1);
++    await expectFirst(page, own.title);
++  });
++});
++
++test.describe('Fixação e cache offline', () => {
++  test.use({ baseURL: origin });
++  test('preserva a fixação do contexto offline e não inclui posts próprios no filtro amado sem Amém', async ({ page, context, request }) => {
++    const author = await createTestUser();
++    const other = await createTestUser();
++    const own = await publish(request, author, first);
++    const newer = await publish(request, other, first);
++    const outside = await publish(request, author, second);
++    const like = await request.post(`${E2E_API_URL}/posts/${newer.id}/like`, {
++      headers: { Authorization: `Bearer ${author.accessToken}` },
++    });
++    expect(like.ok()).toBeTruthy();
++    await signIn(page, author);
++    await openCommunion(page, first);
++    await expectFirst(page, own.title);
++    await expect(card(page, newer.title)).toBeVisible();
++    await expect(card(page, outside.title)).toHaveCount(0);
++    await page.getByRole('tab', { name: 'Que eu amei' }).click();
++    await expectFirst(page, newer.title);
++    await expect(card(page, own.title)).toHaveCount(0);
++    await page.getByRole('tab', { name: 'Mais recente' }).click();
++    await expectFirst(page, own.title);
++    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++    await context.setOffline(true);
++    await page.reload();
++    await page.getByRole('button', { name: 'Comunhão', exact: true }).click();
++    await expectFirst(page, own.title);
++    await expect(card(page, newer.title)).toBeVisible();
++    await expect(card(page, outside.title)).toHaveCount(0);
++    await page.getByRole('tab', { name: 'Que eu amei' }).click();
++    await expectFirst(page, newer.title);
++    await expect(card(page, own.title)).toHaveCount(0);
++  });
++});
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index e919ea4..2e93d35 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -292,7 +292,8 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+   - Partilhar apenas posts publicados com ID do servidor (`/share?post=<id>`); não disponível para pendentes, revisão ou rejeitados.
+   - O diálogo inclui cópia e alternativa de selecção manual, e links externos sem texto da publicação ou credenciais.
+   - `/share` é um destino público de leitura, separado das rotas autenticadas. Para posts, consulta `GET /posts/:id` sem token, sem fallback IndexedDB, sem cache HTTP e revalida na reabertura/foco/reconexão. Indisponível offline. A participação continua a exigir sessão.
+-- **Primeiro item fixo** (se autenticado e tem post recente): o próprio post, com estado
++- **Primeiro item fixo** em Mais recente (se autenticado): a própria partilha elegível mais recente, dentro da categoria e do ensinamento seleccionados. O servidor considera publicados criados nas últimas 24 h e posts em revisão sem limite de idade. As operações locais continuam antes das publicações confirmadas, com os estados da outbox; falhas, rejeições e pendências continuam privadas. Mais amados e Que eu amei conservam a sua ordenação.
++- A fixação não muda o cursor cronológico; quando a partilha vem de fora da página, o cursor personalizado evita repeti-la nas páginas seguintes. `PostList` mantém a deduplicação defensiva e o botão Ver mais mesmo se a página não tiver itens novos. Offline é apresentada a última ordem confirmada no cache da conta; a janela de 24 h é reavaliada ao consultar o servidor, não por um temporizador local.
+ - **Estados**:
+   - `loading` (skeleton de 5 posts)
+   - `ready`
+diff --git a/docs/api/api.md b/docs/api/api.md
+index 3dbee1b..2a24916 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -186,7 +186,8 @@ Query: `category`, `gospelCardId` (uuid) ou `gospelCardSlug` (slug), `filter` (`
+ - Só devolve partilhas `published` e não apagadas.
+ - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
+ - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
+-- Com sessão, `recent` na 1.ª página mostra no topo a partilha do próprio autor que está em revisão (ainda não é pública); essa página pode por isso ter `limit + 1` itens.
++- Com sessão, `recent` na 1.ª página fixa no topo **uma** partilha do próprio autor, a mais recente entre as publicadas criadas nas últimas 24 h e as que aguardam revisão (sem limite de idade). Respeita categoria e contexto; não fixa posts apagados, ocultos ou rejeitados. A revisão continua privada. Se o post não pertencer à página cronológica, esta pode ter `limit + 1` itens; caso contrário apenas se move para o início.
++- O cursor de `recent` conserva a fronteira cronológica original e, quando necessário, o ID do post extra já apresentado. Nas páginas seguintes a API não o repete, mesmo se outra publicação passar a ser a mais recente do autor. Uma página pode devolver menos de `limit` itens ou estar vazia com `nextCursor` não nulo; a paginação deve continuar até ao cursor nulo. O cursor não é autorização: só se suprime o ID quando pertence ao espectador autenticado. A personalização não entra na cache pública. `top`, `liked` e leituras anónimas não são fixados.
+ - A 1.ª página de `recent`/`top` vem de uma cache de 30 s: o contador do feed anónimo e a ordenação de `top` podem atrasar-se esse tempo; no feed autenticado, `likesCount` e `isLiked` são lidos juntos da BD. Publicar, apagar e escalar invalidam logo.
+ 
+ **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
+diff --git a/docs/registos/E10d.5-partilha-externa.md b/docs/registos/E10d.5-partilha-externa.md
+index 0f0ffe2..b55d427 100644
+--- a/docs/registos/E10d.5-partilha-externa.md
++++ b/docs/registos/E10d.5-partilha-externa.md
+@@ -49,7 +49,7 @@ antigo, eliminação posterior, exclusão de post em revisão inclusive para o
+ autor, ligação ambígua, partilha de ensinamento e fallback de clipboard.
+ Usa exclusivamente a API E2E existente, não a de desenvolvimento.
+ Executar typecheck, lint e build web, depois a suite seleccionada e completa.
+-Objectivo: 3/3 seleccionados e 38/38 E2E. Validação de execução pendente.
++Resultado comunicado em 16/12/2026: **3/3 seleccionados e 38/38 E2E**, ambos aprovados. Baseline backend 722/722 preservada; E10d.5 validada.
+ 
+ ## Limites e pendente
+ 
+diff --git a/docs/registos/E10d.6-fixacao-partilha.md b/docs/registos/E10d.6-fixacao-partilha.md
+new file mode 100644
+index 0000000..da64a68
+--- /dev/null
++++ b/docs/registos/E10d.6-fixacao-partilha.md
+@@ -0,0 +1,61 @@
++# E10d.6 — Fixação da própria partilha recente
++
++## Contexto
++
++Baseline: ZIP actualizado de 16/12/2026, E10d.4 e E10d.5 aplicadas. Validação
++comunicada: 722/722 testes API (57 ficheiros), 3/3 partilha externa e 38/38 E2E.
++T10.8 (plano de construção), briefing e arquitectura frontend 4.7 pedem que a
++partilha do próprio irmão esteja no topo. A API já fixava uma partilha em revisão.
++
++## Decisões
++
++- Só a primeira página autenticada de `recent` é personalizada, após a leitura
++  da cache pública. Seleccionar uma partilha do próprio autor, a mais recente
++  por `createdAt`/ID entre publicados das últimas 24 h e posts em revisão
++  (sem limite de idade). Não seleccionar apagados, ocultos nem rejeitados.
++  A janela de 24 h é uma decisão desta etapa: a documentação não a quantificava.
++- Aplicar categoria e contexto (slug resolvido para UUID) antes de escolher a
++  partilha. `top`, `liked`, outros autores e o feed anónimo não mudam de regra.
++- Mover a partilha se já estiver na página; caso contrário acrescentá-la no
++  topo. A fronteira cronológica original não muda. A primeira página pode
++  conter `limit + 1` itens, como já acontecia com revisão.
++- Acrescentar `pinnedId` opcional ao cursor `recent` quando o item foi extra.
++  Preservar o ID até à última página, suprimindo a repetição só quando o post
++  pertence ao espectador autenticado. O cursor não concede visibilidade nem
++  contém IDs de utilizador. Cursores antigos continuam válidos. Uma página
++  intermédia pode ficar vazia: o cliente continua enquanto houver `nextCursor`.
++  Se o item em revisão for aprovado entretanto, o seu ID também permite
++  suprimi-lo numa página posterior.
++- A personalização nunca é persistida na cache Redis pública. As leituras de
++  likes/denúncias continuam a ser em lote; o post promovido é incluído antes
++  da decoração do espectador. Sem migrações, dependências ou alterações à outbox.
++- `CommunionFeed`, `PostList` e o cache por conta já suportam a nova ordem,
++  deduplicação defensiva e páginas vazias. Pendentes locais continuam no topo
++  de `recent` dentro dos filtros correspondentes. Offline conserva o snapshot
++  confirmado; a janela temporal é reavaliada na próxima consulta ao servidor.
++
++## Alterações e testes
++
++`packages/shared/src/posts.ts`: extensão opcional do cursor.
++`apps/api/src/repositories/posts.ts`: restrição temporal para publicados.
++`apps/api/src/services/feed-view.ts`: personalização e propagação do cursor.
++`apps/api/src/routes/posts.ts`: aplicar a personalização fora da cache pública.
++
++Três novos testes em `test/routes/posts.test.ts`: promoção fora da primeira
++página e ausência de duplicados/saltos, isolamento entre espectadores e cache
++pública, contexto/categoria/filtros, exclusão de estados indisponíveis e limite
++temporal. Dois testes E2E em `own-recent-post.spec.ts`: paginação real a um item
++(incluindo página vazia), e fixação contextual preservada offline sem contaminar
++Que eu amei. O teste de paginação altera só o limite do pedido, não as respostas.
++Usar os ambientes TEST e E2E isolados. Objectivo 725/725 API, 36/36 posts e
++40/40 E2E. Execução completa ainda por validar.
++
++## Limites e próximos passos
++
++Não há actualização por temporizador do snapshot offline. A alteração não
++oferece isolamento de snapshot global contra alterações concorrentes no feed;
++continuam a valer os limites anteriores da paginação. A revisão continua
++privada e a escolha de qual post fixar não é uma permissão de acesso.
++Gate final E10: throttling de rede e contagem directa de duplicados na BD,
++revisão dos requisitos e consolidação dos resultados. E12 mantém a revisão
++visual global.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index ed4786b..f2029e8 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -50,4 +50,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10d.2 | [Denúncias e retirada](E10d.2-denuncias.md) | Validado |
+ | E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | Validado |
+ | E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | Validado |
+-| E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | A validar |
++| E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | Validado |
++| E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | A validar |
+diff --git a/packages/shared/src/posts.ts b/packages/shared/src/posts.ts
+index f2bb724..5d9f635 100644
+--- a/packages/shared/src/posts.ts
++++ b/packages/shared/src/posts.ts
+@@ -77,7 +77,13 @@ const CursorTimestamp = z
+   );
+ 
+ export const CursorPayload = z.discriminatedUnion("k", [
+-  z.object({ k: z.literal("recent"), t: CursorTimestamp, id: z.uuid() }),
++  z.object({
++    k: z.literal("recent"),
++    t: CursorTimestamp,
++    id: z.uuid(),
++    // ID já apresentado ao espectador fora da página cronológica. Não é autorização.
++    pinnedId: z.uuid().optional(),
++  }),
+   z.object({
+     k: z.literal("top"),
+     l: z.number().int().nonnegative(),
