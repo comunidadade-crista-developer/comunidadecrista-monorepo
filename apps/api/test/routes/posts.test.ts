@@ -126,6 +126,67 @@ describe("PATCH /users/me/username", () => {
   });
 });
 
+describe("GET /posts/mine", () => {
+  it("lista apenas posts próprios incluindo estados privados, exclui apagados e revela o motivo só ao autor", async () => {
+    const a = await account();
+    const b = await account();
+    const moderator = await account("admin");
+    const published = await makePost(a.user.id, { title: "Publicado" });
+    const review = await makePost(a.user.id, { status: "pending_review" });
+    const rejected = await makePost(a.user.id, { status: "pending_review" });
+    const hidden = await makePost(a.user.id, { status: "hidden" });
+    const deleted = await makePost(a.user.id);
+    await postsRepo(await getTestDb()).softDelete(deleted.id, a.user.id);
+    const other = await makePost(b.user.id);
+    const reason = "Motivo de moderação reservado ao autor.";
+    expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`)
+      .set(bearer(moderator.token)).send({ reason })).status).toBe(200);
+    expect((await request(app.server).get("/posts/mine")).status).toBe(401);
+    const own = await request(app.server).get("/posts/mine").set(bearer(a.token));
+    expect(own.status).toBe(200);
+    expect(
+      own.headers["cache-control"]
+        ?.split(",")
+        .map((directive: string) => directive.trim().toLowerCase()),
+    ).toContain("no-store");
+    expect(own.body.total).toBe(4);
+    expect(own.body.posts.map((p: { id: string }) => p.id).sort()).toEqual([published.id, review.id, rejected.id, hidden.id].sort());
+    expect(own.body.posts.find((p: { id: string }) => p.id === rejected.id)).toMatchObject({ isMine: true, status: "rejected", moderationReason: reason });
+    expect(own.body.posts.find((p: { id: string }) => p.id === published.id).moderationReason).toBeNull();
+    const otherPage = await request(app.server).get("/posts/mine").set(bearer(b.token));
+    expect(otherPage.body.total).toBe(1);
+    expect(otherPage.body.posts[0].id).toBe(other.id);
+    const publicFeed = await request(app.server).get("/posts");
+    expect(publicFeed.body.posts.every((p: object) => !("moderationReason" in p))).toBe(true);
+    const privateDetail = await request(app.server).get(`/posts/${rejected.id}`).set(bearer(a.token));
+    expect(privateDetail.body.post).not.toHaveProperty("moderationReason");
+    expect((await request(app.server).get(`/posts/${rejected.id}`).set(bearer(b.token))).status).toBe(404);
+  });
+
+  it("pesquisa literal por título ou conteúdo, filtra estado e pagina sem duplicados", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await makePost(a.user.id, { title: "Graça 100%", content: "Outro texto" });
+    const second = await makePost(a.user.id, { title: "Partilha", content: "graça 100%" });
+    await makePost(a.user.id, { title: "Graça 100x" });
+    await makePost(a.user.id, { title: "Graça 100%", status: "pending_review" });
+    await makePost(b.user.id, { title: "Graça 100%" });
+    const get = (cursor?: string) => request(app.server).get("/posts/mine").set(bearer(a.token))
+      .query({ search: "GRAÇA 100%", status: "published", limit: 1, ...(cursor ? { cursor } : {}) });
+    const page1 = await get();
+    expect(page1.status).toBe(200);
+    expect(page1.body.total).toBe(4);
+    expect(page1.body.posts).toHaveLength(1);
+    expect(page1.body.nextCursor).toBeTruthy();
+    const page2 = await get(page1.body.nextCursor);
+    expect(page2.status).toBe(200);
+    expect(page2.body.nextCursor).toBeNull();
+    expect([page1.body.posts[0].id, page2.body.posts[0].id].sort()).toEqual([first.id, second.id].sort());
+    expect((await get("inválido")).status).toBe(400);
+    expect((await request(app.server).get("/posts/mine").set(bearer(a.token)).query({ status: "bad" })).status).toBe(400);
+  });
+});
+
 describe("GET /posts/study-participation", () => {
   it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
     const a = await account();

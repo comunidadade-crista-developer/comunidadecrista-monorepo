@@ -92,6 +92,7 @@ export const CursorPayload = z.discriminatedUnion("k", [
   }),
   /** `t` é o momento do like (não do post): a ordem é «curtidos mais recentemente». */
   z.object({ k: z.literal("liked"), t: CursorTimestamp, id: z.uuid() }),
+  z.object({ k: z.literal("own_posts"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_posts"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_reports"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_log"), t: CursorTimestamp, id: z.uuid() }),
@@ -194,6 +195,23 @@ export const ListPostsResponse = z.object({
   nextCursor: z.string().nullable(),
 });
 export type ListPostsResponse = z.infer<typeof ListPostsResponse>;
+
+/** Gestão privada; nunca usar este schema no feed público. */
+export const OwnPostsQuery = z.object({
+  search: z.string().trim().max(120).refine(NO_NUL).optional(),
+  status: PostStatus.optional(),
+  cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+}).refine((q) => q.cursor === undefined || decodeCursor(q.cursor, "own_posts") !== null, {
+  path: ["cursor"], message: "cursor inválido",
+});
+export type OwnPostsQuery = z.infer<typeof OwnPostsQuery>;
+export const OwnPostsResponse = z.object({
+  posts: z.array(PostPublic.extend({ moderationReason: z.string().nullable() })),
+  nextCursor: z.string().nullable(),
+  total: z.number().int().nonnegative(),
+});
+export type OwnPostsResponse = z.infer<typeof OwnPostsResponse>;
 
 /** Participação privada: publicação histórica e revisão actualmente em aberto. */
 export const StudyParticipationResponse = z.object({

@@ -1,8 +1,8 @@
-import { ListPostsResponse, StudyParticipationResponse, PostPublic } from '@comunidade/shared';
+import { ListPostsResponse, OwnPostsResponse, StudyParticipationResponse, PostPublic, type PostStatus } from '@comunidade/shared';
 import { z } from 'zod';
 import { ApiError, apiRequest } from './client';
 
-export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
+export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean; moderationReason?: string | null };
 export type PostFilter = 'recent' | 'top' | 'liked';
 export type PostCategory = 'entendimento' | 'ensinamento' | 'letra_cancao';
 
@@ -60,4 +60,18 @@ export async function fetchPublicPost(id: string, signal: AbortSignal): Promise<
   });
   if (post.id !== id || post.status !== 'published') throw new ApiError(404, 'not_found');
   return post;
+}
+
+export interface OwnPostsParams {
+  search?: string;
+  status?: PostStatus;
+}
+
+export function fetchOwnPosts(params: OwnPostsParams, ownerId: string, cursor: string | undefined, signal: AbortSignal) {
+  const search = new URLSearchParams();
+  if (params.search) search.set('search', params.search);
+  if (params.status) search.set('status', params.status);
+  if (cursor) search.set('cursor', cursor);
+  const qs = search.toString();
+  return apiRequest(`/posts/mine${qs ? `?${qs}` : ''}`, { schema: OwnPostsResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
 }

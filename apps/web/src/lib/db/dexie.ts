@@ -10,6 +10,7 @@ export interface CachedFeed {
   key: string;
   posts: Post[];
   nextCursor: string | null;
+  total?: number;
   cachedAt: number;
 }
 

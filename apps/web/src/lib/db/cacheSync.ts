@@ -45,14 +45,15 @@ export async function cacheFeed(
   key: string,
   posts: Post[],
   nextCursor: string | null,
+  total?: number,
 ): Promise<void> {
-  await db.feeds.put({ key, posts, nextCursor, cachedAt: Date.now() });
+  await db.feeds.put({ key, posts, nextCursor, ...(total === undefined ? {} : { total }), cachedAt: Date.now() });
 }
 
 export async function readCachedFeed(
   key: string,
-): Promise<{ posts: Post[]; nextCursor: string | null } | null> {
+): Promise<{ posts: Post[]; nextCursor: string | null; total?: number } | null> {
   const row = await db.feeds.get(key);
   if (!row) return null;
-  return { posts: row.posts, nextCursor: row.nextCursor };
+  return { posts: row.posts, nextCursor: row.nextCursor, ...(row.total === undefined ? {} : { total: row.total }) };
 }

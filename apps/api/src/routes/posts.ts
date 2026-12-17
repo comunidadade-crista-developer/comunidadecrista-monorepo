@@ -6,6 +6,8 @@ import {
   LikeResponse,
   ListPostsQuery,
   ListPostsResponse,
+  OwnPostsQuery,
+  OwnPostsResponse,
   PostPublic,
   PostIdParams,
   ReportRequest,
@@ -153,6 +155,28 @@ export async function postsRoutes(
       }
     },
   );
+
+  f.get("/posts/mine", {
+    preValidation: authPre,
+    schema: { querystring: OwnPostsQuery, response: {
+      200: OwnPostsResponse, 400: ErrorResponse, 401: ErrorResponse,
+      403: ErrorResponse, 429: ErrorResponse,
+    } },
+  }, async (request, reply) => {
+    const ownerId = request.user!.id;
+    const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+    if (!rl.allowed) return tooMany(reply, rl);
+    const user = await users.findById(ownerId);
+    if (!user) return sendError(reply, 401, "invalid_token");
+    if (user.deletionRequestedAt || user.deletedAt) return sendError(reply, 403, "account_inactive");
+    const page = await posts.listOwnPage(ownerId, request.query);
+    const items = await presentPosts(page.rows.map((row) => row.post), db, ownerId);
+    return reply.header("Cache-Control", "private, no-store").code(200).send({
+      posts: items.map((post, index) => ({ ...post, moderationReason: page.rows[index]!.moderationReason })),
+      nextCursor: page.nextCursor,
+      total: page.total,
+    });
+  });
 
   f.get(
     "/posts/study-participation",

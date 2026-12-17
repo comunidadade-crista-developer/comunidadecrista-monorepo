@@ -25,6 +25,7 @@ export interface PostListProps {
   onPendingRetry?: (opId: string) => void;
   onPendingDiscard?: (opId: string) => void;
   readOnly?: boolean;
+  management?: boolean;
 }
 
 export function PostList({
@@ -44,6 +45,7 @@ export function PostList({
   onPendingRetry,
   onPendingDiscard,
   readOnly,
+  management,
 }: PostListProps) {
   if (loading && posts.length === 0 && pending.length === 0) {
     return (
@@ -90,6 +92,7 @@ export function PostList({
           post={p}
           showStatus={p.isMine}
           readOnly={readOnly}
+          management={management}
           onLike={() => onLike?.(p)}
           onDelete={() => onDelete?.(p)}
         />

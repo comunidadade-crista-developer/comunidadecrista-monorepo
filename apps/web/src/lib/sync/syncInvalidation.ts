@@ -3,7 +3,7 @@ import type { Post, PostsPage } from '../api/posts';
 import { getActiveOwnerId } from '../auth/sessionOwner';
 import { postsOwnerKey } from '../hooks/queries/postsKeys';
 import { applyPostEffect, interactionTarget, settledPostEffect } from './postEffects';
-import { matchesRecentFeed, prependCreatedPost } from './createdPostEffect';
+import { matchesCreatedPost, prependCreatedPost } from './createdPostEffect';
 import { syncManager } from './syncManager';
 
 type PostsInfinite = InfiniteData<PostsPage>;
@@ -42,9 +42,9 @@ export function subscribeSyncInvalidation(queryClient: QueryClient): () => void 
     // Depois, actualizar primeiras páginas recentes compatíveis e pedir ao servidor os filtros.
     void queryClient.cancelQueries({ queryKey: ownerKey }).then(() => {
       if (getActiveOwnerId() !== ownerId) return;
-      if (realPost?.status === 'published') {
+      if (realPost?.isMine) {
         for (const [key] of queryClient.getQueriesData({ queryKey: ownerKey })) {
-          if (!matchesRecentFeed(realPost, key[2], key[3], key[4])) continue;
+          if (!matchesCreatedPost(realPost, key[2], key[3], key[4])) continue;
           queryClient.setQueryData<PostsInfinite>(key, (old) => {
             if (!old || old.pages.length === 0 || old.pages.some((page) => page.posts.some((p) => p.id === realPost.id))) return old;
             return {

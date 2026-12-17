@@ -33,6 +33,7 @@ export interface PostCardProps {
   post: Post;
   showStatus?: boolean;
   readOnly?: boolean;
+  management?: boolean;
   onLike?: () => void;
   onDelete?: () => void;
 }
@@ -41,6 +42,7 @@ export function PostCard({
   post,
   showStatus,
   readOnly,
+  management,
   onLike,
   onDelete,
 }: PostCardProps) {
@@ -73,9 +75,15 @@ export function PostCard({
         </p>
       </div>
 
+      {management && post.isMine && post.status === 'rejected' && (
+        <p className="text-sm text-[color:var(--color-text-muted)]">
+          Motivo da moderação: {post.moderationReason ?? 'Não disponível.'}
+        </p>
+      )}
       {!readOnly && (
         <footer className="flex items-center pt-2 border-t border-[color:var(--color-border)]">
           <LikeButton
+            disabled={post.status !== 'published'}
             isLiked={post.isLiked}
             count={post.likesCount}
             onToggle={() => onLike?.()}

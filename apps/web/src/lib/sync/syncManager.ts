@@ -360,7 +360,7 @@ class SyncManager {
       const creation = op.type === 'post.create' ? CreatePostResponse.safeParse(result) : undefined;
       const post = creation?.success ? creation.data.post : undefined;
       if (op.ownerId && post?.isMine) {
-        if (post.status === 'published') await reconcileCreatedPost(op.ownerId, post);
+        await reconcileCreatedPost(op.ownerId, post);
         if (post.category === 'entendimento' && post.gospelCardSlug) {
           await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.status === 'published', post.status === 'pending_review');
         }

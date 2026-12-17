@@ -1,0 +1,815 @@
+diff --git a/apps/api/src/repositories/posts.ts b/apps/api/src/repositories/posts.ts
+index affdf7b..d1d7a00 100644
+--- a/apps/api/src/repositories/posts.ts
++++ b/apps/api/src/repositories/posts.ts
+@@ -14,9 +14,9 @@ import {
+ } from "drizzle-orm";
+ import type { AnyPgColumn } from "drizzle-orm/pg-core";
+ import { decodeCursor, encodeCursor } from "@comunidade/shared";
+-import type { FeedFilter, PostCategory, PostStatus } from "@comunidade/shared";
++import type { FeedFilter, OwnPostsQuery, PostCategory, PostStatus } from "@comunidade/shared";
+ import type { Executor } from "../db/client.js";
+-import { gospelCards, postLikes, posts } from "../db/schema.js";
++import { gospelCards, moderationLog, postLikes, posts } from "../db/schema.js";
+ import type { NewPost, Post } from "../db/schema.js";
+ 
+ export type { FeedFilter };
+@@ -272,6 +272,40 @@ export function postsRepo(db: Executor) {
+       };
+     },
+ 
++    async listOwnPage(authorId: string, opts: OwnPostsQuery) {
++      const scope = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
++      const conditions = [...scope];
++      if (opts.status) conditions.push(eq(posts.status, opts.status));
++      if (opts.search) conditions.push(sql`(
++        strpos(lower(${posts.title}), lower(${opts.search})) > 0 OR
++        strpos(lower(${posts.content}), lower(${opts.search})) > 0
++      )`);
++      const cursor = opts.cursor === undefined ? null : decodeCursor(opts.cursor, "own_posts");
++      if (opts.cursor !== undefined && cursor?.k !== "own_posts") throw new InvalidCursorError();
++      if (cursor?.k === "own_posts") conditions.push(
++        sql`(${posts.createdAt}, ${posts.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`,
++      );
++      const rows = await db.select({
++        post: posts,
++        ts: exactTs(posts.createdAt),
++        moderationReason: sql<string | null>`case when ${posts.status} = 'rejected' then (
++          select ${moderationLog.reason} from ${moderationLog}
++          where ${moderationLog.postId} = ${posts.id} and ${moderationLog.action} = 'rejected'
++          order by ${moderationLog.createdAt} desc, ${moderationLog.id} desc limit 1
++        ) else null end`,
++      }).from(posts).where(and(...conditions))
++        .orderBy(desc(posts.createdAt), desc(posts.id)).limit(opts.limit + 1);
++      const [summary] = await db.select({ total: count() }).from(posts).where(and(...scope));
++      const page = rows.slice(0, opts.limit);
++      const last = page[page.length - 1];
++      return {
++        rows: page,
++        total: summary?.total ?? 0,
++        nextCursor: rows.length > opts.limit && last
++          ? encodeCursor({ k: "own_posts", t: last.ts, id: last.post.id }) : null,
++      };
++    },
++
+     /** Os posts do próprio autor (qualquer estado, menos apagados), mais recentes primeiro. */
+     async listByAuthor(authorId: string, limit = 50): Promise<Post[]> {
+       return db
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index 2220acd..51a2ee9 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -6,6 +6,8 @@ import {
+   LikeResponse,
+   ListPostsQuery,
+   ListPostsResponse,
++  OwnPostsQuery,
++  OwnPostsResponse,
+   PostPublic,
+   PostIdParams,
+   ReportRequest,
+@@ -154,6 +156,28 @@ export async function postsRoutes(
+     },
+   );
+ 
++  f.get("/posts/mine", {
++    preValidation: authPre,
++    schema: { querystring: OwnPostsQuery, response: {
++      200: OwnPostsResponse, 400: ErrorResponse, 401: ErrorResponse,
++      403: ErrorResponse, 429: ErrorResponse,
++    } },
++  }, async (request, reply) => {
++    const ownerId = request.user!.id;
++    const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
++    if (!rl.allowed) return tooMany(reply, rl);
++    const user = await users.findById(ownerId);
++    if (!user) return sendError(reply, 401, "invalid_token");
++    if (user.deletionRequestedAt || user.deletedAt) return sendError(reply, 403, "account_inactive");
++    const page = await posts.listOwnPage(ownerId, request.query);
++    const items = await presentPosts(page.rows.map((row) => row.post), db, ownerId);
++    return reply.header("Cache-Control", "private, no-store").code(200).send({
++      posts: items.map((post, index) => ({ ...post, moderationReason: page.rows[index]!.moderationReason })),
++      nextCursor: page.nextCursor,
++      total: page.total,
++    });
++  });
++
+   f.get(
+     "/posts/study-participation",
+     {
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index dd2574c..d3b3cd6 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -126,6 +126,63 @@ describe("PATCH /users/me/username", () => {
+   });
+ });
+ 
++describe("GET /posts/mine", () => {
++  it("lista apenas posts próprios incluindo estados privados, exclui apagados e revela o motivo só ao autor", async () => {
++    const a = await account();
++    const b = await account();
++    const moderator = await account("admin");
++    const published = await makePost(a.user.id, { title: "Publicado" });
++    const review = await makePost(a.user.id, { status: "pending_review" });
++    const rejected = await makePost(a.user.id, { status: "pending_review" });
++    const hidden = await makePost(a.user.id, { status: "hidden" });
++    const deleted = await makePost(a.user.id);
++    await postsRepo(await getTestDb()).softDelete(deleted.id, a.user.id);
++    const other = await makePost(b.user.id);
++    const reason = "Motivo de moderação reservado ao autor.";
++    expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`)
++      .set(bearer(moderator.token)).send({ reason })).status).toBe(200);
++    expect((await request(app.server).get("/posts/mine")).status).toBe(401);
++    const own = await request(app.server).get("/posts/mine").set(bearer(a.token));
++    expect(own.status).toBe(200);
++    expect(own.headers["cache-control"]).toBe("private, no-store");
++    expect(own.body.total).toBe(4);
++    expect(own.body.posts.map((p: { id: string }) => p.id).sort()).toEqual([published.id, review.id, rejected.id, hidden.id].sort());
++    expect(own.body.posts.find((p: { id: string }) => p.id === rejected.id)).toMatchObject({ isMine: true, status: "rejected", moderationReason: reason });
++    expect(own.body.posts.find((p: { id: string }) => p.id === published.id).moderationReason).toBeNull();
++    const otherPage = await request(app.server).get("/posts/mine").set(bearer(b.token));
++    expect(otherPage.body.total).toBe(1);
++    expect(otherPage.body.posts[0].id).toBe(other.id);
++    const publicFeed = await request(app.server).get("/posts");
++    expect(publicFeed.body.posts.every((p: object) => !("moderationReason" in p))).toBe(true);
++    const privateDetail = await request(app.server).get(`/posts/${rejected.id}`).set(bearer(a.token));
++    expect(privateDetail.body.post).not.toHaveProperty("moderationReason");
++    expect((await request(app.server).get(`/posts/${rejected.id}`).set(bearer(b.token))).status).toBe(404);
++  });
++
++  it("pesquisa literal por título ou conteúdo, filtra estado e pagina sem duplicados", async () => {
++    const a = await account();
++    const b = await account();
++    const first = await makePost(a.user.id, { title: "Graça 100%", content: "Outro texto" });
++    const second = await makePost(a.user.id, { title: "Partilha", content: "graça 100%" });
++    await makePost(a.user.id, { title: "Graça 100x" });
++    await makePost(a.user.id, { title: "Graça 100%", status: "pending_review" });
++    await makePost(b.user.id, { title: "Graça 100%" });
++    const get = (cursor?: string) => request(app.server).get("/posts/mine").set(bearer(a.token))
++      .query({ search: "GRAÇA 100%", status: "published", limit: 1, ...(cursor ? { cursor } : {}) });
++    const page1 = await get();
++    expect(page1.status).toBe(200);
++    expect(page1.body.total).toBe(4);
++    expect(page1.body.posts).toHaveLength(1);
++    expect(page1.body.nextCursor).toBeTruthy();
++    const page2 = await get(page1.body.nextCursor);
++    expect(page2.status).toBe(200);
++    expect(page2.body.nextCursor).toBeNull();
++    expect([page1.body.posts[0].id, page2.body.posts[0].id].sort()).toEqual([first.id, second.id].sort());
++    expect((await get("inválido")).status).toBe(400);
++    expect((await request(app.server).get("/posts/mine").set(bearer(a.token)).query({ status: "bad" })).status).toBe(400);
++  });
++});
++
+ describe("GET /posts/study-participation", () => {
+   it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
+     const a = await account();
+diff --git a/apps/web/e2e/profile-posts.spec.ts b/apps/web/e2e/profile-posts.spec.ts
+new file mode 100644
+index 0000000..a8226f0
+--- /dev/null
++++ b/apps/web/e2e/profile-posts.spec.ts
+@@ -0,0 +1,120 @@
++import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser, type TestUser } from './helpers';
++import { openProfile, signIn, signOut } from './session-helpers';
++
++test.use({ baseURL: 'http://localhost:4173' });
++test.describe.configure({ timeout: 120_000 });
++const unique = () => crypto.randomUUID().replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
++const card = (page: Page, title: string) => page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++async function publish(request: APIRequestContext, user: TestUser, review = false) {
++  const title = review ? 'A'.repeat(60) : `Gestao-${unique()}`;
++  const res = await request.post(`${E2E_API_URL}/posts`, {
++    headers: { Authorization: `Bearer ${user.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
++    data: { title, category: 'entendimento', content: review ? 'B'.repeat(60) : 'Partilha para testar a gestão do perfil.' },
++  });
++  expect(res.ok()).toBeTruthy();
++  const { post } = await res.json();
++  expect(post.status).toBe(review ? 'pending_review' : 'published');
++  return { title, id: post.id as string };
++}
++async function openList(page: Page) {
++  await openProfile(page);
++  await page.getByRole('button', { name: 'Ver todas', exact: true }).click();
++}
++
++test('Perfil: pesquisa privada, estado, cache offline, fila local e troca de conta', async ({ page, context, request }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  const published = await publish(request, a);
++  const review = await publish(request, a, true);
++  const other = await publish(request, b);
++  await signIn(page, a);
++  await openList(page);
++  await expect(page.getByTestId('own-posts-total')).toHaveText('2');
++  await expect(card(page, published.title)).toBeVisible();
++  await expect(card(page, review.title).getByText('Em revisão', { exact: true })).toBeVisible();
++  await expect(card(page, other.title)).toHaveCount(0);
++  await page.getByLabel('Estado da partilha').selectOption('pending_review');
++  await expect(card(page, review.title)).toBeVisible();
++  await expect(card(page, published.title)).toHaveCount(0);
++  await expect(card(page, review.title).getByRole('button', { name: 'Dar Amém' })).toBeDisabled();
++  await page.getByLabel('Estado da partilha').selectOption('all');
++  await page.getByLabel('Pesquisar partilhas').fill(published.title);
++  await page.getByRole('button', { name: 'Pesquisar', exact: true }).click();
++  await expect(card(page, published.title)).toBeVisible();
++  await expect(card(page, review.title)).toHaveCount(0);
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  await page.reload();
++  await openList(page);
++  await expect(card(page, published.title)).toBeVisible();
++  await page.getByLabel('Pesquisar partilhas').fill(published.title);
++  await page.getByRole('button', { name: 'Pesquisar', exact: true }).click();
++  await expect(card(page, published.title)).toBeVisible();
++  await expect(card(page, review.title)).toHaveCount(0);
++  await page.getByLabel('Pesquisar partilhas').fill('consulta nunca realizada');
++  await page.getByRole('button', { name: 'Pesquisar', exact: true }).click();
++  await expect(page.getByText('Esta pesquisa ou filtro ainda não está disponível offline.')).toBeVisible();
++  await page.locator('a[href="/explore"]:visible').first().click();
++  const pending = `Local-${unique()}`;
++  await page.getByRole('button', { name: /No que estás a pensar/ }).click();
++  await page.getByLabel('Título').fill(pending);
++  await page.getByLabel('Conteúdo').fill('Entendimento guardado offline.');
++  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
++  await expect(page.getByText(pending, { exact: true })).toBeVisible();
++  await openList(page);
++  await page.getByLabel('Estado da partilha').selectOption('local');
++  await expect(page.getByRole('heading', { name: pending, exact: true })).toBeVisible();
++  await expect(page.getByText('Aguardando envio', { exact: true })).toBeVisible();
++  await expect(card(page, published.title)).toHaveCount(0);
++  await signOut(page, { expectPending: true });
++  await context.setOffline(false);
++  await signIn(page, b);
++  await openList(page);
++  await expect(page.getByTestId('own-posts-total')).toHaveText('1');
++  await expect(card(page, other.title)).toBeVisible();
++  await expect(card(page, published.title)).toHaveCount(0);
++  await expect(page.getByRole('heading', { name: pending, exact: true })).toHaveCount(0);
++  await context.setOffline(true);
++  await page.reload();
++  await openList(page);
++  await expect(card(page, other.title)).toBeVisible();
++  await expect(card(page, published.title)).toHaveCount(0);
++  await context.setOffline(false);
++});
++
++test.describe('Paginação da gestão', () => {
++  test.use({ serviceWorkers: 'block' });
++  test('Perfil: pagina no servidor e apaga com confirmação', async ({ page, request }) => {
++    const user = await createTestUser();
++    const a = await publish(request, user);
++    const b = await publish(request, user);
++    await page.route((url) => url.pathname === '/posts/mine', async (route) => {
++      const url = new URL(route.request().url());
++      url.searchParams.set('limit', '1');
++      await route.continue({ url: url.toString() });
++    });
++    await signIn(page, user);
++    await openList(page);
++    await expect(page.getByTestId('own-posts-total')).toHaveText('2');
++    await expect(card(page, b.title)).toBeVisible();
++    await expect(card(page, a.title)).toHaveCount(0);
++    await page.getByRole('button', { name: 'Ver mais' }).click();
++    await expect(card(page, a.title)).toBeVisible();
++    await expect(page.getByTestId('post-card')).toHaveCount(2);
++    await card(page, a.title).getByRole('button', { name: 'Menu da partilha' }).click();
++    await page.getByRole('menuitem', { name: 'Apagar' }).click();
++    const dialog = page.getByRole('dialog', { name: 'Apagar partilha?' });
++    await dialog.getByRole('button', { name: 'Cancelar' }).click();
++    await expect(card(page, a.title)).toBeVisible();
++    await card(page, a.title).getByRole('button', { name: 'Menu da partilha' }).click();
++    await page.getByRole('menuitem', { name: 'Apagar' }).click();
++    await dialog.getByRole('button', { name: 'Apagar' }).click();
++    await expect(card(page, a.title)).toHaveCount(0);
++    await expect(page.getByTestId('own-posts-total')).toHaveText('1', { timeout: 30_000 });
++    await expect(card(page, b.title)).toBeVisible();
++    const response = await request.get(`${E2E_API_URL}/posts/${a.id}`, { headers: { Authorization: `Bearer ${user.accessToken}` } });
++    expect(response.status()).toBe(404);
++  });
++});
+diff --git a/apps/web/src/components/content/PostList.tsx b/apps/web/src/components/content/PostList.tsx
+index cae8b06..d49c5d1 100644
+--- a/apps/web/src/components/content/PostList.tsx
++++ b/apps/web/src/components/content/PostList.tsx
+@@ -25,6 +25,7 @@ export interface PostListProps {
+   onPendingRetry?: (opId: string) => void;
+   onPendingDiscard?: (opId: string) => void;
+   readOnly?: boolean;
++  management?: boolean;
+ }
+ 
+ export function PostList({
+@@ -44,6 +45,7 @@ export function PostList({
+   onPendingRetry,
+   onPendingDiscard,
+   readOnly,
++  management,
+ }: PostListProps) {
+   if (loading && posts.length === 0 && pending.length === 0) {
+     return (
+@@ -90,6 +92,7 @@ export function PostList({
+           post={p}
+           showStatus={p.isMine}
+           readOnly={readOnly}
++          management={management}
+           onLike={() => onLike?.(p)}
+           onDelete={() => onDelete?.(p)}
+         />
+diff --git a/apps/web/src/components/profile/MyPostsCard.tsx b/apps/web/src/components/profile/MyPostsCard.tsx
+new file mode 100644
+index 0000000..e6be703
+--- /dev/null
++++ b/apps/web/src/components/profile/MyPostsCard.tsx
+@@ -0,0 +1,78 @@
++import { useId, useState } from 'react';
++import { LayoutList } from 'lucide-react';
++import { PostStatus } from '@comunidade/shared';
++import { Button } from '@/components/Button';
++import { Card } from '@/components/Card';
++import { Input } from '@/components/Input';
++import { PostList } from '@/components/content/PostList';
++import { ApiError } from '@/lib/api/client';
++import { useOwnPosts } from '@/lib/hooks/queries/useOwnPosts';
++import { usePendingPosts } from '@/lib/hooks/usePendingPosts';
++import { useOnline } from '@/lib/hooks/useOnline';
++import { useLikePost } from '@/lib/hooks/mutations/useLikePost';
++import { useDeletePost } from '@/lib/hooks/mutations/useDeletePost';
++import { retryOp, removeOp } from '@/lib/sync/enqueue';
++
++type Selection = 'all' | 'local' | PostStatus;
++
++export function MyPostsCard({ ownerId }: { ownerId: string }) {
++  const [open, setOpen] = useState(false);
++  const [draft, setDraft] = useState('');
++  const [search, setSearch] = useState('');
++  const [status, setStatus] = useState<Selection>('all');
++  const statusId = useId();
++  const online = useOnline();
++  const pending = usePendingPosts();
++  const like = useLikePost();
++  const del = useDeletePost();
++  const query = useOwnPosts(ownerId, { search, status: status === 'all' || status === 'local' ? undefined : status });
++  const total = query.data?.pages[0]?.total;
++  const visiblePending = status === 'all' || status === 'local' ? pending.filter(({ post }) =>
++    [post.title, post.content].some((text) => text.toLowerCase().includes(search.toLowerCase())),
++  ) : [];
++  const localOnly = status === 'local';
++  return (
++    <Card className="flex flex-col gap-3">
++      <h2 className="font-semibold flex items-center gap-2"><LayoutList size={20} aria-hidden /> As minhas partilhas</h2>
++      <p className="text-sm">Total de partilhas no servidor (última consulta): <strong data-testid="own-posts-total">{total ?? '—'}</strong></p>
++      <p className="text-sm text-[color:var(--color-text-muted)]">{pending.length} na fila local. {!online && 'Dados guardados; podem estar desactualizados.'}</p>
++      {!open && query.error && (
++        <div className="flex flex-col gap-2" role="status">
++          <p className="text-sm text-[color:var(--color-text-muted)]">Não foi possível actualizar o total de partilhas.</p>
++          {online && <Button variant="ghost" onClick={() => query.refetch()}>Tentar novamente</Button>}
++        </div>
++      )}
++      <Button variant="secondary" fullWidth aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fechar lista' : 'Ver todas'}</Button>
++      {open && <div className="flex flex-col gap-3">
++        <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); setSearch(draft.trim()); }}>
++          <Input label="Pesquisar partilhas" type="search" maxLength={120} value={draft} onChange={(event) => setDraft(event.target.value)} />
++          <div className="flex gap-2">
++            <Button type="submit" variant="secondary">Pesquisar</Button>
++            <Button type="button" variant="ghost" onClick={() => { setDraft(''); setSearch(''); }}>Limpar</Button>
++          </div>
++        </form>
++        <label htmlFor={statusId} className="text-sm">Estado da partilha</label>
++        <select id={statusId} className="min-h-11 rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3" value={status} onChange={(event) => {
++          const value = event.target.value;
++          const parsed = PostStatus.safeParse(value);
++          if (value === 'all' || value === 'local') setStatus(value);
++          else if (parsed.success) setStatus(parsed.data);
++        }}>
++          <option value="all">Todos os estados</option>
++          <option value="published">Publicadas</option>
++          <option value="pending_review">Em revisão</option>
++          <option value="rejected">Rejeitadas</option>
++          <option value="hidden">Ocultas</option>
++          <option value="local">Fila local</option>
++        </select>
++        <PostList management posts={localOnly ? [] : query.data?.pages.flatMap((page) => page.posts) ?? []}
++          pending={visiblePending} loading={!localOnly && query.isLoading} error={localOnly ? null : query.error}
++          errorDescription={query.error instanceof ApiError && query.error.code === 'offline_no_cache' ? 'Esta pesquisa ou filtro ainda não está disponível offline.' : undefined}
++          emptyTitle="Sem partilhas neste filtro" emptyDescription="Experimenta outra pesquisa ou estado."
++          hasNextPage={!localOnly && query.hasNextPage} isFetchingNextPage={query.isFetchingNextPage}
++          onLoadMore={() => query.fetchNextPage()} onRetry={() => query.refetch()}
++          onLike={like} onDelete={del} onPendingRetry={retryOp} onPendingDiscard={removeOp} />
++      </div>}
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/sections/PostCard.tsx b/apps/web/src/components/sections/PostCard.tsx
+index 2302221..5db5462 100644
+--- a/apps/web/src/components/sections/PostCard.tsx
++++ b/apps/web/src/components/sections/PostCard.tsx
+@@ -33,6 +33,7 @@ export interface PostCardProps {
+   post: Post;
+   showStatus?: boolean;
+   readOnly?: boolean;
++  management?: boolean;
+   onLike?: () => void;
+   onDelete?: () => void;
+ }
+@@ -41,6 +42,7 @@ export function PostCard({
+   post,
+   showStatus,
+   readOnly,
++  management,
+   onLike,
+   onDelete,
+ }: PostCardProps) {
+@@ -73,9 +75,15 @@ export function PostCard({
+         </p>
+       </div>
+ 
++      {management && post.isMine && post.status === 'rejected' && (
++        <p className="text-sm text-[color:var(--color-text-muted)]">
++          Motivo da moderação: {post.moderationReason ?? 'Não disponível.'}
++        </p>
++      )}
+       {!readOnly && (
+         <footer className="flex items-center pt-2 border-t border-[color:var(--color-border)]">
+           <LikeButton
++            disabled={post.status !== 'published'}
+             isLiked={post.isLiked}
+             count={post.likesCount}
+             onToggle={() => onLike?.()}
+diff --git a/apps/web/src/lib/api/posts.ts b/apps/web/src/lib/api/posts.ts
+index e5249ea..bccc483 100644
+--- a/apps/web/src/lib/api/posts.ts
++++ b/apps/web/src/lib/api/posts.ts
+@@ -1,8 +1,8 @@
+-import { ListPostsResponse, StudyParticipationResponse, PostPublic } from '@comunidade/shared';
++import { ListPostsResponse, OwnPostsResponse, StudyParticipationResponse, PostPublic, type PostStatus } from '@comunidade/shared';
+ import { z } from 'zod';
+ import { ApiError, apiRequest } from './client';
+ 
+-export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean };
++export type Post = z.infer<typeof ListPostsResponse>['posts'][number] & { reportPending?: boolean; moderationReason?: string | null };
+ export type PostFilter = 'recent' | 'top' | 'liked';
+ export type PostCategory = 'entendimento' | 'ensinamento' | 'letra_cancao';
+ 
+@@ -61,3 +61,17 @@ export async function fetchPublicPost(id: string, signal: AbortSignal): Promise<
+   if (post.id !== id || post.status !== 'published') throw new ApiError(404, 'not_found');
+   return post;
+ }
++
++export interface OwnPostsParams {
++  search?: string;
++  status?: PostStatus;
++}
++
++export function fetchOwnPosts(params: OwnPostsParams, ownerId: string, cursor: string | undefined, signal: AbortSignal) {
++  const search = new URLSearchParams();
++  if (params.search) search.set('search', params.search);
++  if (params.status) search.set('status', params.status);
++  if (cursor) search.set('cursor', cursor);
++  const qs = search.toString();
++  return apiRequest(`/posts/mine${qs ? `?${qs}` : ''}`, { schema: OwnPostsResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
++}
+diff --git a/apps/web/src/lib/db/cacheSync.ts b/apps/web/src/lib/db/cacheSync.ts
+index 203118a..0891697 100644
+--- a/apps/web/src/lib/db/cacheSync.ts
++++ b/apps/web/src/lib/db/cacheSync.ts
+@@ -45,14 +45,15 @@ export async function cacheFeed(
+   key: string,
+   posts: Post[],
+   nextCursor: string | null,
++  total?: number,
+ ): Promise<void> {
+-  await db.feeds.put({ key, posts, nextCursor, cachedAt: Date.now() });
++  await db.feeds.put({ key, posts, nextCursor, ...(total === undefined ? {} : { total }), cachedAt: Date.now() });
+ }
+ 
+ export async function readCachedFeed(
+   key: string,
+-): Promise<{ posts: Post[]; nextCursor: string | null } | null> {
++): Promise<{ posts: Post[]; nextCursor: string | null; total?: number } | null> {
+   const row = await db.feeds.get(key);
+   if (!row) return null;
+-  return { posts: row.posts, nextCursor: row.nextCursor };
++  return { posts: row.posts, nextCursor: row.nextCursor, ...(row.total === undefined ? {} : { total: row.total }) };
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/db/dexie.ts b/apps/web/src/lib/db/dexie.ts
+index 574a603..8807fdf 100644
+--- a/apps/web/src/lib/db/dexie.ts
++++ b/apps/web/src/lib/db/dexie.ts
+@@ -10,6 +10,7 @@ export interface CachedFeed {
+   key: string;
+   posts: Post[];
+   nextCursor: string | null;
++  total?: number;
+   cachedAt: number;
+ }
+ 
+diff --git a/apps/web/src/lib/db/reconcilePostCache.ts b/apps/web/src/lib/db/reconcilePostCache.ts
+index d9b932b..6c4ed6a 100644
+--- a/apps/web/src/lib/db/reconcilePostCache.ts
++++ b/apps/web/src/lib/db/reconcilePostCache.ts
+@@ -1,7 +1,7 @@
+ import { applyPostEffect, type PostEffect } from '../sync/postEffects';
+ import { db } from './dexie';
+ import type { Post } from '../api/posts';
+-import { matchesRecentFeed, prependCreatedPost } from '../sync/createdPostEffect';
++import { matchesCreatedPost, prependCreatedPost } from '../sync/createdPostEffect';
+ 
+ /** Chamado na mesma transacção que termina a operação da outbox. */
+ export async function reconcilePostCache(ownerId: string, effect: PostEffect): Promise<void> {
+@@ -19,7 +19,7 @@ export async function reconcileCreatedPost(ownerId: string, post: Post): Promise
+     let key: unknown;
+     try { key = JSON.parse(row.key); } catch { return false; }
+     if (!Array.isArray(key) || key[0] !== 'feed-v5' || key[1] !== ownerId || key[6] !== null) return false;
+-    if (!matchesRecentFeed(post, key[2], key[3], key[4])) return false;
++    if (!matchesCreatedPost(post, key[2], key[3], key[4])) return false;
+     row.posts = prependCreatedPost(row.posts, post);
+   });
+ }
+diff --git a/apps/web/src/lib/hooks/queries/useOwnPosts.ts b/apps/web/src/lib/hooks/queries/useOwnPosts.ts
+new file mode 100644
+index 0000000..63dac70
+--- /dev/null
++++ b/apps/web/src/lib/hooks/queries/useOwnPosts.ts
+@@ -0,0 +1,50 @@
++import { useInfiniteQuery } from '@tanstack/react-query';
++import { ApiError } from '@/lib/api/client';
++import { fetchOwnPosts, type OwnPostsParams, type Post } from '@/lib/api/posts';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { cacheFeed, feedKey, readCachedFeed } from '@/lib/db/cacheSync';
++import { useOwnedOutbox } from '../useOwnedOutbox';
++import { projectPendingPosts } from '@/lib/sync/postEffects';
++import { postsOwnerKey } from './postsKeys';
++
++export function useOwnPosts(ownerId: string, params: OwnPostsParams) {
++  const { ops } = useOwnedOutbox();
++  return useInfiniteQuery({
++    queryKey: [...postsOwnerKey(ownerId), 'own', params.status ?? null, params.search ?? null],
++    queryFn: async ({ pageParam, signal }): Promise<{ posts: Post[]; nextCursor: string | null; total?: number }> => {
++      const assertOwner = () => {
++        if (getActiveOwnerId() !== ownerId || signal.aborted) throw new ApiError(0, 'account_changed');
++      };
++      assertOwner();
++      const key = feedKey({ ownerId, filter: 'own', category: params.status, gospelCardId: params.search, cursor: pageParam });
++      const offline = async () => {
++        const cached = await readCachedFeed(key);
++        assertOwner();
++        if (!cached || cached.posts.some((post) => !post.isMine)) throw new ApiError(0, 'offline_no_cache');
++        return cached;
++      };
++      if (!navigator.onLine) return offline();
++      let page: { posts: Post[]; nextCursor: string | null; total: number };
++      try {
++        page = await fetchOwnPosts(params, ownerId, pageParam, signal);
++      } catch (err) {
++        assertOwner();
++        if (err instanceof TypeError) return offline();
++        throw err;
++      }
++      assertOwner();
++      if (page.posts.some((post) => !post.isMine)) throw new ApiError(502, 'invalid_context');
++      try { await cacheFeed(key, page.posts, page.nextCursor, page.total); } catch { /* cache opcional */ }
++      assertOwner();
++      return page;
++    },
++    select: (data) => ({ ...data, pages: data.pages.map((page) => ({ ...page, posts: projectPendingPosts(page.posts, ops, 'own') })) }),
++    initialPageParam: undefined as string | undefined,
++    getNextPageParam: (last) => last.nextCursor ?? undefined,
++    networkMode: 'always',
++    refetchOnWindowFocus: 'always',
++    refetchOnReconnect: 'always',
++    staleTime: 30_000,
++    retry: false,
++  });
++}
+diff --git a/apps/web/src/lib/sync/createdPostEffect.ts b/apps/web/src/lib/sync/createdPostEffect.ts
+index 8224783..57bb868 100644
+--- a/apps/web/src/lib/sync/createdPostEffect.ts
++++ b/apps/web/src/lib/sync/createdPostEffect.ts
+@@ -10,3 +10,10 @@ export function matchesRecentFeed(post: Post, filter: unknown, category: unknown
+ export function prependCreatedPost(posts: Post[], post: Post): Post[] {
+   return posts.some((entry) => entry.id === post.id) ? posts : [post, ...posts];
+ }
++
++/** Gestão privada: só inserir em primeiras páginas sem pesquisa, para não
++ * aproximar a semântica de pesquisa do PostgreSQL no cliente. */
++export function matchesCreatedPost(post: Post, filter: unknown, category: unknown, context: unknown): boolean {
++  if (filter === 'own') return post.isMine && (category == null || category === post.status) && (context == null || context === '');
++  return matchesRecentFeed(post, filter, category, context);
++}
+diff --git a/apps/web/src/lib/sync/syncInvalidation.ts b/apps/web/src/lib/sync/syncInvalidation.ts
+index f20df83..23fead8 100644
+--- a/apps/web/src/lib/sync/syncInvalidation.ts
++++ b/apps/web/src/lib/sync/syncInvalidation.ts
+@@ -3,7 +3,7 @@ import type { Post, PostsPage } from '../api/posts';
+ import { getActiveOwnerId } from '../auth/sessionOwner';
+ import { postsOwnerKey } from '../hooks/queries/postsKeys';
+ import { applyPostEffect, interactionTarget, settledPostEffect } from './postEffects';
+-import { matchesRecentFeed, prependCreatedPost } from './createdPostEffect';
++import { matchesCreatedPost, prependCreatedPost } from './createdPostEffect';
+ import { syncManager } from './syncManager';
+ 
+ type PostsInfinite = InfiniteData<PostsPage>;
+@@ -42,9 +42,9 @@ export function subscribeSyncInvalidation(queryClient: QueryClient): () => void
+     // Depois, actualizar primeiras páginas recentes compatíveis e pedir ao servidor os filtros.
+     void queryClient.cancelQueries({ queryKey: ownerKey }).then(() => {
+       if (getActiveOwnerId() !== ownerId) return;
+-      if (realPost?.status === 'published') {
++      if (realPost?.isMine) {
+         for (const [key] of queryClient.getQueriesData({ queryKey: ownerKey })) {
+-          if (!matchesRecentFeed(realPost, key[2], key[3], key[4])) continue;
++          if (!matchesCreatedPost(realPost, key[2], key[3], key[4])) continue;
+           queryClient.setQueryData<PostsInfinite>(key, (old) => {
+             if (!old || old.pages.length === 0 || old.pages.some((page) => page.posts.some((p) => p.id === realPost.id))) return old;
+             return {
+diff --git a/apps/web/src/lib/sync/syncManager.ts b/apps/web/src/lib/sync/syncManager.ts
+index 185e62f..8951dad 100644
+--- a/apps/web/src/lib/sync/syncManager.ts
++++ b/apps/web/src/lib/sync/syncManager.ts
+@@ -360,7 +360,7 @@ class SyncManager {
+       const creation = op.type === 'post.create' ? CreatePostResponse.safeParse(result) : undefined;
+       const post = creation?.success ? creation.data.post : undefined;
+       if (op.ownerId && post?.isMine) {
+-        if (post.status === 'published') await reconcileCreatedPost(op.ownerId, post);
++        await reconcileCreatedPost(op.ownerId, post);
+         if (post.category === 'entendimento' && post.gospelCardSlug) {
+           await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.status === 'published', post.status === 'pending_review');
+         }
+diff --git a/apps/web/src/routes/profile.tsx b/apps/web/src/routes/profile.tsx
+index 54d5b1a..e69f93e 100644
+--- a/apps/web/src/routes/profile.tsx
++++ b/apps/web/src/routes/profile.tsx
+@@ -1,5 +1,6 @@
+ import { createFileRoute } from '@tanstack/react-router';
+ import { AppLayout } from '@/components/layout/AppLayout';
++import { MyPostsCard } from '@/components/profile/MyPostsCard';
+ import { ProfileHeader } from '@/components/profile/ProfileHeader';
+ import { StudyProgressCard } from '@/components/profile/StudyProgressCard';
+ import { AccountSecurityCard } from '@/components/profile/AccountSecurityCard';
+@@ -20,6 +21,7 @@ function ProfilePage() {
+         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Perfil</h1>
+         <ProfileHeader key={user.id} ownerId={user.id} username={user.username} />
+         <StudyProgressCard />
++        <MyPostsCard key={user.id} ownerId={user.id} />
+         <AccountSecurityCard key={`security-${user.id}`} ownerId={user.id} username={user.username} />
+         <LogoutSection />
+         <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Por Gekko Dreamers</p>
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index 2ce5846..7b3f2f0 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -318,7 +318,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ 
+ - Avatar gerado (iniciais + cor determinística)
+ - Username + botão "Alterar nome de utilizador": formulário online, confirmação da palavra-passe actual, resposta do servidor antes de actualizar a sessão local. O ID da conta e a outbox não mudam. Os cards próprios usam o nome da sessão; os restantes caches convergem na próxima leitura online.
+-- Card: **Total de partilhas** + "Ver todas"
++- Card: **As minhas partilhas** — total de registos não apagados na última consulta ao servidor, contagem separada da fila local + "Ver todas" (expande no Perfil).
+ - Card: **As tuas denúncias** — Abertas (N) / Fechadas (N) + "Ver todas"
+ - Card **Segurança da conta** com "Alterar palavra-passe": diálogo online, palavra-passe actual, nova e confirmação; política comum ao registo/recuperação, sem outbox nem persistência das credenciais. Sucesso termina a sessão local e requer novo login. Progresso, cache e fila da conta permanecem no IndexedDB.
+ - O interceptor do refresh termina a sessão local quando a API recusa explicitamente a renovação (401), verificando o refresh token actual antes de limpar. Falhas transitórias de rede/5xx/429 durante a renovação não apagam a sessão activa. No arranque, com identidade local em cache, estas falhas também permitem recuperação offline. As outras sessões não recebem push; JWTs de acesso permanecem válidos até expirar e dados offline não podem ser apagados remotamente.
+@@ -327,14 +327,12 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ 
+ ### 4.10 Gestão de partilhas
+ 
+-- Search input
+-- Lista de `PostCard` com estado explícito:
+-  - Publicado
+-  - Aguardando envio (com motivo se `failed`)
+-  - Em revisão
+-  - Rejeitado (com **motivo do moderador** — ler `moderationReason` do post)
+-- Filtro por estado (opcional no MVP)
+-- **Estados**: `loading`, `ready`, `empty`, `error`
++- Pesquisa submetida explicitamente por título/conteúdo, no servidor, literal e sem distinção de maiúsculas; filtro por estado (publicado, revisão, rejeitado, oculto, fila local ou todos).
++- `GET /posts/mine` autenticado, paginado por cursor cronológico próprio. Inclui estados privados do autor e exclui apagados. Total global da conta, não limitado ao resultado da pesquisa ou página.
++- Lista reutiliza PostList/PostCard/PendingPostCard: publicado, aguardando envio, falhou (retry/descarte), em revisão, oculto e rejeitado. Motivo da moderação apenas na representação privada da gestão, lido do último registo de rejeição; se não existir, indica indisponibilidade. Nunca no schema público. Amém indisponível em posts não publicados; partilha externa apenas de publicados.
++- Eliminação com confirmação e outbox existente. Não permite editar publicações; mantém as regras de descarte/retry de operações locais (apenas falhadas/rejeitadas, sem cancelar operações em trânsito).
++- Cache `feed-v5` por UUID da conta, filtro `own`, estado, pesquisa e cursor. Mesma versão IndexedDB; `total` opcional. Offline: somente combinações guardadas, fila local pesquisável mesmo sem cache, total da última consulta (pode estar desactualizado). Não recorrer ao feed público para reconstruir estados privados. Criações confirmadas são reconciliadas nas primeiras páginas sem pesquisa compatíveis; consultas pesquisadas convergem na próxima leitura. Intenções de eliminação e restantes efeitos reutilizam a reconciliação da E10.
++- Estados: loading, ready, empty, error, página seguinte; preservar resultados disponíveis e distinguir cache inexistente de lista vazia.
+ 
+ ### 4.11 Suporte
+ 
+diff --git a/docs/api/api.md b/docs/api/api.md
+index f81ab29..3aa31b0 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -217,6 +217,14 @@ partilhas da categoria `entendimento` associadas a um card. Não devolve texto,
+ 
+ **200** `{ "cards": [{ "slug": "…", "published": true, "review": false }] }` · **401** · **403 account_inactive** · **429**
+ 
++### GET /posts/mine
++
++Autenticação obrigatória. Lista privada de publicações do próprio UUID, incluindo `published`, `pending_review`, `hidden` e `rejected`, excluindo soft-deleted. Não aceita ID de outro autor. Conta inactiva: 403. Aplica rate limit de leitura e `Cache-Control: private, no-store`; não usa Redis de feed público.
++
++Query: `search` (opcional, até 120 caracteres, pesquisa literal sem distinção de maiúsculas por título/conteúdo), `status` (opcional, PostStatus), `limit` (1–50, por omissão 20), `cursor` (opcional, tipo `own_posts`). Ordenação por `createdAt DESC, id DESC`, preservando precisão temporal do cursor. Mudanças de filtro iniciam nova paginação. O cursor não é autorização nem snapshot imutável.
++
++Resposta 200: `{ posts, nextCursor, total }`. Cada post segue `PostPublic` mais `moderationReason: string | null` exclusivamente neste endpoint: motivo do último registo de rejeição da moderação, apenas quando rejeitado. Não expõe identificadores de moderador nem detalhes das denúncias. `total` conta todos os posts próprios não apagados independentemente da pesquisa, estado e página (contagem no momento da consulta, sujeita a alterações concorrentes). Erros: 400, 401, 403, 429.
++
+ ### GET /posts/:id
+ 
+ Sessão opcional (como acima). Uma partilha `published` é pública. `pending_review`, `hidden` e `rejected` só
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index dc6e825..ee420ec 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) implementa alteração de palavra-passe e revogação de refresh tokens, a validar. Gestão de posts e denúncias, suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) implementa a gestão privada de posts, a validar. Gestão de denúncias, suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado):
+diff --git a/docs/registos/E11.1b-palavra-passe.md b/docs/registos/E11.1b-palavra-passe.md
+index 2ed44a9..5bef840 100644
+--- a/docs/registos/E11.1b-palavra-passe.md
++++ b/docs/registos/E11.1b-palavra-passe.md
+@@ -26,4 +26,6 @@ A arquitectura ADR-006 mantém access JWT autocontido: os access tokens já emit
+ - `profile-password.spec.ts`: dois E2E — cancelar, confirmação errada, password errada, bloqueio offline, logout, preservação da leitura e fila, novo login e sync; outro browser com refresh rejeitado pelo servidor real após simulação de falha 503. O primeiro teste adia a elegibilidade de uma criação offline em IDB para controlar a corrida; o segundo invalida a assinatura do JWT local para provocar a mesma recusa de acesso que desencadeia refresh, sem esperar 15 minutos. Só a resposta transitória 503 é simulada.
+ - Objectivos: 4/4 novos testes API; 731/731 API completos (58 ficheiros); 2/2 novos E2E; 44/44 E2E completos.
+ 
+-Resultados efectivos pendentes de validação no ambiente local com Docker.
++Resultados efectivos em 17-12-2026: backend/frontend typecheck, lint e build aprovados segundo a validação local reportada (frontend após a correcção abaixo); 4/4 testes de alteração, 44/44 de regressão auth, 731/731 API em 58 ficheiros, 5/5 E2E de perfil e 44/44 E2E completos. Estado: Validado.
++
++Correcção manual de typecheck TS2345 em `ChangePasswordDialog.tsx`: obter primeiro a mensagem opcional de `errors[err.code]` quando `err instanceof ApiError`, depois usar `message ?? fallback` no `setError`. Mantém `noUncheckedIndexedAccess` e não altera o contrato. Esta correcção já foi aplicada e validada localmente; faz parte da baseline da E11.2.
+diff --git a/docs/registos/E11.2-gestao-partilhas.md b/docs/registos/E11.2-gestao-partilhas.md
+new file mode 100644
+index 0000000..4732a48
+--- /dev/null
++++ b/docs/registos/E11.2-gestao-partilhas.md
+@@ -0,0 +1,24 @@
++# E11.2 — Gestão das próprias partilhas (T11.2)
++
++Estado: A validar. Baseline de 17-12-2026: 731/731 API (58 ficheiros), 44/44 E2E; E11.1b concluída após a correcção manual TS2345 (registada na intervenção anterior).
++
++## Decisões e implementação
++
++- Card independente no Perfil, expandido com Ver todas, sem nova rota. Contagem global do servidor (qualquer estado, não apagado) e contagem local distinta de criações ainda não sincronizadas. Não inferir total a partir de páginas carregadas nem somar automaticamente a fila, que pode incluir operações já aceites cuja resposta se perdeu.
++- Endpoint privado `GET /posts/mine`, query literal por título/conteúdo, estado opcional, cursor cronológico `own_posts` e limite 1–50. Sempre restringido ao UUID autenticado, sem Redis público; autorização e rate limit existentes, `private, no-store`. Exclui soft-deleted e não permite consultar conta inactiva.
++- O motivo de rejeição previsto na arquitectura não existia em PostPublic. Obter o último motivo de rejeição do moderation_log apenas na listagem privada (sem migração nem identidade do moderador). Sem motivo disponível, informar isso ao autor. Não acrescentar esse campo ao schema público nem ao presenter comum.
++- Reutilizar PostList, PostCard, PendingPostCard, confirmação de eliminação, sync e efeitos da outbox. Não alterar política de edição, moderação ou descarte de pendentes. Amém indisponível para não publicados. A fila local inclui pending/syncing/failed/rejected; os dois últimos mantêm as acções existentes.
++- Cache de gestão separado em feed-v5 por proprietário, estado, pesquisa e cursor. Campo total opcional, sem alteração do schema de índices Dexie v6. Não reutilizar a cache pública. Na ausência de cache da combinação, informar indisponibilidade, sem fingir lista vazia; fila local acessível independentemente. Refetch em foco/reconexão e após sync. As mutações existentes actualizam caches da mesma conta; criações confirmadas entram nas primeiras páginas de gestão sem pesquisa compatíveis (incluindo revisão), sem alterar o total anteriormente consultado. Pesquisa submetida, não a cada tecla. Não introduz dependências.
++
++## Testes
++
++- Dois testes adicionais em `test/routes/posts.test.ts`: estados privados, ausência de dados alheios/apagados, motivo de moderação real e ausência do campo nos contratos públicos; pesquisa literal por título/conteúdo, estado, paginação e validação.
++- Dois E2E em `profile-posts.spec.ts`: pesquisa, estados, cache offline, fila local, logout e troca de conta; paginação real (limite reduzido no pedido) e eliminação com confirmação, actualização do total e verificação da API.
++- Objectivos: posts 40/40; backend completo 733/733 (58 ficheiros); novos E2E 2/2; suite completa 46/46. Validar typecheck/lint/build dos três packages.
++
++## Limites
++
++- Offline não há pesquisa global em dados que não foram consultados. Resultados, estados de moderação e total guardados podem estar desactualizados; total não é uma contagem optimista. Cache de pesquisas existentes converge online após sync; não replicar a collation SQL no cliente. A fila local usa pesquisa literal case-insensitive em JavaScript.
++- A contagem e a página são leituras separadas; não prometem snapshot imutável com escritas concorrentes. Cursor vinculado ao tipo, não aos valores da pesquisa: cliente reinicia paginação ao mudar filtros. O isolamento SQL por proprietário é sempre aplicado.
++- Cache privado permanece no dispositivo segundo a política offline existente. Não há apagamento remoto. O risco de duplicação visual transitória da E10 permanece registado; não deduplicar títulos/conteúdos.
++- Não implementa edição de posts, gestão de denúncias nem administração frontend; etapas seguintes. Deploy preview não verificado. Resultados efectivos ainda pendentes de validação local.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index d976244..55c175c 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -54,4 +54,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | Validado |
+ | E10 | [Gate final de escrita e sincronização](E10-gate-final.md) | Validado |
+ | E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | Validado |
+-| E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | A validar |
++| E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | Validado |
++| E11.2 | [Gestão das próprias partilhas](E11.2-gestao-partilhas.md) | A validar |
+diff --git a/packages/shared/src/posts.ts b/packages/shared/src/posts.ts
+index 5d9f635..8fd5875 100644
+--- a/packages/shared/src/posts.ts
++++ b/packages/shared/src/posts.ts
+@@ -92,6 +92,7 @@ export const CursorPayload = z.discriminatedUnion("k", [
+   }),
+   /** `t` é o momento do like (não do post): a ordem é «curtidos mais recentemente». */
+   z.object({ k: z.literal("liked"), t: CursorTimestamp, id: z.uuid() }),
++  z.object({ k: z.literal("own_posts"), t: CursorTimestamp, id: z.uuid() }),
+   z.object({ k: z.literal("admin_posts"), t: CursorTimestamp, id: z.uuid() }),
+   z.object({ k: z.literal("admin_reports"), t: CursorTimestamp, id: z.uuid() }),
+   z.object({ k: z.literal("admin_log"), t: CursorTimestamp, id: z.uuid() }),
+@@ -195,6 +196,23 @@ export const ListPostsResponse = z.object({
+ });
+ export type ListPostsResponse = z.infer<typeof ListPostsResponse>;
+ 
++/** Gestão privada; nunca usar este schema no feed público. */
++export const OwnPostsQuery = z.object({
++  search: z.string().trim().max(120).refine(NO_NUL).optional(),
++  status: PostStatus.optional(),
++  cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
++  limit: z.coerce.number().int().min(1).max(50).default(20),
++}).refine((q) => q.cursor === undefined || decodeCursor(q.cursor, "own_posts") !== null, {
++  path: ["cursor"], message: "cursor inválido",
++});
++export type OwnPostsQuery = z.infer<typeof OwnPostsQuery>;
++export const OwnPostsResponse = z.object({
++  posts: z.array(PostPublic.extend({ moderationReason: z.string().nullable() })),
++  nextCursor: z.string().nullable(),
++  total: z.number().int().nonnegative(),
++});
++export type OwnPostsResponse = z.infer<typeof OwnPostsResponse>;
++
+ /** Participação privada: publicação histórica e revisão actualmente em aberto. */
+ export const StudyParticipationResponse = z.object({
+   cards: z.array(z.object({ slug: CardSlug, published: z.boolean(), review: z.boolean() })),

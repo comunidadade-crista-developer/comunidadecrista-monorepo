@@ -1,7 +1,7 @@
 import { applyPostEffect, type PostEffect } from '../sync/postEffects';
 import { db } from './dexie';
 import type { Post } from '../api/posts';
-import { matchesRecentFeed, prependCreatedPost } from '../sync/createdPostEffect';
+import { matchesCreatedPost, prependCreatedPost } from '../sync/createdPostEffect';
 
 /** Chamado na mesma transacção que termina a operação da outbox. */
 export async function reconcilePostCache(ownerId: string, effect: PostEffect): Promise<void> {
@@ -19,7 +19,7 @@ export async function reconcileCreatedPost(ownerId: string, post: Post): Promise
     let key: unknown;
     try { key = JSON.parse(row.key); } catch { return false; }
     if (!Array.isArray(key) || key[0] !== 'feed-v5' || key[1] !== ownerId || key[6] !== null) return false;
-    if (!matchesRecentFeed(post, key[2], key[3], key[4])) return false;
+    if (!matchesCreatedPost(post, key[2], key[3], key[4])) return false;
     row.posts = prependCreatedPost(row.posts, post);
   });
 }

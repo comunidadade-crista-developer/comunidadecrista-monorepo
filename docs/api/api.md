@@ -217,6 +217,14 @@ partilhas da categoria `entendimento` associadas a um card. Não devolve texto, 
 
 **200** `{ "cards": [{ "slug": "…", "published": true, "review": false }] }` · **401** · **403 account_inactive** · **429**
 
+### GET /posts/mine
+
+Autenticação obrigatória. Lista privada de publicações do próprio UUID, incluindo `published`, `pending_review`, `hidden` e `rejected`, excluindo soft-deleted. Não aceita ID de outro autor. Conta inactiva: 403. Aplica rate limit de leitura e `Cache-Control: private, no-store`; não usa Redis de feed público.
+
+Query: `search` (opcional, até 120 caracteres, pesquisa literal sem distinção de maiúsculas por título/conteúdo), `status` (opcional, PostStatus), `limit` (1–50, por omissão 20), `cursor` (opcional, tipo `own_posts`). Ordenação por `createdAt DESC, id DESC`, preservando precisão temporal do cursor. Mudanças de filtro iniciam nova paginação. O cursor não é autorização nem snapshot imutável.
+
+Resposta 200: `{ posts, nextCursor, total }`. Cada post segue `PostPublic` mais `moderationReason: string | null` exclusivamente neste endpoint: motivo do último registo de rejeição da moderação, apenas quando rejeitado. Não expõe identificadores de moderador nem detalhes das denúncias. `total` conta todos os posts próprios não apagados independentemente da pesquisa, estado e página (contagem no momento da consulta, sujeita a alterações concorrentes). Erros: 400, 401, 403, 429.
+
 ### GET /posts/:id
 
 Sessão opcional (como acima). Uma partilha `published` é pública. `pending_review`, `hidden` e `rejected` só
