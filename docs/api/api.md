@@ -152,6 +152,7 @@ ADR-006/011/012.
 | POST   | `/auth/recover/verify` | 200     | Código **ou** 3 perguntas → `recoverySession` (5 min).                                                            |
 | POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                    |
 | POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`. |
+| PATCH | `/users/me/username` | 200 | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público. |
 
 ## Partilhas
 

@@ -50,11 +50,11 @@ Consultar os registos anteriores e o runbook de ambientes locais.
 
 | Critério | Evidência | Estado |
 | --- | --- | --- |
-| Publicação offline, Aguardando envio, depois Publicado, uma linha e um card | sync.spec.ts + e10-gate.spec.ts | Nova verificação por executar |
-| Encerrar/reabrir durante envio | sync-recovery.spec.ts | Anterior verde; SQL novo por executar |
-| Amém offline com contador optimista | post-reconciliation.spec.ts | Baseline verde |
-| Conflito post apagado e motivo na UI | post-reconciliation.spec.ts | Baseline verde |
-| Rede lenta/intermitente e retry sem duplicação persistente | e10-gate.spec.ts | Por executar |
+| Publicação offline, Aguardando envio, depois Publicado, uma linha e um card | sync.spec.ts + e10-gate.spec.ts | Validado |
+| Encerrar/reabrir durante envio | sync-recovery.spec.ts | Validado |
+| Amém offline com contador optimista | post-reconciliation.spec.ts | Validado |
+| Conflito post apagado e motivo na UI | post-reconciliation.spec.ts | Validado |
+| Rede lenta/intermitente e retry sem duplicação persistente | e10-gate.spec.ts | Validado |
 
 Com a infraestrutura Docker de testes iniciada:
 
@@ -92,3 +92,11 @@ Após validação e resolução de eventuais regressões: E11, começando por
 T11.1 (avatar, nome de utilizador e palavra-passe), seguida de gestão de posts,
 denúncias, suporte, contribuição e administração. E12 mantém polimento e
 entrega. Não marcar o gate como verde antecipadamente.
+
+## Fecho — 2026-12-17
+
+Resultados comunicados pelo responsável: gate de rede 3/3, recuperação e
+persistência 4/4, suite E2E completa 41/41; última suite API 725/725.
+E10 concluída nos cenários obrigatórios locais. O risco de duplicação visual
+transitória acima permanece aberto. Deploy de preview e ensaios em dispositivos
+reais não foram verificados nesta entrega.

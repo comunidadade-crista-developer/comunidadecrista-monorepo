@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/lib/stores/authStore';
 import { AlertTriangle, Clock, X } from 'lucide-react';
 import { Badge } from '../Badge';
 import { Button } from '../Button';
@@ -35,7 +36,8 @@ export function PendingPostCard({
   onRetry,
   onDiscard,
 }: PendingPostCardProps) {
-  const authorName = post.author?.username ?? '[removido]';
+  const ownName = useAuthStore((state) => state.status === 'authenticated' ? state.user?.username : undefined);
+  const authorName = (post.isMine ? ownName : undefined) ?? post.author?.username ?? '[removido]';
 
   let badge: React.ReactNode = null;
   if (status === 'pending' || status === 'syncing') {

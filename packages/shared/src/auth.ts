@@ -177,3 +177,12 @@ export const ErrorResponse = z.object({
   fields: z.record(z.string(), z.string()).optional(),
 });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
+
+export const ChangeUsernameRequest = z.strictObject({
+  username: NewUsername,
+  password: LoginPassword,
+});
+export type ChangeUsernameRequest = z.infer<typeof ChangeUsernameRequest>;
+
+export const ChangeUsernameResponse = z.object({ user: UserPublic });
+export type ChangeUsernameResponse = z.infer<typeof ChangeUsernameResponse>;

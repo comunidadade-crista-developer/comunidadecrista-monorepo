@@ -4,7 +4,7 @@
 **Estratégia**: backend-first, com _test gate_ obrigatório entre etapas
 **Princípio**: nenhuma etapa avança sem a suite de testes verde e o deploy de preview a funcionar
 
-## Estado actual (2026-11-20)
+## Estado actual (2026-12-17)
 
 | Etapa  | Estado                                       | Registo                                                                                                                                                             |
 | ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,10 +14,9 @@
 | E5     | Feita                                        | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
 | E6     | Feita (backend do admin; ADR-015)            | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
 | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
-| E7–E12 | **Por fazer** (frontend); contrato congelado | —                                                                                                                                                                   |
+| E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
 
-**Backend fechado e revisto.** Em falta no backend, fora do caminho crítico: `/users/me/*`
-(alterar username e palavra-passe, listas de posts e denúncias), necessário para o T11.1–T11.3.
+**E11 em curso.** T11.1a acrescenta a alteração de username; palavra-passe e listas de posts e denúncias continuam pendentes. E12 permanece por fazer.
 
 **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
 como foi planeado):

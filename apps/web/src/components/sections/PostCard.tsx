@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/lib/stores/authStore';
 import type { Post } from '@/lib/api/posts';
 import { Avatar } from '../Avatar';
 import { Badge } from '../Badge';
@@ -44,7 +45,8 @@ export function PostCard({
   onDelete,
 }: PostCardProps) {
   const status = STATUS_LABEL[post.status];
-  const authorName = post.author?.username ?? '[removido]';
+  const ownName = useAuthStore((state) => state.status === 'authenticated' ? state.user?.username : undefined);
+  const authorName = (!readOnly && post.isMine ? ownName : undefined) ?? post.author?.username ?? '[removido]';
 
   return (
     <Card className="flex flex-col gap-3" data-testid="post-card">

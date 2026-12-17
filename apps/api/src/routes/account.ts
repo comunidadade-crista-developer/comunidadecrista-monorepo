@@ -1,4 +1,6 @@
 import {
+  ChangeUsernameRequest,
+  ChangeUsernameResponse,
   DeleteAccountRequest,
   DeleteAccountResponse,
   ErrorResponse,
@@ -9,6 +11,8 @@ import type { JwtService } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { PasswordService } from "../auth/password.js";
 import type { RateLimiters } from "../auth/rate-limit.js";
+import type { FeedCache } from "../cache/feed-cache.js";
+import { isUniqueViolation } from "../errors.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { accountDeletionRepo } from "../repositories/account-deletion.js";
@@ -20,15 +24,47 @@ export interface AccountRoutesOptions {
   password: PasswordService;
   jwt: JwtService;
   limiters: RateLimiters;
+  feedCache: FeedCache;
 }
 
 export async function accountRoutes(
   app: FastifyInstance,
-  { env, db, password, jwt, limiters }: AccountRoutesOptions,
+  { env, db, password, jwt, limiters, feedCache }: AccountRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
   const users = usersRepo(db);
   const deletion = accountDeletionRepo(db);
+
+  f.patch("/users/me/username", {
+    preHandler: requireAuth(jwt),
+    schema: { body: ChangeUsernameRequest, response: {
+      200: ChangeUsernameResponse, 401: ErrorResponse, 403: ErrorResponse,
+      409: ErrorResponse, 429: ErrorResponse,
+    } },
+  }, async (request, reply) => {
+    const user = await users.findById(request.user!.id);
+    if (!user) return reply.code(401).send({ error: "invalid_token" });
+    if (user.deletionRequestedAt) return reply.code(403).send({ error: "account_inactive" });
+    const rl = await limiters.checkLogin(request.clientIp, user.username);
+    if (!rl.allowed) return reply.code(429)
+      .header("Retry-After", String(rl.retryAfter ?? 60)).send({ error: "rate_limited" });
+    if (!(await password.verifyPassword(user.passwordHash, request.body.password))) {
+      // 401 é reservado ao token; não desencadear refresh por uma confirmação errada.
+      return reply.code(403).send({ error: "invalid_credentials" });
+    }
+    await limiters.loginSucceeded(request.clientIp, user.username);
+    try {
+      const updated = await users.renameActive(user.id, user.username, user.passwordHash, request.body.username);
+      if (!updated) return reply.code(409).send({ error: "account_changed" });
+      await feedCache.invalidate();
+      return reply.header("Cache-Control", "no-store").code(200).send({ user: {
+        id: updated.id, username: updated.username, role: updated.role,
+      } });
+    } catch (err) {
+      if (isUniqueViolation(err)) return reply.code(409).send({ error: "username_taken" });
+      throw err;
+    }
+  });
 
   f.post(
     "/users/me/deletion",

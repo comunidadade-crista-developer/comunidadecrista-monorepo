@@ -130,6 +130,7 @@ export async function buildServer({
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(",").map((s) => s.trim()),
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
     // Sem `credentials`: a autenticação é por Authorization: Bearer, não por cookies.
   });
   await app.register(rateLimit, {
@@ -202,13 +203,6 @@ export async function buildServer({
       jwt,
       limiters,
     });
-    await app.register(accountRoutes, {
-      env,
-      db: dbBundle.db,
-      password,
-      jwt,
-      limiters,
-    });
     const cardsCache = createCardsCache({
       redis,
       cards: cardsRepo(dbBundle.db),
@@ -219,6 +213,14 @@ export async function buildServer({
       db: dbBundle.db,
       logger: app.log,
       ttlSeconds: env.FEED_CACHE_TTL_S,
+    });
+    await app.register(accountRoutes, {
+      env,
+      db: dbBundle.db,
+      password,
+      jwt,
+      limiters,
+      feedCache,
     });
     await app.register(cardsRoutes, { cache: cardsCache, limiters });
     await app.register(postsRoutes, {

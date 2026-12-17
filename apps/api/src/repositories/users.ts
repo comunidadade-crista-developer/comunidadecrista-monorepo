@@ -60,6 +60,16 @@ export function usersRepo(db: Executor) {
       return row ?? null;
     },
 
+    /** Não alterar uma conta entretanto modificada, desactivada ou apagada. */
+    async renameActive(id: string, previousUsername: string, passwordHash: string, username: string): Promise<User | null> {
+      const [row] = await db.update(users)
+        .set({ username, updatedAt: new Date() })
+        .where(and(eq(users.id, id), eq(users.username, previousUsername),
+          eq(users.passwordHash, passwordHash), isNull(users.deletedAt), isNull(users.deletionRequestedAt)))
+        .returning();
+      return row ?? null;
+    },
+
     async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
       await db
         .update(users)

@@ -317,7 +317,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 ### 4.9 Perfil
 
 - Avatar gerado (iniciais + cor determinística)
-- Username + botão "Alterar nome de utilizador"
+- Username + botão "Alterar nome de utilizador": formulário online, confirmação da palavra-passe actual, resposta do servidor antes de actualizar a sessão local. O ID da conta e a outbox não mudam. Os cards próprios usam o nome da sessão; os restantes caches convergem na próxima leitura online.
 - Card: **Total de partilhas** + "Ver todas"
 - Card: **As tuas denúncias** — Abertas (N) / Fechadas (N) + "Ver todas"
 - Link "Alterar palavra-passe"

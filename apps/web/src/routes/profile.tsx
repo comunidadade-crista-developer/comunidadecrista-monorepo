@@ -17,7 +17,7 @@ function ProfilePage() {
     <AppLayout>
       <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Perfil</h1>
-        <ProfileHeader username={user.username} />
+        <ProfileHeader key={user.id} ownerId={user.id} username={user.username} />
         <StudyProgressCard />
         <LogoutSection />
         <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Por Gekko Dreamers</p>

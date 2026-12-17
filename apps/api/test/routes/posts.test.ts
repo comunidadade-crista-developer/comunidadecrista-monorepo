@@ -79,6 +79,53 @@ async function studyCard(slug: string, orderIndex: number) {
   });
 }
 
+describe("PATCH /users/me/username", () => {
+  it("actualiza o perfil, o feed em cache e o login sem mudar o ID", async () => {
+    const { user, plainPassword } = await makeUserWithPassword({ username: "nome-antigo" });
+    const login = await request(app.server).post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
+    expect(login.status).toBe(200);
+    const token = login.body.accessToken as string;
+    const post = await makePost(user.id);
+    const before = await request(app.server).get("/posts");
+    expect(before.body.posts.find((p: { id: string }) => p.id === post.id)?.author.username).toBe(user.username);
+    const updated = await request(app.server).patch("/users/me/username").set(bearer(token))
+      .send({ username: "nome-renovado", password: plainPassword });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toEqual({ user: { id: user.id, username: "nome-renovado", role: user.role } });
+    expect(updated.headers["cache-control"]).toBe("no-store");
+    const me = await request(app.server).get("/auth/me").set(bearer(token));
+    expect(me.body.user.username).toBe("nome-renovado");
+    const after = await request(app.server).get("/posts");
+    expect(after.body.posts.find((p: { id: string }) => p.id === post.id)?.author.username).toBe("nome-renovado");
+    const oldLogin = await request(app.server).post("/auth/login").send({ username: user.username, password: plainPassword });
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await request(app.server).post("/auth/login").send({ username: "nome-renovado", password: plainPassword });
+    expect(newLogin.status).toBe(200);
+    expect(newLogin.body.user.id).toBe(user.id);
+  });
+
+  it("recusa sem sessão, com palavra-passe errada, nome inválido ou ocupado", async () => {
+    const { user, plainPassword } = await makeUserWithPassword({ username: "nome-original" });
+    await makeUserWithPassword({ username: "nome-ocupado" });
+    const login = await request(app.server).post("/auth/login").send({ username: user.username, password: plainPassword });
+    expect(login.status).toBe(200);
+    const token = login.body.accessToken as string;
+    const change = (username: string, password = plainPassword) => request(app.server)
+      .patch("/users/me/username").set(bearer(token)).send({ username, password });
+    expect((await request(app.server).patch("/users/me/username").send({ username: "novo-nome", password: plainPassword })).status).toBe(401);
+    const wrong = await change("novo-nome", "incorrecta");
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.error).toBe("invalid_credentials");
+    expect((await change("a b")).status).toBe(400);
+    const taken = await change("NOME-OCUPADO");
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toBe("username_taken");
+    const me = await request(app.server).get("/auth/me").set(bearer(token));
+    expect(me.body.user.username).toBe(user.username);
+  });
+});
+
 describe("GET /posts/study-participation", () => {
   it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
     const a = await account();
