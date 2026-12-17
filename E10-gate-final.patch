@@ -1,0 +1,412 @@
+diff --git a/apps/web/e2e/e10-gate.spec.ts b/apps/web/e2e/e10-gate.spec.ts
+new file mode 100644
+index 0000000..065652b
+--- /dev/null
++++ b/apps/web/e2e/e10-gate.spec.ts
+@@ -0,0 +1,132 @@
++import { expect, test, type Page } from '@playwright/test';
++import { E2E_API_URL } from './environment';
++import { createTestUser } from './helpers';
++import { readE2ePosts } from './postgres-e2e';
++import { signIn } from './session-helpers';
++
++test.use({ baseURL: 'http://localhost:4173', serviceWorkers: 'block' });
++test.describe.configure({ timeout: 150_000 });
++
++type Operation = { op_id: string; idempotency_key: string; type: string; payload: { title?: string } };
++type LocalOp = { id: string; idempotencyKey: string; status: string; attempts: number; nextAttemptAt: number };
++
++async function localOperation(page: Page, title: string): Promise<LocalOp | undefined> {
++  return page.evaluate((title) => new Promise<LocalOp | undefined>((resolve, reject) => {
++    const open = indexedDB.open('comunidade-crista');
++    open.onupgradeneeded = () => open.transaction?.abort();
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const db = open.result;
++      const tx = db.transaction('outbox', 'readonly');
++      const req = tx.objectStore('outbox').getAll();
++      tx.oncomplete = () => { db.close(); resolve(req.result.find((op) => op.payload?.title === title)); };
++      tx.onabort = () => { db.close(); reject(tx.error); };
++    };
++  }), title);
++}
++
++test('E10 gate: rede lenta e intermitente, resposta perdida e retry sem duplicados na UI e PostgreSQL', async ({ page, context }) => {
++  const user = await createTestUser();
++  // Evitar sequências longas de dígitos que possam parecer um telefone.
++  const title = `Gate-${crypto.randomUUID().replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)))}`;
++  const card = page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
++  await signIn(page, user);
++  await page.goto('/explore');
++  await expect(page.getByRole('heading', { name: 'Comunhão' })).toBeVisible();
++  expect(readE2ePosts(title)).toEqual([]);
++
++  const cdp = await context.newCDPSession(page);
++  await cdp.send('Network.enable');
++  const slow = { latency: 400, downloadThroughput: 50_000, uploadThroughput: 20_000 };
++  const attempts: Operation[] = [];
++  let firstId: string | undefined;
++  let firstStatus: string | undefined;
++  page.on('request', (request) => {
++    if (request.url() !== `${E2E_API_URL}/sync` || request.method() !== 'POST') return;
++    const body = request.postDataJSON() as { operations: Operation[] };
++    const op = body.operations.find((item) => item.payload.title === title);
++    if (op) attempts.push(op);
++  });
++  await page.route(`${E2E_API_URL}/sync`, async (route) => {
++    if (route.request().method() !== 'POST') return route.continue();
++    const body = route.request().postDataJSON() as { operations: Operation[] };
++    const op = body.operations.find((item) => item.payload.title === title);
++    if (!op) return route.continue();
++    if (firstStatus !== undefined) return route.continue();
++    // O backend real aceita o primeiro pedido, mas a resposta perde-se.
++    // route.fetch usa o transporte do Playwright; o retry usa a rede Chromium lenta.
++    const response = await route.fetch();
++    const result = (await response.json()).results.find((r: { op_id: string }) => r.op_id === op.op_id);
++    firstStatus = result?.status;
++    firstId = result?.result?.post?.id;
++    await route.abort('connectionreset');
++  });
++
++  try {
++    await test.step('Guardar offline, sem qualquer linha na BD', async () => {
++      await cdp.send('Network.emulateNetworkConditions', { offline: true, ...slow });
++      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
++      await page.getByRole('button', { name: /No que estás a pensar/ }).click();
++      await page.getByLabel('Título').fill(title);
++      await page.getByLabel('Conteúdo').fill('Partilha para verificar a recuperação de uma ligação intermitente.');
++      await page.getByRole('button', { name: 'Publicar' }).click();
++      await expect(page.getByText(title, { exact: true })).toHaveCount(1);
++      await expect(page.getByText('Aguardando envio')).toBeVisible();
++      await expect.poll(async () => (await localOperation(page, title))?.status).toBe('pending');
++      expect(attempts).toHaveLength(0);
++      expect(readE2ePosts(title)).toEqual([]);
++    });
++
++    const original = await localOperation(page, title);
++    if (!original) throw new Error('Operação não guardada.');
++    await test.step('Reconectar lentamente e perder a primeira resposta', async () => {
++      await cdp.send('Network.emulateNetworkConditions', { offline: false, ...slow });
++      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
++      // Falhas transitórias voltam a pending; failed é reservado ao limite de tentativas.
++      await expect.poll(() => localOperation(page, title), { timeout: 20_000 }).toMatchObject({
++        status: 'pending', attempts: 1, lastError: expect.objectContaining({ code: 'network_error' }),
++      });
++      // Voltar offline antes de consultar a BD e antes de o backoff expirar.
++      await cdp.send('Network.emulateNetworkConditions', { offline: true, ...slow });
++      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
++      // O retry passa directamente pela rede Chromium, sem route.fetch/fulfill.
++      await page.unroute(`${E2E_API_URL}/sync`);
++      expect(firstStatus).toBe('applied');
++      expect(firstId).toBeTruthy();
++      expect(readE2ePosts(title)).toEqual([{ id: firstId, status: 'published', deleted: false, username: user.username }]);
++    });
++
++    await test.step('Interromper novamente e recuperar com a mesma chave', async () => {
++      const failed = await localOperation(page, title);
++      expect(failed).toMatchObject({ id: original.id, idempotencyKey: original.idempotencyKey, attempts: 1 });
++      // Aguardar o backoff real (não alterar IndexedDB nem relógio da aplicação).
++      await expect.poll(() => Date.now() >= (failed?.nextAttemptAt ?? Infinity), { timeout: 30_000 }).toBe(true);
++      expect(attempts).toHaveLength(1);
++      const retry = page.waitForResponse((res) => {
++        if (res.url() !== `${E2E_API_URL}/sync` || res.request().method() !== 'POST') return false;
++        return (res.request().postDataJSON() as { operations: Operation[] }).operations.some((op) => op.op_id === original.id);
++      }, { timeout: 60_000 });
++      await cdp.send('Network.emulateNetworkConditions', { offline: false, ...slow });
++      const response = await retry;
++      expect(response.ok()).toBeTruthy();
++      const result = (await response.json()).results.find((r: { op_id: string }) => r.op_id === original.id);
++      expect(result).toMatchObject({ status: 'duplicate', result: { post: { id: firstId } } });
++      expect(attempts).toHaveLength(2);
++      for (const op of attempts) expect(op).toMatchObject({ op_id: original.id, idempotency_key: original.idempotencyKey });
++      await expect.poll(async () => (await localOperation(page, title))?.status, { timeout: 30_000 }).toBe('synced');
++      await expect(card).toHaveCount(1, { timeout: 20_000 });
++      await expect(card.getByText('Publicado', { exact: true })).toBeVisible();
++      await expect(page.getByText(title, { exact: true })).toHaveCount(1);
++      expect(readE2ePosts(title)).toEqual([{ id: firstId, status: 'published', deleted: false, username: user.username }]);
++    });
++  } finally {
++    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
++    await cdp.detach();
++  }
++
++  await page.reload();
++  await expect(card).toHaveCount(1, { timeout: 20_000 });
++  await expect(card).toBeVisible();
++  expect(attempts).toHaveLength(2);
++  expect(readE2ePosts(title)).toEqual([{ id: firstId, status: 'published', deleted: false, username: user.username }]);
++});
+diff --git a/apps/web/e2e/postgres-e2e.ts b/apps/web/e2e/postgres-e2e.ts
+new file mode 100644
+index 0000000..880f797
+--- /dev/null
++++ b/apps/web/e2e/postgres-e2e.ts
+@@ -0,0 +1,31 @@
++import { execFileSync } from 'node:child_process';
++import { fileURLToPath } from 'node:url';
++
++interface PostRow {
++  id: string;
++  status: string;
++  deleted: boolean;
++  username: string | null;
++}
++
++/** Leitura directa, sem depender da API/cache. Nunca aceita uma URL de dev. */
++export function readE2ePosts(title: string): PostRow[] {
++  const compose = fileURLToPath(new URL('../../../docker-compose.test.yml', import.meta.url));
++  const output = execFileSync('docker', [
++    'compose', '-f', compose, '-p', 'comunidade-test', 'exec', '-T',
++    '-e', 'PGOPTIONS=-c default_transaction_read_only=on',
++    'postgres-e2e', 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
++    '-U', 'comunidade_e2e', '-d', 'comunidade_e2e', '-v', `title=${title}`, '-f', '-',
++  ], {
++    encoding: 'utf8', timeout: 15_000,
++    input: `SELECT json_build_object('database', current_database(), 'posts',
++      COALESCE(json_agg(json_build_object('id', p.id, 'status', p.status,
++        'deleted', p.deleted_at IS NOT NULL, 'username', u.username)), '[]'::json))
++      FROM posts p LEFT JOIN users u ON u.id = p.author_id WHERE p.title = :'title';`,
++  });
++  const result = JSON.parse(output) as { database: string; posts: PostRow[] };
++  if (result.database !== 'comunidade_e2e' || !Array.isArray(result.posts)) {
++    throw new Error('Leitura SQL recusada: ambiente E2E inválido.');
++  }
++  return result.posts;
++}
+diff --git a/apps/web/e2e/sync-recovery.spec.ts b/apps/web/e2e/sync-recovery.spec.ts
+index 399bb8c..3b1f9e2 100644
+--- a/apps/web/e2e/sync-recovery.spec.ts
++++ b/apps/web/e2e/sync-recovery.spec.ts
+@@ -1,5 +1,6 @@
+ import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+ import { createTestUser } from './helpers';
++import { readE2ePosts } from './postgres-e2e';
+ import { signIn } from './session-helpers';
+ 
+ test.describe.configure({ timeout: 120_000 });
+@@ -110,6 +111,9 @@ for (const accepted of [false, true]) {
+       expect(matchingBefore).toEqual(accepted
+         ? [expect.objectContaining({ id: firstPostId, title })]
+         : []);
++      expect(readE2ePosts(title)).toEqual(accepted
++        ? [{ id: firstPostId, status: 'published', deleted: false, username: user.username }]
++        : []);
+       const reopened = await context.newPage();
+       const responsePromise = reopened.waitForResponse((res) => !!operation(res.request(), title), { timeout: 45_000 });
+       const [response] = await Promise.all([responsePromise, reopened.goto('/explore')]);
+@@ -141,6 +145,9 @@ for (const accepted of [false, true]) {
+       expect(data.posts.filter((p: { title: string }) => p.title === title)).toEqual([
+         expect.objectContaining({ id: serverId, title, author: { username: user.username } }),
+       ]);
++      expect(readE2ePosts(title)).toEqual([
++        { id: serverId, status: 'published', deleted: false, username: user.username },
++      ]);
+     } finally {
+       release();
+     }
+diff --git a/apps/web/e2e/sync.spec.ts b/apps/web/e2e/sync.spec.ts
+index 441257f..63eed3e 100644
+--- a/apps/web/e2e/sync.spec.ts
++++ b/apps/web/e2e/sync.spec.ts
+@@ -1,6 +1,7 @@
+ 
+ import { expect, test } from '@playwright/test';
+ import { createTestUser } from './helpers';
++import { readE2ePosts } from './postgres-e2e';
+ 
+ test.describe.configure({ timeout: 90_000 });
+ 
+@@ -72,6 +73,7 @@ test.describe('Sincronização offline-first', () => {
+       await expect(
+         page.getByText('Aguardando envio'),
+       ).toBeVisible();
++      expect(readE2ePosts(title)).toEqual([]);
+     });
+ 
+     await test.step('Reabrir aplicação ainda offline', async () => {
+@@ -88,6 +90,7 @@ test.describe('Sincronização offline-first', () => {
+       await expect(
+         page.getByText('Aguardando envio'),
+       ).toBeVisible();
++      expect(readE2ePosts(title)).toEqual([]);
+     });
+ 
+     await test.step('Restabelecer ligação e sincronizar', async () => {
+@@ -130,6 +133,9 @@ test.describe('Sincronização offline-first', () => {
+       await expect(
+         page.getByText(title, { exact: true }),
+       ).toHaveCount(1);
++      expect(readE2ePosts(title)).toEqual([
++        expect.objectContaining({ status: 'published', deleted: false, username: user.username }),
++      ]);
+     });
+   });
+ });
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index c80076d..0c0bda7 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -392,6 +392,8 @@ Escala de esforço relativo: **XS** (< ½ dia) · **S** (½–1 dia) · **M** (1
+ 
+ **Gate**: zero duplicados em cenários de rede intermitente.
+ 
++Registo de evidência e execução: [Gate final E10](registos/E10-gate-final.md).
++
+ **Riscos**:
+ 
+ - Sincronização é o ponto mais frágil do sistema → testes Playwright com throttling de rede são obrigatórios.
+diff --git a/docs/registos/E10-gate-final.md b/docs/registos/E10-gate-final.md
+new file mode 100644
+index 0000000..77ed6dd
+--- /dev/null
++++ b/docs/registos/E10-gate-final.md
+@@ -0,0 +1,94 @@
++# E10 — Gate final de escrita e sincronização
++
++## Baseline confirmada (17/12/2026)
++
++725/725 testes API em 57 ficheiros, 36/36 em posts; 40/40 Playwright,
++incluindo 2/2 de fixação. Resultados comunicados pelo responsável do projecto.
++A fixação da publicação própria nas últimas 24 h foi aprovada. Esta entrega
++não altera código da aplicação, schema, dependências nem infraestrutura.
++
++## Rastreabilidade do plano de construção
++
++| Tarefa | Evidência existente (E2E) |
++| --- | --- |
++| T10.1 Composer contextual | contextual-communion.spec.ts |
++| T10.2 Composer geral | compose.spec.ts |
++| T10.3 Outbox persistente | sync.spec.ts, account-isolation.spec.ts |
++| T10.4 Sincronização e retry | sync-recovery.spec.ts, sync-final.spec.ts; gate adicional abaixo |
++| T10.5 Estados | compose.spec.ts, sync.spec.ts, share.spec.ts |
++| T10.6 Amém optimista e rollback | post-reconciliation.spec.ts, sync-final.spec.ts |
++| T10.7 Denúncias e cancelamento | report.spec.ts |
++| T10.8 Filtros e fixação | feed-filters.spec.ts, own-recent-post.spec.ts |
++
++A E10 também inclui separação DEV/TEST/E2E, isolamento por conta, progresso
++individual e participação automática no estudo, partilha externa, contadores
++compactos, protecção contra concorrência entre abas e recuperação de envios.
++Consultar os registos anteriores e o runbook de ambientes locais.
++
++## Validação adicional desta entrega
++
++- `e10-gate.spec.ts`: publicação guardada offline, reconexão lenta (400 ms,
++  50 000 B/s download, 20 000 B/s upload via CDP), perda de resposta após
++  aceitação real, nova desconexão, backoff persistido real, reconexão lenta
++  e retry. A falha transitória deve regressar a `pending` com `network_error`,
++  sem mudar ID ou chave de idempotência. O primeiro pedido usa `route.fetch`
++  para obter uma resposta real do backend e abortá-la antes de a entregar ao
++  cliente; esse transporte não é sujeito ao throttling do Chromium. O retry
++  não é interceptado e usa a rede lenta do Chromium. Espera-se `applied` na
++  primeira aceitação e `duplicate` no retry, com o mesmo ID de publicação.
++- `postgres-e2e.ts`: consulta directa SELECT por título único, parametrizado
++  pelo psql, sem excluir apagados ou outros autores (assim detecta também
++  linhas duplicadas nesses estados). Usa exclusivamente o serviço Docker
++  `postgres-e2e` do projecto `comunidade-test`, com sessão read-only.
++  Verifica nome da base, identidade, estado e número de linhas. Não usa URL
++  de ambiente nem cria endpoints de diagnóstico em produção.
++- `sync.spec.ts`: acrescenta a consulta SQL ao cenário PWA real offline/reload.
++- `sync-recovery.spec.ts`: consulta SQL antes do reenvio e depois da conclusão
++  para as duas interrupções (antes e depois da aceitação).
++
++## Critérios e execução
++
++| Critério | Evidência | Estado |
++| --- | --- | --- |
++| Publicação offline, Aguardando envio, depois Publicado, uma linha e um card | sync.spec.ts + e10-gate.spec.ts | Nova verificação por executar |
++| Encerrar/reabrir durante envio | sync-recovery.spec.ts | Anterior verde; SQL novo por executar |
++| Amém offline com contador optimista | post-reconciliation.spec.ts | Baseline verde |
++| Conflito post apagado e motivo na UI | post-reconciliation.spec.ts | Baseline verde |
++| Rede lenta/intermitente e retry sem duplicação persistente | e10-gate.spec.ts | Por executar |
++
++Com a infraestrutura Docker de testes iniciada:
++
++```bash
++pnpm --filter @comunidade/web test:e2e e10-gate.spec.ts --repeat-each=3
++pnpm --filter @comunidade/web test:e2e sync.spec.ts sync-recovery.spec.ts
++pnpm --filter @comunidade/web test:e2e
++```
++
++Objectivos: 3/3 repetições do gate, 4/4 testes de persistência/recuperação,
++41/41 na suite completa. A baseline de 725 testes API não necessita de nova
++execução por esta alteração exclusivamente de testes/documentação.
++Registar resultados efectivos antes de marcar a E10 como concluída.
++
++## Limites
++
++O gate verifica unicidade na BD e convergência da UI após sincronização e
++reload. Não prova ausência de duplicação visual transitória em todos os
++instantes: se o feed receber um post já aceite enquanto a operação local ainda
++não tem resposta, PostList pode apresentar simultaneamente a representação
++pendente e a confirmada (IDs diferentes). Não deduplicar por título/conteúdo,
++pois duas publicações legítimas podem ser iguais. A eventual correcção deve
++usar uma identidade de criação confirmada e privada por conta; validar este
++intervalo antes de afirmar ausência de duplicados visuais em qualquer instante.
++
++A simulação é específica de Chromium e não substitui testes em Safari/iOS,
++redes móveis reais, nem uma auditoria de desempenho. Service worker bloqueado
++apenas no novo cenário para controlar a resposta; os testes PWA existentes
++continuam activos. A sessão SQL read-only é local e requer Docker CLI. Não
++introduzir credenciais de testes na aplicação de produção.
++
++## Próxima etapa
++
++Após validação e resolução de eventuais regressões: E11, começando por
++T11.1 (avatar, nome de utilizador e palavra-passe), seguida de gestão de posts,
++denúncias, suporte, contribuição e administração. E12 mantém polimento e
++entrega. Não marcar o gate como verde antecipadamente.
+diff --git a/docs/registos/E10d.6-fixacao-partilha.md b/docs/registos/E10d.6-fixacao-partilha.md
+index da64a68..01e0709 100644
+--- a/docs/registos/E10d.6-fixacao-partilha.md
++++ b/docs/registos/E10d.6-fixacao-partilha.md
+@@ -48,7 +48,9 @@ temporal. Dois testes E2E em `own-recent-post.spec.ts`: paginação real a um it
+ (incluindo página vazia), e fixação contextual preservada offline sem contaminar
+ Que eu amei. O teste de paginação altera só o limite do pedido, não as respostas.
+ Usar os ambientes TEST e E2E isolados. Objectivo 725/725 API, 36/36 posts e
+-40/40 E2E. Execução completa ainda por validar.
++40/40 E2E. Validação comunicada em 17/12/2026: **725/725 API (57 ficheiros),
++36/36 posts, 2/2 E2E específicos e 40/40 E2E completos**. A janela de 24 h
++foi aprovada pelo responsável do projecto. E10d.6 validada.
+ 
+ ## Limites e próximos passos
+ 
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index f2029e8..680335e 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -51,4 +51,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10d.3 | [Filtros da comunhão](E10d.3-filtros-comunhao.md) | Validado |
+ | E10d.4 | [Comunhão contextual e progresso automático](E10d.4-comunhao-contextual.md) | Validado |
+ | E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | Validado |
+-| E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | A validar |
++| E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | Validado |
++| E10 | [Gate final de escrita e sincronização](E10-gate-final.md) | A validar |
+diff --git a/docs/runbooks/ambientes-locais.md b/docs/runbooks/ambientes-locais.md
+index c0f6466..db993ce 100644
+--- a/docs/runbooks/ambientes-locais.md
++++ b/docs/runbooks/ambientes-locais.md
+@@ -48,3 +48,24 @@ Se os testes antigos tiverem truncado a base dev, restaurar primeiro um backup
+ se existir. Para repor apenas o catálogo dos Evangelhos, confirmar as ligações
+ no `.env` de `apps/api`, parar a API dev, executar `pnpm db:setup` e reiniciá-la.
+ O seed é idempotente, mas não recupera utilizadores ou partilhas apagados.
++
++## Gate E10: rede intermitente e verificação SQL
++
++Com `pnpm docker:test:up`, executar na raiz do monorepo:
++
++```bash
++pnpm --filter @comunidade/web test:e2e e10-gate.spec.ts --repeat-each=3
++pnpm --filter @comunidade/web test:e2e sync.spec.ts sync-recovery.spec.ts
++pnpm --filter @comunidade/web test:e2e
++```
++
++Os testes acima consultam o PostgreSQL E2E através de `docker compose exec`
++no serviço `postgres-e2e`, projecto `comunidade-test`, base `comunidade_e2e`.
++A consulta é parametrizada por título único e executada em sessão read-only.
++Não usa `DATABASE_URL` nem credenciais DEV/TEST. O Docker CLI deve estar
++disponível ao processo Playwright; não executar contra produção.
++O perfil de rede do gate usa Chromium CDP (400 ms, 50 000 B/s download,
++20 000 B/s upload), com desconexões e perda controlada de uma resposta real.
++O teste aguarda o backoff persistido, sem modificar o relógio nem a outbox.
++O service worker está bloqueado apenas no teste de transporte; `sync.spec.ts`
++continua a testar a PWA real. Ver o [registo do gate](../registos/E10-gate-final.md).

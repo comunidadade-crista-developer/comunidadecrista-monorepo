@@ -1,6 +1,7 @@
 
 import { expect, test } from '@playwright/test';
 import { createTestUser } from './helpers';
+import { readE2ePosts } from './postgres-e2e';
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -72,6 +73,7 @@ test.describe('Sincronização offline-first', () => {
       await expect(
         page.getByText('Aguardando envio'),
       ).toBeVisible();
+      expect(readE2ePosts(title)).toEqual([]);
     });
 
     await test.step('Reabrir aplicação ainda offline', async () => {
@@ -88,6 +90,7 @@ test.describe('Sincronização offline-first', () => {
       await expect(
         page.getByText('Aguardando envio'),
       ).toBeVisible();
+      expect(readE2ePosts(title)).toEqual([]);
     });
 
     await test.step('Restabelecer ligação e sincronizar', async () => {
@@ -130,6 +133,9 @@ test.describe('Sincronização offline-first', () => {
       await expect(
         page.getByText(title, { exact: true }),
       ).toHaveCount(1);
+      expect(readE2ePosts(title)).toEqual([
+        expect.objectContaining({ status: 'published', deleted: false, username: user.username }),
+      ]);
     });
   });
 });

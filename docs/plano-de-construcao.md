@@ -392,6 +392,8 @@ Escala de esforço relativo: **XS** (< ½ dia) · **S** (½–1 dia) · **M** (1
 
 **Gate**: zero duplicados em cenários de rede intermitente.
 
+Registo de evidência e execução: [Gate final E10](registos/E10-gate-final.md).
+
 **Riscos**:
 
 - Sincronização é o ponto mais frágil do sistema → testes Playwright com throttling de rede são obrigatórios.

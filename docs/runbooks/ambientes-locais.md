@@ -48,3 +48,24 @@ Se os testes antigos tiverem truncado a base dev, restaurar primeiro um backup
 se existir. Para repor apenas o catálogo dos Evangelhos, confirmar as ligações
 no `.env` de `apps/api`, parar a API dev, executar `pnpm db:setup` e reiniciá-la.
 O seed é idempotente, mas não recupera utilizadores ou partilhas apagados.
+
+## Gate E10: rede intermitente e verificação SQL
+
+Com `pnpm docker:test:up`, executar na raiz do monorepo:
+
+```bash
+pnpm --filter @comunidade/web test:e2e e10-gate.spec.ts --repeat-each=3
+pnpm --filter @comunidade/web test:e2e sync.spec.ts sync-recovery.spec.ts
+pnpm --filter @comunidade/web test:e2e
+```
+
+Os testes acima consultam o PostgreSQL E2E através de `docker compose exec`
+no serviço `postgres-e2e`, projecto `comunidade-test`, base `comunidade_e2e`.
+A consulta é parametrizada por título único e executada em sessão read-only.
+Não usa `DATABASE_URL` nem credenciais DEV/TEST. O Docker CLI deve estar
+disponível ao processo Playwright; não executar contra produção.
+O perfil de rede do gate usa Chromium CDP (400 ms, 50 000 B/s download,
+20 000 B/s upload), com desconexões e perda controlada de uma resposta real.
+O teste aguarda o backoff persistido, sem modificar o relógio nem a outbox.
+O service worker está bloqueado apenas no teste de transporte; `sync.spec.ts`
+continua a testar a PWA real. Ver o [registo do gate](../registos/E10-gate-final.md).

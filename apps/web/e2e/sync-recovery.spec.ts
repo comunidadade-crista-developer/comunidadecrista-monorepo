@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request, type Route } from '@playwright/test';
 import { createTestUser } from './helpers';
+import { readE2ePosts } from './postgres-e2e';
 import { signIn } from './session-helpers';
 
 test.describe.configure({ timeout: 120_000 });
@@ -110,6 +111,9 @@ for (const accepted of [false, true]) {
       expect(matchingBefore).toEqual(accepted
         ? [expect.objectContaining({ id: firstPostId, title })]
         : []);
+      expect(readE2ePosts(title)).toEqual(accepted
+        ? [{ id: firstPostId, status: 'published', deleted: false, username: user.username }]
+        : []);
       const reopened = await context.newPage();
       const responsePromise = reopened.waitForResponse((res) => !!operation(res.request(), title), { timeout: 45_000 });
       const [response] = await Promise.all([responsePromise, reopened.goto('/explore')]);
@@ -140,6 +144,9 @@ for (const accepted of [false, true]) {
       const data = await feed.json();
       expect(data.posts.filter((p: { title: string }) => p.title === title)).toEqual([
         expect.objectContaining({ id: serverId, title, author: { username: user.username } }),
+      ]);
+      expect(readE2ePosts(title)).toEqual([
+        { id: serverId, status: 'published', deleted: false, username: user.username },
       ]);
     } finally {
       release();
