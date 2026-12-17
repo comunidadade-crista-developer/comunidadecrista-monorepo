@@ -110,6 +110,7 @@ function LoginPage() {
 
         <div className="flex flex-col items-center gap-2 text-[length:var(--fs-sm)]">
           <Link to="/recover">Esqueceste a palavra-passe?</Link>
+          <Link to="/support">Precisas de ajuda?</Link>
           <p>
             Ainda não tens conta?{' '}
             <Link to="/register" className="font-medium">

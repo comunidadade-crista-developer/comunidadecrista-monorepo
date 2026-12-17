@@ -342,14 +342,11 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 ### 4.11 Suporte
 
-- *"Fala connosco"* — email de contacto
-- *"Ajuda a contribuir com o projecto"* — link para /contribuir
-- FAQ (acordeão):
-  - *"Como funcionam as denúncias?"*
-  - *"Porque não aceitam ligações externas?"*
-  - *"Como recupero a minha conta?"*
-  - *"Os meus dados estão seguros?"*
-- Footer
+- Rota pública `/support`, acessível pelo cabeçalho e pela página de login (Precisas de ajuda?). Mantém AppLayout.
+- Fala connosco: `CONTACT_EMAIL` existente, ligação mailto com assunto genérico e endereço visível; não envia automaticamente dados, não cria tickets nem armazena credenciais. Envio depende do cliente de email e de rede.
+- Ajuda a contribuir com o projecto: ligação para a rota existente `/contribute`.
+- FAQ com `details/summary` nativos e conteúdo local em `lib/content/support.ts`: denúncias, ligações externas, recuperação de conta e privacidade. Ligações internas para gestão de denúncias, termos, recuperação e privacidade. A FAQ permanece disponível offline após instalação/cache da PWA; as operações remotas continuam sujeitas à ligação e autenticação.
+- Footer: Termos, Privacidade, Sobre e Por Gekko Dreamers.
 
 ### 4.12 Contribuir
 

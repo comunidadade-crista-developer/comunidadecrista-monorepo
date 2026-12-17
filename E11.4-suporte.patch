@@ -1,0 +1,325 @@
+diff --git a/apps/web/e2e/support.spec.ts b/apps/web/e2e/support.spec.ts
+new file mode 100644
+index 0000000..a41dde6
+--- /dev/null
++++ b/apps/web/e2e/support.spec.ts
+@@ -0,0 +1,48 @@
++import { expect, test } from '@playwright/test';
++import { createTestUser } from './helpers';
++
++test.use({ baseURL: 'http://localhost:4173' });
++
++test('suporte público: contacto, FAQ acessível e navegação para recuperação', async ({ page }) => {
++  await page.goto('/login');
++  await page.getByRole('link', { name: 'Precisas de ajuda?' }).click();
++  await expect(page).toHaveURL(/\/support$/);
++  await expect(page.getByRole('heading', { name: 'Suporte', exact: true })).toBeVisible();
++  await expect(page.getByRole('link', { name: 'Enviar email' })).toHaveAttribute(
++    'href', /^mailto:contacto\.comunidadecrista@protonmail\.com\?subject=/,
++  );
++  await expect(page.getByRole('link', { name: /Ajuda a contribuir/ })).toHaveAttribute('href', '/contribute');
++  const recovery = page.locator('details').filter({ hasText: 'Como recupero a minha conta?' });
++  await expect(recovery).not.toHaveAttribute('open', '');
++  await recovery.locator('summary').focus();
++  await page.keyboard.press('Enter');
++  await expect(recovery.getByRole('link', { name: 'Recuperar a minha conta' })).toBeVisible();
++  await recovery.getByRole('link', { name: 'Recuperar a minha conta' }).click();
++  await expect(page).toHaveURL(/\/recover$/);
++});
++
++test('suporte pelo cabeçalho e FAQ disponível após reload offline', async ({ page, context }) => {
++  const user = await createTestUser();
++  await page.goto('/login');
++  await page.getByLabel('Nome de utilizador').fill(user.username);
++  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
++  await page.getByRole('button', { name: 'Entrar' }).click();
++  await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
++  await page.getByRole('link', { name: 'Suporte', exact: true }).click();
++  await expect(page).toHaveURL(/\/support$/);
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  try {
++    await page.reload();
++    await expect(page.getByRole('heading', { name: 'Perguntas frequentes' })).toBeVisible();
++    const reports = page.locator('details').filter({ hasText: 'Como funcionam as denúncias?' });
++    await reports.locator('summary').click();
++    await expect(reports.getByRole('link', { name: 'As minhas denúncias' })).toBeVisible();
++    await expect(page.getByRole('link', { name: 'Enviar email' })).toBeVisible();
++    await reports.getByRole('link', { name: 'As minhas denúncias' }).click();
++    await expect(page).toHaveURL(/\/profile\/reports$/);
++    await expect(page.getByRole('link', { name: 'Voltar ao Perfil' })).toBeVisible();
++  } finally {
++    await context.setOffline(false);
++  }
++});
+diff --git a/apps/web/src/components/support/SupportContact.tsx b/apps/web/src/components/support/SupportContact.tsx
+new file mode 100644
+index 0000000..df39c8a
+--- /dev/null
++++ b/apps/web/src/components/support/SupportContact.tsx
+@@ -0,0 +1,33 @@
++import { Link } from '@tanstack/react-router';
++import { ChevronRight, HandHeart, Mail } from 'lucide-react';
++import { Card } from '@/components/Card';
++import { CONTACT_EMAIL } from '@/lib/constants';
++
++const mailto = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Suporte — Comunidade Cristã')}`;
++
++export function SupportContact() {
++  return (
++    <section aria-label="Contacto e contribuição" className="flex flex-col gap-3">
++      <Card className="flex flex-col gap-3">
++        <h2 className="flex items-center gap-2 font-semibold text-[length:var(--fs-lg)]">
++          <Mail size={22} aria-hidden className="text-[color:var(--color-primary)]" /> Fala connosco
++        </h2>
++        <p className="text-[length:var(--fs-sm)] leading-relaxed">
++          Tens uma dúvida, encontraste um problema ou precisas de esclarecimentos sobre a moderação? Escreve-nos.
++        </p>
++        <a href={mailto} className="break-all underline text-[length:var(--fs-sm)]">{CONTACT_EMAIL}</a>
++        <a href={mailto} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-4 font-medium text-[color:var(--color-primary-fg)]">
++          <Mail size={18} aria-hidden /> Enviar email
++        </a>
++        <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
++          Abre a tua aplicação de email. O envio depende dessa aplicação e de ligação à internet. Nunca envies palavras-passe, códigos de recuperação ou respostas de segurança.
++        </p>
++      </Card>
++      <Link to="/contribute" className="flex min-h-16 items-center gap-3 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] p-4">
++        <HandHeart size={24} aria-hidden className="shrink-0 text-[color:var(--color-primary)]" />
++        <span className="flex-1"><strong>Ajuda a contribuir com o projecto</strong><span className="block text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Descobre outras formas de ajudar.</span></span>
++        <ChevronRight size={20} aria-hidden className="shrink-0" />
++      </Link>
++    </section>
++  );
++}
+diff --git a/apps/web/src/components/support/SupportFaq.tsx b/apps/web/src/components/support/SupportFaq.tsx
+new file mode 100644
+index 0000000..361e9ac
+--- /dev/null
++++ b/apps/web/src/components/support/SupportFaq.tsx
+@@ -0,0 +1,28 @@
++import { Link } from '@tanstack/react-router';
++import { ChevronDown } from 'lucide-react';
++import { SUPPORT_FAQ } from '@/lib/content/support';
++
++export function SupportFaq() {
++  return (
++    <section aria-labelledby="support-faq" className="flex flex-col gap-3">
++      <h2 id="support-faq" className="font-semibold text-[length:var(--fs-xl)]">
++        Perguntas frequentes
++      </h2>
++      {SUPPORT_FAQ.map(({ id, question, answer }) => (
++        <details key={id} className="group rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]">
++          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--radius-lg)] p-4 font-medium focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]">
++            {question}
++            <ChevronDown size={18} aria-hidden className="shrink-0 group-open:rotate-180" />
++          </summary>
++          <div className="flex flex-col gap-3 px-4 pb-4 text-[length:var(--fs-sm)] leading-relaxed">
++            {answer.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
++            {id === 'reports' && <Link className="underline" to="/profile/reports">As minhas denúncias</Link>}
++            {id === 'links' && <Link className="underline" to="/terms">Consultar as regras da comunidade</Link>}
++            {id === 'recovery' && <Link className="underline" to="/recover">Recuperar a minha conta</Link>}
++            {id === 'privacy' && <Link className="underline" to="/privacy">Consultar a Política de Privacidade</Link>}
++          </div>
++        </details>
++      ))}
++    </section>
++  );
++}
+diff --git a/apps/web/src/lib/content/support.ts b/apps/web/src/lib/content/support.ts
+new file mode 100644
+index 0000000..40b052e
+--- /dev/null
++++ b/apps/web/src/lib/content/support.ts
+@@ -0,0 +1,38 @@
++// Conteúdo local: disponível sem pedidos à API, também na PWA instalada.
++export const SUPPORT_FAQ = [
++  {
++    id: 'reports',
++    question: 'Como funcionam as denúncias?',
++    answer: [
++      'Abre o menu de uma partilha de outro irmão, escolhe Denunciar e indica a categoria e o motivo, quando necessário. Denuncia apenas violações das regras da comunidade.',
++      'A moderação pode manter ou remover a publicação. Em Perfil → As minhas denúncias podes acompanhar a decisão e retirar uma denúncia aberta. Depois de retirada, não podes denunciar novamente a mesma partilha.',
++      'Se estiveres offline, o pedido fica na fila local até ser sincronizado. O estado confirmado depende sempre do servidor.',
++    ],
++  },
++  {
++    id: 'links',
++    question: 'Porque não aceitam ligações externas?',
++    answer: [
++      'Nas partilhas dos irmãos não são permitidas ligações externas nem contactos pessoais, para reduzir spam, publicidade e riscos de segurança e privacidade.',
++      'Podes indicar referências bíblicas no texto. A aplicação pode apresentar recursos externos seleccionados editorialmente; podes também partilhar uma ligação pública da Comunidade Cristã através do botão Partilhar.',
++    ],
++  },
++  {
++    id: 'recovery',
++    question: 'Como recupero a minha conta?',
++    answer: [
++      'Na página de entrada, escolhe Esqueceste a palavra-passe? e segue os passos com o código de recuperação ou as respostas às perguntas de segurança.',
++      'A recuperação por perguntas fica pendente durante o prazo indicado no ecrã. Durante esse prazo, o login com a palavra-passe actual permite cancelar o pedido.',
++      'Não temos acesso à tua palavra-passe. Se perderes o código e as respostas de segurança, podes perder definitivamente o acesso à conta. Nunca envies essas credenciais por email.',
++    ],
++  },
++  {
++    id: 'privacy',
++    question: 'Os meus dados estão seguros?',
++    answer: [
++      'A aplicação recolhe apenas os dados necessários ao seu funcionamento. Não exige email para o registo, não usa analytics de terceiros nem vende dados. As palavras-passe são guardadas no servidor como hashes Argon2id.',
++      'O dispositivo guarda dados e operações offline. Protege o acesso ao teu dispositivo, termina a sessão quando o partilhares e guarda o código de recuperação num lugar seguro. Nenhum sistema pode garantir segurança absoluta.',
++      'Se nos contactares por email, o endereço do remetente será conhecido pela equipa de suporte. Consulta a Política de Privacidade para conhecer as regras da aplicação.',
++    ],
++  },
++] as const;
+diff --git a/apps/web/src/routes/login.tsx b/apps/web/src/routes/login.tsx
+index ced9ee9..ec6ff7e 100644
+--- a/apps/web/src/routes/login.tsx
++++ b/apps/web/src/routes/login.tsx
+@@ -110,6 +110,7 @@ function LoginPage() {
+ 
+         <div className="flex flex-col items-center gap-2 text-[length:var(--fs-sm)]">
+           <Link to="/recover">Esqueceste a palavra-passe?</Link>
++          <Link to="/support">Precisas de ajuda?</Link>
+           <p>
+             Ainda não tens conta?{' '}
+             <Link to="/register" className="font-medium">
+diff --git a/apps/web/src/routes/support.tsx b/apps/web/src/routes/support.tsx
+index 8c7ded8..d0d7fc7 100644
+--- a/apps/web/src/routes/support.tsx
++++ b/apps/web/src/routes/support.tsx
+@@ -1,15 +1,30 @@
+-import { createFileRoute } from '@tanstack/react-router';
++import { createFileRoute, Link } from '@tanstack/react-router';
+ import { AppLayout } from '@/components/layout/AppLayout';
++import { SupportContact } from '@/components/support/SupportContact';
++import { SupportFaq } from '@/components/support/SupportFaq';
++import { APP_AUTHOR } from '@/lib/constants';
+ 
+-export const Route = createFileRoute('/support')({
+-  component: () => (
++export const Route = createFileRoute('/support')({ component: SupportPage });
++
++function SupportPage() {
++  return (
+     <AppLayout>
+-      <div className="max-w-2xl mx-auto px-4 py-6">
+-        <h1 className="font-serif text-[length:var(--fs-2xl)]">Suporte</h1>
+-        <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)] mt-1">
+-          Em construção (E11).
+-        </p>
++      <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">
++        <header className="flex flex-col gap-2">
++          <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Suporte</h1>
++          <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Estamos aqui para ajudar-te a utilizar a Comunidade Cristã.</p>
++        </header>
++        <SupportContact />
++        <SupportFaq />
++        <footer className="flex flex-col gap-3 border-t border-[color:var(--color-border)] py-4 text-[length:var(--fs-sm)]">
++          <nav aria-label="Informações do projecto" className="flex flex-wrap gap-x-4 gap-y-2">
++            <Link to="/terms">Termos</Link>
++            <Link to="/privacy">Privacidade</Link>
++            <Link to="/about">Sobre</Link>
++          </nav>
++          <p className="text-center text-[color:var(--color-text-muted)]">Por {APP_AUTHOR}</p>
++        </footer>
+       </div>
+     </AppLayout>
+-  ),
+-});
+\ No newline at end of file
++  );
++}
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index 051fcc0..cdcece2 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -342,14 +342,11 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ 
+ ### 4.11 Suporte
+ 
+-- *"Fala connosco"* — email de contacto
+-- *"Ajuda a contribuir com o projecto"* — link para /contribuir
+-- FAQ (acordeão):
+-  - *"Como funcionam as denúncias?"*
+-  - *"Porque não aceitam ligações externas?"*
+-  - *"Como recupero a minha conta?"*
+-  - *"Os meus dados estão seguros?"*
+-- Footer
++- Rota pública `/support`, acessível pelo cabeçalho e pela página de login (Precisas de ajuda?). Mantém AppLayout.
++- Fala connosco: `CONTACT_EMAIL` existente, ligação mailto com assunto genérico e endereço visível; não envia automaticamente dados, não cria tickets nem armazena credenciais. Envio depende do cliente de email e de rede.
++- Ajuda a contribuir com o projecto: ligação para a rota existente `/contribute`.
++- FAQ com `details/summary` nativos e conteúdo local em `lib/content/support.ts`: denúncias, ligações externas, recuperação de conta e privacidade. Ligações internas para gestão de denúncias, termos, recuperação e privacidade. A FAQ permanece disponível offline após instalação/cache da PWA; as operações remotas continuam sujeitas à ligação e autenticação.
++- Footer: Termos, Privacidade, Sobre e Por Gekko Dreamers.
+ 
+ ### 4.12 Contribuir
+ 
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index 2b07ea8..f58a5e9 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) implementa subpáginas e gestão privada de denúncias, a validar. Suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) implementa suporte e FAQ, a validar. Contribuição e administração continuam pendentes. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado):
+diff --git a/docs/registos/E11.3-subpaginas-denuncias.md b/docs/registos/E11.3-subpaginas-denuncias.md
+index 0189f8b..47d18e0 100644
+--- a/docs/registos/E11.3-subpaginas-denuncias.md
++++ b/docs/registos/E11.3-subpaginas-denuncias.md
+@@ -1,6 +1,6 @@
+ # E11.2a / E11.3 — Subpáginas do Perfil e gestão de denúncias (T11.3)
+ 
+-Estado: A validar. Baseline validada em 17-12-2026: 733/733 API (58 ficheiros), 46/46 E2E. Registo E11.2 actualizado com as correcções confirmadas de Cache-Control e correlação SQL.
++Estado: Validado localmente em 17-12-2026 (734/734 API, 58 ficheiros; 48/48 E2E). Baseline validada em 17-12-2026: 733/733 API (58 ficheiros), 46/46 E2E. Registo E11.2 actualizado com as correcções confirmadas de Cache-Control e correlação SQL.
+ 
+ ## Decisões
+ 
+@@ -20,3 +20,7 @@ Estado: A validar. Baseline validada em 17-12-2026: 733/733 API (58 ficheiros),
+ - O histórico não guarda o conteúdo denunciado; a referência UUID permite identificar a partilha sem expor conteúdo oculto. Contadores correspondem à última consulta real, não são optimistas. A fila local permanece acessível sem cache.
+ - A cache contém apenas páginas visitadas. Uma nova denúncia confirmada pode só aparecer na próxima leitura online (o sync não devolve o ID da denúncia); uma mudança de estado remove entradas incompatíveis de páginas já guardadas, mas não as insere artificialmente em páginas de destino. Uma paginação concorrente não garante snapshot imutável. Um estado de moderação pode estar desactualizado offline. O risco visual transitório da E10 mantém-se registado.
+ - Sem alterações ao schema PostgreSQL ou dependências novas. Árvore de rotas actualizada manualmente antes de executar o gerador. Typecheck/lint/build, migração real IndexedDB e testes de integração/Playwright pendentes no ambiente do utilizador.
++
++## Validação final
++
++Resultados comunicados pelo utilizador: 734/734 testes API (58 ficheiros) e 48/48 E2E. Subpáginas, denúncias e migração v7 aprovadas na suite completa.
+diff --git a/docs/registos/E11.4-suporte.md b/docs/registos/E11.4-suporte.md
+new file mode 100644
+index 0000000..ead4bff
+--- /dev/null
++++ b/docs/registos/E11.4-suporte.md
+@@ -0,0 +1,22 @@
++# E11.4 — Suporte e perguntas frequentes (T11.4)
++
++Estado: A validar. Baseline confirmada em 17-12-2026: 734/734 API (58 ficheiros), 48/48 E2E.
++
++## Decisões e implementação
++
++- Reutilizar a rota pública `/support`, AppLayout e o botão existente no Header. Acrescentar acesso pelo login para quem perdeu a conta. Não alterar as subpáginas do Perfil.
++- Fala connosco: reutilizar `CONTACT_EMAIL` (Proton Mail) já definido nas constantes e documentos legais. Mailto com assunto genérico, sem dados da conta, sem formulário remoto, sem envio automático. Endereço visível e aviso para não enviar credenciais.
++- Ligação para `/contribute` existente; revisão dessa área reservada à E11.5.
++- FAQ local com quatro perguntas da arquitectura 4.11; conteúdo separado da interface, acordeões HTML nativos acessíveis por teclado. Respostas baseadas nas regras actuais de denúncia, recuperação, privacidade e partilha. Não prometer recuperação manual de conta nem segurança absoluta.
++- Footer com links legais e autoria. Tokens existentes do Design System, sem dependências novas.
++
++## Validação
++
++- Dois testes Playwright em `support.spec.ts`: acesso público a partir do login, mailto e contribuição, acordeão por teclado e recuperação; acesso autenticado pelo Header, reload offline, FAQ e navegação para denúncias.
++- Objectivo 2/2 específicos e 50/50 E2E. Backend não alterado; mantém baseline 734/734.
++- Typecheck, lint, build e Playwright pendentes no ambiente do utilizador.
++
++## Limitações
++
++- Não existe sistema de tickets, envio integrado, confirmação de entrega ou prazo de resposta. Email é externo à aplicação e depende do cliente e ligação. Não se verificou a entrega real à caixa de suporte.
++- FAQ offline depende da cache do shell PWA. Links para operações remotas mantêm as respectivas exigências de autenticação e rede. Não altera a política de privacidade, termos ou o risco de duplicação visual transitória registado na E10.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 9d1ae19..33b6d61 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -56,4 +56,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | Validado |
+ | E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | Validado |
+ | E11.2 | [Gestão das próprias partilhas](E11.2-gestao-partilhas.md) | Validado |
+-| E11.2a / E11.3 | [Subpáginas do Perfil e gestão das denúncias](E11.3-subpaginas-denuncias.md) | A validar |
++| E11.2a / E11.3 | [Subpáginas do Perfil e gestão das denúncias](E11.3-subpaginas-denuncias.md) | Validado |
++| E11.4 | [Suporte e perguntas frequentes](E11.4-suporte.md) | A validar |
