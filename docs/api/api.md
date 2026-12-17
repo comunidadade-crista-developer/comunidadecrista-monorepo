@@ -219,7 +219,7 @@ partilhas da categoria `entendimento` associadas a um card. Não devolve texto, 
 
 ### GET /posts/mine
 
-Autenticação obrigatória. Lista privada de publicações do próprio UUID, incluindo `published`, `pending_review`, `hidden` e `rejected`, excluindo soft-deleted. Não aceita ID de outro autor. Conta inactiva: 403. Aplica rate limit de leitura e `Cache-Control: private, no-store`; não usa Redis de feed público.
+Autenticação obrigatória. Lista privada de publicações do próprio UUID, incluindo `published`, `pending_review`, `hidden` e `rejected`, excluindo soft-deleted. Não aceita ID de outro autor. Conta inactiva: 403. Aplica rate limit de leitura e `Cache-Control: no-store`; não usa Redis de feed público.
 
 Query: `search` (opcional, até 120 caracteres, pesquisa literal sem distinção de maiúsculas por título/conteúdo), `status` (opcional, PostStatus), `limit` (1–50, por omissão 20), `cursor` (opcional, tipo `own_posts`). Ordenação por `createdAt DESC, id DESC`, preservando precisão temporal do cursor. Mudanças de filtro iniciam nova paginação. O cursor não é autorização nem snapshot imutável.
 

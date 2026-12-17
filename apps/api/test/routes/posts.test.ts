@@ -6,6 +6,7 @@ import { users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
 import { cardsRepo } from "../../src/repositories/cards.js";
 import { postsRepo } from "../../src/repositories/posts.js";
+import { moderationLogRepo } from "../../src/repositories/reports.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import {
@@ -137,10 +138,20 @@ describe("GET /posts/mine", () => {
     const hidden = await makePost(a.user.id, { status: "hidden" });
     const deleted = await makePost(a.user.id);
     await postsRepo(await getTestDb()).softDelete(deleted.id, a.user.id);
-    const other = await makePost(b.user.id);
+    const other = await makePost(b.user.id, { status: "pending_review" });
     const reason = "Motivo de moderação reservado ao autor.";
+    const otherReason = "Outro motivo, reservado à segunda conta.";
     expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`)
       .set(bearer(moderator.token)).send({ reason })).status).toBe(200);
+    expect((await request(app.server).post(`/admin/posts/${other.id}/reject`)
+      .set(bearer(moderator.token)).send({ reason: otherReason })).status).toBe(200);
+    const log = moderationLogRepo(await getTestDb());
+    expect(await log.listByPost(rejected.id)).toEqual([
+      expect.objectContaining({ postId: rejected.id, action: "rejected", reason }),
+    ]);
+    expect(await log.listByPost(other.id)).toEqual([
+      expect.objectContaining({ postId: other.id, action: "rejected", reason: otherReason }),
+    ]);
     expect((await request(app.server).get("/posts/mine")).status).toBe(401);
     const own = await request(app.server).get("/posts/mine").set(bearer(a.token));
     expect(own.status).toBe(200);
@@ -155,7 +166,10 @@ describe("GET /posts/mine", () => {
     expect(own.body.posts.find((p: { id: string }) => p.id === published.id).moderationReason).toBeNull();
     const otherPage = await request(app.server).get("/posts/mine").set(bearer(b.token));
     expect(otherPage.body.total).toBe(1);
-    expect(otherPage.body.posts[0].id).toBe(other.id);
+    expect(otherPage.body.posts[0]).toMatchObject({
+      id: other.id, status: "rejected", moderationReason: otherReason,
+    });
+    expect(JSON.stringify(otherPage.body)).not.toContain(reason);
     const publicFeed = await request(app.server).get("/posts");
     expect(publicFeed.body.posts.every((p: object) => !("moderationReason" in p))).toBe(true);
     const privateDetail = await request(app.server).get(`/posts/${rejected.id}`).set(bearer(a.token));

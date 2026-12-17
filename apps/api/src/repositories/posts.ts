@@ -288,9 +288,11 @@ export function postsRepo(db: Executor) {
       const rows = await db.select({
         post: posts,
         ts: exactTs(posts.createdAt),
+        // Drizzle remove qualificadores de colunas na projecção de uma tabela.
+        // Preservar explicitamente a referência à linha exterior da subconsulta.
         moderationReason: sql<string | null>`case when ${posts.status} = 'rejected' then (
           select ${moderationLog.reason} from ${moderationLog}
-          where ${moderationLog.postId} = ${posts.id} and ${moderationLog.action} = 'rejected'
+          where "moderation_log"."post_id" = "posts"."id" and ${moderationLog.action} = 'rejected'
           order by ${moderationLog.createdAt} desc, ${moderationLog.id} desc limit 1
         ) else null end`,
       }).from(posts).where(and(...conditions))
