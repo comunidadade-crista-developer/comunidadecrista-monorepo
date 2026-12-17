@@ -55,4 +55,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E10 | [Gate final de escrita e sincronização](E10-gate-final.md) | Validado |
 | E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | Validado |
 | E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | Validado |
-| E11.2 | [Gestão das próprias partilhas](E11.2-gestao-partilhas.md) | A validar |
+| E11.2 | [Gestão das próprias partilhas](E11.2-gestao-partilhas.md) | Validado |
+| E11.2a / E11.3 | [Subpáginas do Perfil e gestão das denúncias](E11.3-subpaginas-denuncias.md) | A validar |

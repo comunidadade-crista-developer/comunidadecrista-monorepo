@@ -93,6 +93,7 @@ export const CursorPayload = z.discriminatedUnion("k", [
   /** `t` é o momento do like (não do post): a ordem é «curtidos mais recentemente». */
   z.object({ k: z.literal("liked"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("own_posts"), t: CursorTimestamp, id: z.uuid() }),
+  z.object({ k: z.literal("own_reports"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_posts"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_reports"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_log"), t: CursorTimestamp, id: z.uuid() }),
@@ -292,3 +293,24 @@ export type ReportOutcome = z.infer<typeof ReportOutcome>;
 
 export const ReportResponse = z.object({ outcome: ReportOutcome });
 export type ReportResponse = z.infer<typeof ReportResponse>;
+
+/** Histórico privado: nunca incluir conteúdo do post nem identidade do moderador. */
+export const OwnReportsQuery = z.object({
+  filter: z.enum(["all", "open", "closed"]).default("all"),
+  cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+}).refine((q) => q.cursor === undefined || decodeCursor(q.cursor, "own_reports") !== null, {
+  path: ["cursor"], message: "cursor inválido",
+});
+export type OwnReportsQuery = z.infer<typeof OwnReportsQuery>;
+export const OwnReportsResponse = z.object({
+  reports: z.array(z.object({
+    id: z.uuid(), postId: z.uuid(), category: ReportCategory,
+    reason: z.string().nullable(), status: ViewerReportStatus,
+    createdAt: z.iso.datetime(),
+  })),
+  nextCursor: z.string().nullable(),
+  open: z.number().int().nonnegative(),
+  closed: z.number().int().nonnegative(),
+});
+export type OwnReportsResponse = z.infer<typeof OwnReportsResponse>;

@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
 import type { GospelCard } from '../api/cards';
+import type { OwnReportsQuery, OwnReportsResponse } from '@comunidade/shared';
 import type { Post } from '../api/posts';
 
 export interface CachedCard extends GospelCard {
@@ -54,7 +55,15 @@ export interface OutboxOp {
   updatedAt: number;
 }
 
+export interface CachedReportPage {
+  key: string;
+  ownerId: string;
+  filter: OwnReportsQuery['filter'];
+  page: OwnReportsResponse;
+}
+
 const db = new Dexie('comunidade-crista') as Dexie & {
+  reportPages: EntityTable<CachedReportPage, 'key'>;
   cards: EntityTable<CachedCard, 'slug'>;
   feeds: EntityTable<CachedFeed, 'key'>;
   readState: EntityTable<ReadState, 'slug'>;
@@ -103,5 +112,8 @@ db.version(5).stores({
 db.version(6).stores({
   studyProgress: '[ownerId+slug], ownerId, updatedAt',
 });
+
+// Histórico privado: nova tabela, sem modificar dados existentes.
+db.version(7).stores({ reportPages: 'key, ownerId' });
 
 export { db };

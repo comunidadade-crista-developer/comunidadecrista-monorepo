@@ -8,6 +8,8 @@ import {
   ListPostsResponse,
   OwnPostsQuery,
   OwnPostsResponse,
+  OwnReportsQuery,
+  OwnReportsResponse,
   PostPublic,
   PostIdParams,
   ReportRequest,
@@ -23,6 +25,7 @@ import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
 import type { FeedCache } from "../cache/feed-cache.js";
 import type { Database } from "../db/client.js";
 import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
+import { reportsRepo } from "../repositories/reports.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { usersRepo } from "../repositories/users.js";
 import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
@@ -155,6 +158,22 @@ export async function postsRoutes(
       }
     },
   );
+
+  f.get("/reports/mine", {
+    preValidation: authPre,
+    schema: { querystring: OwnReportsQuery, response: {
+      200: OwnReportsResponse, 400: ErrorResponse, 401: ErrorResponse,
+      403: ErrorResponse, 429: ErrorResponse,
+    } },
+  }, async (request, reply) => {
+    const ownerId = request.user!.id;
+    const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+    if (!rl.allowed) return tooMany(reply, rl);
+    const user = await users.findById(ownerId);
+    if (!user) return sendError(reply, 401, "invalid_token");
+    if (user.deletionRequestedAt || user.deletedAt) return sendError(reply, 403, "account_inactive");
+    return reply.header("Cache-Control", "no-store").code(200).send(await reportsRepo(db).listOwnPage(ownerId, request.query));
+  });
 
   f.get("/posts/mine", {
     preValidation: authPre,

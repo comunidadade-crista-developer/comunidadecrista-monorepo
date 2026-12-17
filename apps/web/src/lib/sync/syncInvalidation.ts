@@ -1,6 +1,7 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { Post, PostsPage } from '../api/posts';
 import { getActiveOwnerId } from '../auth/sessionOwner';
+import { reportsOwnerKey } from '../hooks/queries/useOwnReports';
 import { postsOwnerKey } from '../hooks/queries/postsKeys';
 import { applyPostEffect, interactionTarget, settledPostEffect } from './postEffects';
 import { matchesCreatedPost, prependCreatedPost } from './createdPostEffect';
@@ -15,6 +16,12 @@ export function subscribeSyncInvalidation(queryClient: QueryClient): () => void 
     const ownerId = event.op.ownerId;
     if (!ownerId || getActiveOwnerId() !== ownerId) return;
 
+    if (event.op.type === 'post.report' || event.op.type === 'post.unreport') {
+      const queryKey = reportsOwnerKey(ownerId);
+      void queryClient.cancelQueries({ queryKey }).then(() => {
+        if (getActiveOwnerId() === ownerId) return queryClient.invalidateQueries({ queryKey });
+      }).catch(() => {});
+    }
     if (interactionTarget(event.op)) {
       const effect = settledPostEffect(event.op, event.type === 'op.applied' ? 'applied' : 'rejected',
         event.type === 'op.applied' ? event.result : event.error);

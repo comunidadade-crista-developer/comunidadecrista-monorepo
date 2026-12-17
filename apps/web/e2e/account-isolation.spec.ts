@@ -135,7 +135,7 @@ test.describe('Isolamento da outbox por conta', () => {
       status: 'synced',
     });
   });
-  test('migração v3 → v6 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
+  test('migração v3 → v7 preserva outbox e progresso mas elimina feeds sem proprietário', async ({ page }) => {
     const user = await createTestUser();
     const legacyTitle = `Legacy-${crypto.randomUUID()}`;
     const newTitle = `Current-${crypto.randomUUID()}`;
@@ -207,25 +207,27 @@ test.describe('Isolamento da outbox por conta', () => {
     await expect(page.getByText(legacyTitle, { exact: true })).toHaveCount(0);
     expect(legacyRequests).toHaveLength(0);
     const migrated = await page.evaluate(() => new Promise<{
-      version: number; legacyFeed: unknown; readState: unknown; ownedStudyCount: number;
+      version: number; legacyFeed: unknown; readState: unknown; ownedStudyCount: number; reportPagesCount: number;
     }>((resolve, reject) => {
       const open = indexedDB.open('comunidade-crista');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const database = open.result;
-        const tx = database.transaction(['feeds', 'readState', 'studyProgress'], 'readonly');
+        const tx = database.transaction(['feeds', 'readState', 'studyProgress', 'reportPages'], 'readonly');
         const feed = tx.objectStore('feeds').get('recent|all|all|start');
         const study = tx.objectStore('readState').get('legacy-study');
         const ownedStudy = tx.objectStore('studyProgress').count();
+        const reportPages = tx.objectStore('reportPages').count();
         tx.oncomplete = () => {
           const version = database.version;
           database.close();
-          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result, ownedStudyCount: ownedStudy.result });
+          resolve({ version, legacyFeed: feed.result ?? null, readState: study.result, ownedStudyCount: ownedStudy.result, reportPagesCount: reportPages.result });
         };
         tx.onerror = () => { database.close(); reject(tx.error); };
       };
     }));
-    expect(migrated.version).toBe(60);
+    expect(migrated.version).toBe(70);
+    expect(migrated.reportPagesCount).toBe(0);
     expect(migrated.ownedStudyCount).toBe(0);
     expect(migrated.legacyFeed).toBeNull();
     expect(migrated.readState).toMatchObject({ slug: 'legacy-study', read: true });

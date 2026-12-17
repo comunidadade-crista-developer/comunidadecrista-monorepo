@@ -6,7 +6,7 @@ import { users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
 import { cardsRepo } from "../../src/repositories/cards.js";
 import { postsRepo } from "../../src/repositories/posts.js";
-import { moderationLogRepo } from "../../src/repositories/reports.js";
+import { moderationLogRepo, reportsRepo } from "../../src/repositories/reports.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import {
@@ -124,6 +124,66 @@ describe("PATCH /users/me/username", () => {
     expect(taken.body.error).toBe("username_taken");
     const me = await request(app.server).get("/auth/me").set(bearer(token));
     expect(me.body.user.username).toBe(user.username);
+  });
+});
+
+describe("GET /reports/mine", () => {
+  it("lista apenas denúncias próprias sem conteúdo privado e mantém os estados após resolução ou retirada", async () => {
+    const author = await account();
+    const a = await account();
+    const b = await account();
+    const moderator = await account("admin");
+    const first = await makePost(author.user.id, { title: "Título reservado para teste" });
+    const second = await makePost(author.user.id);
+    const third = await makePost(author.user.id);
+    const fourth = await makePost(author.user.id);
+    const file = (token: string, postId: string, reason: string) => request(app.server).post(`/posts/${postId}/report`).set(bearer(token)).send({ category: "other", reason });
+    expect((await file(a.token, first.id, "Motivo privado A")).status).toBe(200);
+    expect((await file(b.token, first.id, "Motivo privado B")).status).toBe(200);
+    expect((await file(a.token, second.id, "Motivo retirado")).status).toBe(200);
+    expect((await file(a.token, third.id, "Motivo mantido")).status).toBe(200);
+    expect((await file(a.token, fourth.id, "Motivo removido")).status).toBe(200);
+    expect((await request(app.server).delete(`/posts/${second.id}/report`).set(bearer(a.token))).status).toBe(200);
+    await reportsRepo(await getTestDb()).resolveAllForPost(third.id, "resolved_kept", moderator.user.id);
+    await reportsRepo(await getTestDb()).resolveAllForPost(fourth.id, "resolved_removed", moderator.user.id);
+    await postsRepo(await getTestDb()).softDelete(first.id, author.user.id);
+    expect((await request(app.server).get("/reports/mine")).status).toBe(401);
+    const own = await request(app.server).get("/reports/mine").set(bearer(a.token));
+    expect(own.status).toBe(200);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.body).toMatchObject({ open: 1, closed: 3 });
+    expect(own.body.reports).toHaveLength(4);
+    expect(own.body.reports).toEqual(expect.arrayContaining([
+      expect.objectContaining({ postId: first.id, status: "open", reason: "Motivo privado A" }),
+      expect.objectContaining({ postId: second.id, status: "withdrawn" }),
+      expect.objectContaining({ postId: third.id, status: "resolved_kept" }),
+      expect.objectContaining({ postId: fourth.id, status: "resolved_removed" }),
+    ]));
+    for (const report of own.body.reports) {
+      expect(Object.keys(report).sort()).toEqual(["category", "createdAt", "id", "postId", "reason", "status"]);
+    }
+    expect(JSON.stringify(own.body)).not.toContain("Motivo privado B");
+    expect(JSON.stringify(own.body)).not.toContain("Título reservado para teste");
+    const other = await request(app.server).get("/reports/mine").set(bearer(b.token));
+    expect(other.body.reports).toEqual([expect.objectContaining({ reason: "Motivo privado B" })]);
+    expect((await request(app.server).get("/reports/mine").set(bearer(author.token))).body.reports).toEqual([]);
+    const closed = await request(app.server).get("/reports/mine?filter=closed").set(bearer(a.token));
+    expect(closed.body.reports).toHaveLength(3);
+    expect(closed.body.reports.every((r: { status: string }) => r.status !== "open")).toBe(true);
+    const open = await request(app.server).get("/reports/mine?filter=open").set(bearer(a.token));
+    expect(open.body.reports).toEqual([expect.objectContaining({ postId: first.id })]);
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 4; i++) {
+      const page = await request(app.server).get("/reports/mine").query({ limit: 1, ...(cursor ? { cursor } : {}) }).set(bearer(a.token));
+      expect(page.status).toBe(200);
+      expect(page.body.reports).toHaveLength(1);
+      ids.push(page.body.reports[0].id);
+      cursor = page.body.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(new Set(ids).size).toBe(4);
+    expect((await request(app.server).get("/reports/mine?cursor=bad").set(bearer(a.token))).status).toBe(400);
   });
 });
 

@@ -225,6 +225,14 @@ Query: `search` (opcional, até 120 caracteres, pesquisa literal sem distinção
 
 Resposta 200: `{ posts, nextCursor, total }`. Cada post segue `PostPublic` mais `moderationReason: string | null` exclusivamente neste endpoint: motivo do último registo de rejeição da moderação, apenas quando rejeitado. Não expõe identificadores de moderador nem detalhes das denúncias. `total` conta todos os posts próprios não apagados independentemente da pesquisa, estado e página (contagem no momento da consulta, sujeita a alterações concorrentes). Erros: 400, 401, 403, 429.
 
+### GET /reports/mine
+
+Autenticação obrigatória. Histórico exclusivamente do denunciante autenticado, inclusive quando a partilha já não está visível. Sem Redis público, `Cache-Control: no-store`, rate limit de leitura e conta activa obrigatória. Não aceita outro ID de denunciante.
+
+Query: `filter=all|open|closed` (por omissão `all`), `limit` 1–50 (por omissão 20), `cursor` opcional do tipo `own_reports`. Ordenação por `createdAt DESC, id DESC`, cursor com precisão temporal. `closed` inclui `resolved_kept`, `resolved_removed` e `withdrawn`.
+
+Resposta 200: `{ reports, nextCursor, open, closed }`. Cada denúncia contém apenas `id`, `postId`, `category`, `reason`, `status`, `createdAt`; não contém conteúdo da partilha, dados de outros denunciantes nem identidade do moderador. Os dois contadores são globais para a conta e independentes do filtro/página. São leituras separadas, não um snapshot imutável. A retirada continua através do contrato existente `DELETE /posts/:id/report` ou sync `post.unreport`. Erros: 400, 401, 403, 429.
+
 ### GET /posts/:id
 
 Sessão opcional (como acima). Uma partilha `published` é pública. `pending_review`, `hidden` e `rejected` só

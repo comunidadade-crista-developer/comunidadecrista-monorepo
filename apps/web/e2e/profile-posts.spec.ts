@@ -20,7 +20,8 @@ async function publish(request: APIRequestContext, user: TestUser, review = fals
 }
 async function openList(page: Page) {
   await openProfile(page);
-  await page.getByRole('button', { name: 'Ver todas', exact: true }).click();
+  await page.getByRole('link', { name: /As minhas partilhas/ }).click();
+  await expect(page).toHaveURL(/\/profile\/posts$/);
 }
 
 test('Perfil: pesquisa privada, estado, cache offline, fila local e troca de conta', async ({ page, context, request }) => {
@@ -47,7 +48,7 @@ test('Perfil: pesquisa privada, estado, cache offline, fila local e troca de con
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await page.reload();
-  await openList(page);
+  await expect(page.getByRole('heading', { name: 'As minhas partilhas' })).toBeVisible();
   await expect(card(page, published.title)).toBeVisible();
   await page.getByLabel('Pesquisar partilhas').fill(published.title);
   await page.getByRole('button', { name: 'Pesquisar', exact: true }).click();
@@ -78,7 +79,7 @@ test('Perfil: pesquisa privada, estado, cache offline, fila local e troca de con
   await expect(page.getByRole('heading', { name: pending, exact: true })).toHaveCount(0);
   await context.setOffline(true);
   await page.reload();
-  await openList(page);
+  await expect(page.getByRole('heading', { name: 'As minhas partilhas' })).toBeVisible();
   await expect(card(page, other.title)).toBeVisible();
   await expect(card(page, published.title)).toHaveCount(0);
   await context.setOffline(false);
@@ -116,5 +117,10 @@ test.describe('Paginação da gestão', () => {
     await expect(card(page, b.title)).toBeVisible();
     const response = await request.get(`${E2E_API_URL}/posts/${a.id}`, { headers: { Authorization: `Bearer ${user.accessToken}` } });
     expect(response.status()).toBe(404);
+    await page.getByRole('link', { name: 'Voltar ao Perfil' }).click();
+    await expect(page.getByRole('heading', { name: 'Perfil', exact: true })).toBeVisible();
+    await page.goto('/profile/posts');
+    await expect(card(page, b.title)).toBeVisible();
+    await expect(card(page, a.title)).toHaveCount(0);
   });
 });

@@ -16,7 +16,7 @@
 | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
 | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
 
-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) implementa a gestão privada de posts, a validar. Gestão de denúncias, suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
+**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) implementa subpáginas e gestão privada de denúncias, a validar. Suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
 
 **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
 como foi planeado):

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { reportsOwnerKey } from '@/lib/hooks/queries/useOwnReports';
 import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
 import { syncManager } from '@/lib/sync/syncManager';
 import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
@@ -37,6 +38,8 @@ export function Providers({ children }: { children: ReactNode }) {
         void client.cancelQueries({ queryKey });
         // Limpar apenas memória; o cache Dexie de A permanece para a próxima sessão.
         client.removeQueries({ queryKey });
+        void client.cancelQueries({ queryKey: reportsOwnerKey(previousOwnerId) });
+        client.removeQueries({ queryKey: reportsOwnerKey(previousOwnerId) });
       }
     });
     return () => {

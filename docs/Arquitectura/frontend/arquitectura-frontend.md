@@ -318,8 +318,8 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 - Avatar gerado (iniciais + cor determinística)
 - Username + botão "Alterar nome de utilizador": formulário online, confirmação da palavra-passe actual, resposta do servidor antes de actualizar a sessão local. O ID da conta e a outbox não mudam. Os cards próprios usam o nome da sessão; os restantes caches convergem na próxima leitura online.
-- Card: **As minhas partilhas** — total de registos não apagados na última consulta ao servidor, contagem separada da fila local + "Ver todas" (expande no Perfil).
-- Card: **As tuas denúncias** — Abertas (N) / Fechadas (N) + "Ver todas"
+- Secção Gestão da minha actividade: ligações **As minhas partilhas** (`/profile/posts`) e **As minhas denúncias** (`/profile/reports`), sem carregar as listas na página principal.
+- `profile.tsx` é a rota-pai com RequireAuth, AppLayout e Outlet; `profile.index.tsx` apresenta o Perfil, `profile.posts.tsx` e `profile.reports.tsx` apresentam as gestões. Subpáginas incluem ligação explícita Voltar ao Perfil, navegação principal comum e acesso directo protegido. Perfil permanece activo por correspondência de prefixo.
 - Card **Segurança da conta** com "Alterar palavra-passe": diálogo online, palavra-passe actual, nova e confirmação; política comum ao registo/recuperação, sem outbox nem persistência das credenciais. Sucesso termina a sessão local e requer novo login. Progresso, cache e fila da conta permanecem no IndexedDB.
 - O interceptor do refresh termina a sessão local quando a API recusa explicitamente a renovação (401), verificando o refresh token actual antes de limpar. Falhas transitórias de rede/5xx/429 durante a renovação não apagam a sessão activa. No arranque, com identidade local em cache, estas falhas também permitem recuperação offline. As outras sessões não recebem push; JWTs de acesso permanecem válidos até expirar e dados offline não podem ser apagados remotamente.
 - Footer "Por Gekko Dreamers"
@@ -327,12 +327,18 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 ### 4.10 Gestão de partilhas
 
-- Pesquisa submetida explicitamente por título/conteúdo, no servidor, literal e sem distinção de maiúsculas; filtro por estado (publicado, revisão, rejeitado, oculto, fila local ou todos).
+- Em `/profile/posts`, total de registos não apagados da última consulta e fila local separados. Pesquisa submetida explicitamente por título/conteúdo, no servidor, literal e sem distinção de maiúsculas; filtro por estado (publicado, revisão, rejeitado, oculto, fila local ou todos).
 - `GET /posts/mine` autenticado, paginado por cursor cronológico próprio. Inclui estados privados do autor e exclui apagados. Total global da conta, não limitado ao resultado da pesquisa ou página.
 - Lista reutiliza PostList/PostCard/PendingPostCard: publicado, aguardando envio, falhou (retry/descarte), em revisão, oculto e rejeitado. Motivo da moderação apenas na representação privada da gestão, lido do último registo de rejeição; se não existir, indica indisponibilidade. Nunca no schema público. Amém indisponível em posts não publicados; partilha externa apenas de publicados.
 - Eliminação com confirmação e outbox existente. Não permite editar publicações; mantém as regras de descarte/retry de operações locais (apenas falhadas/rejeitadas, sem cancelar operações em trânsito).
 - Cache `feed-v5` por UUID da conta, filtro `own`, estado, pesquisa e cursor. Mesma versão IndexedDB; `total` opcional. Offline: somente combinações guardadas, fila local pesquisável mesmo sem cache, total da última consulta (pode estar desactualizado). Não recorrer ao feed público para reconstruir estados privados. Criações confirmadas são reconciliadas nas primeiras páginas sem pesquisa compatíveis; consultas pesquisadas convergem na próxima leitura. Intenções de eliminação e restantes efeitos reutilizam a reconciliação da E10.
 - Estados: loading, ready, empty, error, página seguinte; preservar resultados disponíveis e distinguir cache inexistente de lista vazia.
+
+### 4.10a Gestão de denúncias
+
+- `/profile/reports`: histórico privado e contadores globais de denúncias abertas/fechadas, filtros Todas/Abertas/Fechadas e paginação cronológica. `GET /reports/mine` autentica o proprietário e não usa Redis público. Nunca devolver título, texto, identidade do autor/moderador ou dados de outros denunciantes. Apresenta referência, categoria, motivo próprio, data e estado.
+- Estados: em análise, publicação mantida, publicação removida, retirada. Confirmação de retirada reutiliza ReportPostDialog e `post.unreport`; não se volta a denunciar a mesma partilha. A decisão final vem do servidor, inclusive se a moderação resolver a denúncia entretanto.
+- Fila local de denúncias e retiradas separada dos totais confirmados; retry/descarte apenas para operações elegíveis. Cache IndexedDB v7 `reportPages` por conta/filtro/cursor, sem apagar as tabelas anteriores. Consultas desconhecidas offline indicam indisponibilidade. Reconciliação das denúncias conhecidas com o resultado do sync na mesma transacção, invalidação da query e refetch online; páginas e totais podem estar desactualizados. Não inventar um ID de denúncia após uma criação, nem inserir em páginas filtradas sem nova consulta. Limpeza das queries privadas em memória na troca de conta.
 
 ### 4.11 Suporte
 

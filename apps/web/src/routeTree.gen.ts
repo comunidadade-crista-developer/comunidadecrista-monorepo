@@ -28,6 +28,9 @@ import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as GospelIndexRouteImport } from './routes/gospel.index'
 import { Route as GospelSlugRouteImport } from './routes/gospel.$slug'
+import { Route as ProfileIndexRouteImport } from './routes/profile.index'
+import { Route as ProfilePostsRouteImport } from './routes/profile.posts'
+import { Route as ProfileReportsRouteImport } from './routes/profile.reports'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -124,6 +127,21 @@ const GospelSlugRoute = GospelSlugRouteImport.update({
   path: '/gospel/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileIndexRoute = ProfileIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ProfileRoute,
+} as any)
+const ProfilePostsRoute = ProfilePostsRouteImport.update({
+  id: '/posts',
+  path: '/posts',
+  getParentRoute: () => ProfileRoute,
+} as any)
+const ProfileReportsRoute = ProfileReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => ProfileRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -136,7 +154,7 @@ export interface FileRoutesByFullPath {
   '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
-  '/profile': typeof ProfileRoute
+  '/profile': typeof ProfileRouteWithChildren
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
@@ -144,7 +162,10 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
+  '/profile/posts': typeof ProfilePostsRoute
+  '/profile/reports': typeof ProfileReportsRoute
   '/gospel/': typeof GospelIndexRoute
+  '/profile/': typeof ProfileIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -157,7 +178,6 @@ export interface FileRoutesByTo {
   '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
-  '/profile': typeof ProfileRoute
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
@@ -165,7 +185,10 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
+  '/profile/posts': typeof ProfilePostsRoute
+  '/profile/reports': typeof ProfileReportsRoute
   '/gospel': typeof GospelIndexRoute
+  '/profile': typeof ProfileIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -179,7 +202,7 @@ export interface FileRoutesById {
   '/intro': typeof IntroRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
-  '/profile': typeof ProfileRoute
+  '/profile': typeof ProfileRouteWithChildren
   '/recover': typeof RecoverRoute
   '/recovery-code': typeof RecoveryCodeRoute
   '/register': typeof RegisterRoute
@@ -187,7 +210,10 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/gospel/$slug': typeof GospelSlugRoute
+  '/profile/posts': typeof ProfilePostsRoute
+  '/profile/reports': typeof ProfileReportsRoute
   '/gospel/': typeof GospelIndexRoute
+  '/profile/': typeof ProfileIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -210,7 +236,10 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/gospel/$slug'
+    | '/profile/posts'
+    | '/profile/reports'
     | '/gospel/'
+    | '/profile/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -223,7 +252,6 @@ export interface FileRouteTypes {
     | '/intro'
     | '/login'
     | '/privacy'
-    | '/profile'
     | '/recover'
     | '/recovery-code'
     | '/register'
@@ -231,7 +259,10 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/gospel/$slug'
+    | '/profile/posts'
+    | '/profile/reports'
     | '/gospel'
+    | '/profile'
   id:
     | '__root__'
     | '/'
@@ -252,7 +283,10 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/gospel/$slug'
+    | '/profile/posts'
+    | '/profile/reports'
     | '/gospel/'
+    | '/profile/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -266,7 +300,7 @@ export interface RootRouteChildren {
   IntroRoute: typeof IntroRoute
   LoginRoute: typeof LoginRoute
   PrivacyRoute: typeof PrivacyRoute
-  ProfileRoute: typeof ProfileRoute
+  ProfileRoute: typeof ProfileRouteWithChildren
   RecoverRoute: typeof RecoverRoute
   RecoveryCodeRoute: typeof RecoveryCodeRoute
   RegisterRoute: typeof RegisterRoute
@@ -412,8 +446,44 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GospelSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile/': {
+      id: '/profile/'
+      path: '/'
+      fullPath: '/profile/'
+      preLoaderRoute: typeof ProfileIndexRouteImport
+      parentRoute: typeof ProfileRoute
+    }
+    '/profile/posts': {
+      id: '/profile/posts'
+      path: '/posts'
+      fullPath: '/profile/posts'
+      preLoaderRoute: typeof ProfilePostsRouteImport
+      parentRoute: typeof ProfileRoute
+    }
+    '/profile/reports': {
+      id: '/profile/reports'
+      path: '/reports'
+      fullPath: '/profile/reports'
+      preLoaderRoute: typeof ProfileReportsRouteImport
+      parentRoute: typeof ProfileRoute
+    }
   }
 }
+
+interface ProfileRouteChildren {
+  ProfilePostsRoute: typeof ProfilePostsRoute
+  ProfileReportsRoute: typeof ProfileReportsRoute
+  ProfileIndexRoute: typeof ProfileIndexRoute
+}
+
+const ProfileRouteChildren: ProfileRouteChildren = {
+  ProfilePostsRoute: ProfilePostsRoute,
+  ProfileReportsRoute: ProfileReportsRoute,
+  ProfileIndexRoute: ProfileIndexRoute,
+}
+
+const ProfileRouteWithChildren =
+  ProfileRoute._addFileChildren(ProfileRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -426,7 +496,7 @@ const rootRouteChildren: RootRouteChildren = {
   IntroRoute: IntroRoute,
   LoginRoute: LoginRoute,
   PrivacyRoute: PrivacyRoute,
-  ProfileRoute: ProfileRoute,
+  ProfileRoute: ProfileRouteWithChildren,
   RecoverRoute: RecoverRoute,
   RecoveryCodeRoute: RecoveryCodeRoute,
   RegisterRoute: RegisterRoute,

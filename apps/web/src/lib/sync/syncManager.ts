@@ -1,3 +1,4 @@
+import { reconcileReportCache } from '../db/reconcileReportCache';
 import { CreatePostResponse, type SyncOperation } from '@comunidade/shared';
 import { ApiError } from '../api/client';
 import { getActiveOwnerId } from '../auth/sessionOwner';
@@ -355,8 +356,11 @@ class SyncManager {
 
   private async markSynced(op: OutboxOp, result: unknown): Promise<void> {
     const effect = settledPostEffect(op, 'applied', result);
-    await db.transaction('rw', db.outbox, db.feeds, db.studyProgress, async () => {
-      if (effect && op.ownerId) await reconcilePostCache(op.ownerId, effect);
+    await db.transaction('rw', db.outbox, db.feeds, db.studyProgress, db.reportPages, async () => {
+      if (effect && op.ownerId) {
+        await reconcilePostCache(op.ownerId, effect);
+        await reconcileReportCache(op.ownerId, effect);
+      }
       const creation = op.type === 'post.create' ? CreatePostResponse.safeParse(result) : undefined;
       const post = creation?.success ? creation.data.post : undefined;
       if (op.ownerId && post?.isMine) {

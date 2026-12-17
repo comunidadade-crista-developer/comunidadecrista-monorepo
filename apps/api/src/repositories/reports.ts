@@ -1,8 +1,10 @@
-import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
-import type { ReportCategory, ReportSeverity } from "@comunidade/shared";
+import { and, count, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { decodeCursor, encodeCursor, type OwnReportsQuery, type ReportCategory, type ReportSeverity } from "@comunidade/shared";
 import type { DbTransaction, Executor } from "../db/client.js";
 import { moderationLog, posts, reports, users } from "../db/schema.js";
 import type { ModerationLogEntry, NewReport, Report } from "../db/schema.js";
+
+import { exactTs, InvalidCursorError } from "./posts.js";
 
 export const REPORT_THRESHOLDS: Readonly<Record<ReportSeverity, number>> = {
   basic: 10,
@@ -271,6 +273,27 @@ export function reportsRepo(db: Executor) {
           .where(eq(posts.id, own.postId));
         return true;
       });
+    },
+
+    async listOwnPage(reporterId: string, opts: OwnReportsQuery) {
+      const scope = eq(reports.reporterId, reporterId);
+      const conditions = [scope];
+      if (opts.filter === "open") conditions.push(eq(reports.status, "open"));
+      if (opts.filter === "closed") conditions.push(ne(reports.status, "open"));
+      const cursor = opts.cursor === undefined ? null : decodeCursor(opts.cursor, "own_reports");
+      if (opts.cursor !== undefined && cursor?.k !== "own_reports") throw new InvalidCursorError();
+      if (cursor?.k === "own_reports") conditions.push(sql`(${reports.createdAt}, ${reports.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
+      const rows = await db.select({ report: reports, ts: exactTs(reports.createdAt) })
+        .from(reports).where(and(...conditions)).orderBy(desc(reports.createdAt), desc(reports.id)).limit(opts.limit + 1);
+      const counts = await db.select({ status: reports.status, total: count() }).from(reports).where(scope).groupBy(reports.status);
+      const page = rows.slice(0, opts.limit);
+      const last = page[page.length - 1];
+      return {
+        reports: page.map(({ report: r }) => ({ id: r.id, postId: r.postId, category: r.category, reason: r.reason, status: r.status, createdAt: r.createdAt.toISOString() })),
+        open: counts.find((r) => r.status === "open")?.total ?? 0,
+        closed: counts.filter((r) => r.status !== "open").reduce((sum, r) => sum + r.total, 0),
+        nextCursor: rows.length > opts.limit && last ? encodeCursor({ k: "own_reports", t: last.ts, id: last.report.id }) : null,
+      };
     },
 
     /** As mais recentes primeiro, limitadas (nunca uma lista sem fim). */
