@@ -1,0 +1,1124 @@
+diff --git a/apps/api/src/repositories/password-change.ts b/apps/api/src/repositories/password-change.ts
+new file mode 100644
+index 0000000..c969f63
+--- /dev/null
++++ b/apps/api/src/repositories/password-change.ts
+@@ -0,0 +1,27 @@
++import { and, eq, isNull } from "drizzle-orm";
++import type { Database } from "../db/client.js";
++import { pendingPasswordResets, refreshTokens, users } from "../db/schema.js";
++
++/** O hash verificado antes da transacção tem de continuar actual. */
++export async function changePasswordAndRevoke(db: Database, args: {
++  userId: string;
++  username: string;
++  previousHash: string;
++  newHash: string;
++}): Promise<boolean> {
++  return db.transaction(async (tx) => {
++    const now = new Date();
++    // O UPDATE bloqueia primeiro a conta, tal como login/refresh/recuperação.
++    const [updated] = await tx.update(users)
++      .set({ passwordHash: args.newHash, updatedAt: now })
++      .where(and(eq(users.id, args.userId), eq(users.username, args.username),
++        eq(users.passwordHash, args.previousHash), isNull(users.deletedAt),
++        isNull(users.deletionRequestedAt)))
++      .returning({ id: users.id });
++    if (!updated) return false;
++    await tx.update(refreshTokens).set({ revokedAt: now })
++      .where(and(eq(refreshTokens.userId, args.userId), isNull(refreshTokens.revokedAt)));
++    await tx.delete(pendingPasswordResets).where(eq(pendingPasswordResets.userId, args.userId));
++    return true;
++  });
++}
+diff --git a/apps/api/src/repositories/recovery.ts b/apps/api/src/repositories/recovery.ts
+index c597fa7..838779d 100644
+--- a/apps/api/src/repositories/recovery.ts
++++ b/apps/api/src/repositories/recovery.ts
+@@ -78,6 +78,8 @@ export function recoveryRepo(db: Database) {
+       return db.transaction(async (tx) => {
+         if (!(await consumeSession(tx, args.session)))
+           return "replayed" as const;
++        await tx.select({ id: users.id }).from(users)
++          .where(eq(users.id, args.userId)).for("update");
+         await tx
+           .insert(pendingPasswordResets)
+           .values({
+@@ -116,16 +118,19 @@ export function recoveryRepo(db: Database) {
+ 
+     async applyPendingIfDue(args: {
+       userId: string;
++      expectedPasswordHash: string;
+       recoveryCodeHash: string;
+     }): Promise<boolean> {
+       return db.transaction(async (tx) => {
++        await tx.select({ id: users.id }).from(users)
++          .where(eq(users.id, args.userId)).for("update");
+         const [pending] = await tx
+           .select()
+           .from(pendingPasswordResets)
+           .where(eq(pendingPasswordResets.userId, args.userId))
+           .for("update")
+           .limit(1);
+-        if (!pending || pending.effectiveAt > new Date()) return false;
++        if (!pending || pending.passwordHash !== args.expectedPasswordHash || pending.effectiveAt > new Date()) return false;
+ 
+         await tx
+           .update(users)
+diff --git a/apps/api/src/repositories/users.ts b/apps/api/src/repositories/users.ts
+index 3eb9fe4..a9d93e0 100644
+--- a/apps/api/src/repositories/users.ts
++++ b/apps/api/src/repositories/users.ts
+@@ -1,6 +1,6 @@
+ import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+ import type { Database, Executor } from "../db/client.js";
+-import { refreshTokens, users } from "../db/schema.js";
++import { pendingPasswordResets, refreshTokens, users } from "../db/schema.js";
+ import type {
+   NewRefreshToken,
+   NewUser,
+@@ -110,6 +110,25 @@ export function refreshTokensRepo(db: Database) {
+       return row!;
+     },
+ 
++    /** Emissão de sessão só depois de revalidar o hash sob o lock da conta. */
++    async createForLogin(data: NewRefreshToken, verifiedHash: string, cancelPending = false): Promise<{ pendingRecoveryCancelled: boolean } | null> {
++      return db.transaction(async (tx) => {
++        const [user] = await tx.select({ passwordHash: users.passwordHash })
++          .from(users).where(and(eq(users.id, data.userId), isNull(users.deletedAt),
++            isNull(users.deletionRequestedAt))).for("update").limit(1);
++        if (!user || user.passwordHash !== verifiedHash) return null;
++        let pendingRecoveryCancelled = false;
++        if (cancelPending) {
++          const removed = await tx.delete(pendingPasswordResets)
++            .where(eq(pendingPasswordResets.userId, data.userId))
++            .returning({ userId: pendingPasswordResets.userId });
++          pendingRecoveryCancelled = removed.length > 0;
++        }
++        await tx.insert(refreshTokens).values(data);
++        return { pendingRecoveryCancelled };
++      });
++    },
++
+     async findActiveByHash(tokenHash: string): Promise<RefreshToken | null> {
+       const [row] = await db
+         .select()
+@@ -131,6 +150,14 @@ export function refreshTokensRepo(db: Database) {
+       graceMs = 0,
+     ): Promise<RotateResult> {
+       return db.transaction(async (tx) => {
++        const [candidate] = await tx.select({ userId: refreshTokens.userId })
++          .from(refreshTokens).where(eq(refreshTokens.tokenHash, oldHash)).limit(1);
++        if (!candidate) return { status: "not_found" as const };
++        // Lock da conta ANTES do token: serializa com alteração/recuperação da password.
++        const [activeUser] = await tx.select({ id: users.id }).from(users)
++          .where(and(eq(users.id, candidate.userId), isNull(users.deletedAt),
++            isNull(users.deletionRequestedAt))).for("update").limit(1);
++        if (!activeUser) return { status: "not_found" as const };
+         const [row] = await tx
+           .select()
+           .from(refreshTokens)
+diff --git a/apps/api/src/routes/account.ts b/apps/api/src/routes/account.ts
+index ca547b7..536e072 100644
+--- a/apps/api/src/routes/account.ts
++++ b/apps/api/src/routes/account.ts
+@@ -1,4 +1,7 @@
+ import {
++  ChangePasswordRequest,
++  ChangePasswordResponse,
++  containsUsername,
+   ChangeUsernameRequest,
+   ChangeUsernameResponse,
+   DeleteAccountRequest,
+@@ -16,6 +19,7 @@ import { isUniqueViolation } from "../errors.js";
+ import type { Database } from "../db/client.js";
+ import type { Env } from "../env.js";
+ import { accountDeletionRepo } from "../repositories/account-deletion.js";
++import { changePasswordAndRevoke } from "../repositories/password-change.js";
+ import { usersRepo } from "../repositories/users.js";
+ 
+ export interface AccountRoutesOptions {
+@@ -35,6 +39,34 @@ export async function accountRoutes(
+   const users = usersRepo(db);
+   const deletion = accountDeletionRepo(db);
+ 
++  f.patch("/users/me/password", {
++    preHandler: requireAuth(jwt),
++    schema: { body: ChangePasswordRequest, response: {
++      200: ChangePasswordResponse, 400: ErrorResponse, 401: ErrorResponse,
++      403: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse,
++    } },
++  }, async (request, reply) => {
++    const user = await users.findById(request.user!.id);
++    if (!user) return reply.code(401).send({ error: "invalid_token" });
++    if (user.deletionRequestedAt) return reply.code(403).send({ error: "account_inactive" });
++    const rl = await limiters.checkLogin(request.clientIp, user.username);
++    if (!rl.allowed) return reply.code(429)
++      .header("Retry-After", String(rl.retryAfter ?? 60)).send({ error: "rate_limited" });
++    if (!(await password.verifyPassword(user.passwordHash, request.body.currentPassword))) {
++      return reply.code(403).send({ error: "invalid_credentials" });
++    }
++    if (containsUsername(request.body.newPassword, user.username)) {
++      return reply.code(400).send({ error: "validation_error" });
++    }
++    const newHash = await password.hashPassword(request.body.newPassword);
++    const changed = await changePasswordAndRevoke(db, {
++      userId: user.id, username: user.username, previousHash: user.passwordHash, newHash,
++    });
++    if (!changed) return reply.code(409).send({ error: "account_changed" });
++    await limiters.loginSucceeded(request.clientIp, user.username);
++    return reply.header("Cache-Control", "no-store").code(200).send({ status: "changed" });
++  });
++
+   f.patch("/users/me/username", {
+     preHandler: requireAuth(jwt),
+     schema: { body: ChangeUsernameRequest, response: {
+diff --git a/apps/api/src/routes/auth.ts b/apps/api/src/routes/auth.ts
+index eaabaa0..d70e96d 100644
+--- a/apps/api/src/routes/auth.ts
++++ b/apps/api/src/routes/auth.ts
+@@ -108,12 +108,13 @@ export async function authRoutes(
+ 
+       const familyId = uuidv7();
+       const refreshToken = generateRefreshToken();
+-      await tokens.create({
++      const issued = await tokens.createForLogin({
+         userId: user.id,
+         tokenHash: hashRefreshToken(refreshToken),
+         familyId,
+         expiresAt: new Date(Date.now() + refreshTtlMs),
+-      });
++      }, user.passwordHash);
++      if (!issued) return reply.code(409).send({ error: "account_changed" });
+ 
+       const accessToken = await jwt.signAccessToken({
+         sub: user.id,
+@@ -163,15 +164,10 @@ export async function authRoutes(
+         return reply.code(401).send({ error: "invalid_credentials" });
+       }
+ 
+-      let pendingRecoveryCancelled = false;
+       let newRecoveryCode: string | null = null;
+-
+-      if (currentOk) {
+-        // Quem sabe a palavra-passe actual não precisa de recuperar a conta: se havia um
+-        // pedido pendente, não foi o dono — cancela-se e avisa-se.
+-        if (pending)
+-          pendingRecoveryCancelled = await resets.cancelPending(user.id);
+-      } else {
++      // O cancelamento de recuperação por quem conhece a password actual é feito
++      // atomicamente com a emissão da sessão, depois de revalidar o hash.
++      if (!currentOk) {
+         if (!pending || pending.effectiveAt > new Date()) {
+           return reply.code(401).send({
+             error: "recovery_pending",
+@@ -181,6 +177,7 @@ export async function authRoutes(
+         const code = recovery.generate();
+         const applied = await resets.applyPendingIfDue({
+           userId: user.id,
++          expectedPasswordHash: pending.passwordHash,
+           recoveryCodeHash: await recovery.hashCode(code.canonical),
+         });
+         if (!applied) {
+@@ -203,12 +200,16 @@ export async function authRoutes(
+ 
+       const familyId = uuidv7();
+       const refreshToken = generateRefreshToken();
+-      await tokens.create({
++      const verifiedHash = currentOk ? user.passwordHash : pending?.passwordHash;
++      if (!verifiedHash) return reply.code(401).send({ error: "invalid_credentials" });
++      const issued = await tokens.createForLogin({
+         userId: user.id,
+         tokenHash: hashRefreshToken(refreshToken),
+         familyId,
+         expiresAt: new Date(Date.now() + refreshTtlMs),
+-      });
++      }, verifiedHash, currentOk);
++      if (!issued) return reply.code(401).send({ error: "invalid_credentials" });
++      const { pendingRecoveryCancelled } = issued;
+       await users.touchLastLogin(user.id);
+ 
+       const accessToken = await jwt.signAccessToken({
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index d0774fe..263dba3 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -54,6 +54,11 @@ export interface BuildServerOptions {
+ 
+ const LOG_REDACT_PATHS = [
+   "req.headers.authorization",
++  "req.body.currentPassword",
++  "req.body.newPassword",
++  "req.body.newPasswordConfirmation",
++  "req.body.password",
++  "req.body.passwordConfirmation",
+   "req.headers.cookie",
+   'req.headers["x-origin-auth"]',
+   'req.headers["x-forwarded-for"]',
+diff --git a/apps/api/test/routes/account.password.test.ts b/apps/api/test/routes/account.password.test.ts
+new file mode 100644
+index 0000000..63c1ab9
+--- /dev/null
++++ b/apps/api/test/routes/account.password.test.ts
+@@ -0,0 +1,139 @@
++import { and, eq, isNull } from "drizzle-orm";
++import request from "supertest";
++import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
++import { pendingPasswordResets, refreshTokens, users } from "../../src/db/schema.js";
++import { loadEnv } from "../../src/env.js";
++import { refreshTokensRepo } from "../../src/repositories/users.js";
++import { buildServer } from "../../src/server.js";
++import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
++import { makeUserWithPassword } from "../helpers/factories.js";
++
++const env = loadEnv({ NODE_ENV: "test", LOG_LEVEL: "fatal", APP_VERSION: "test", REFRESH_REUSE_GRACE_S: 10 });
++const previousPassword = "Frase de outono com montanhas!";
++const nextPassword = "Horizonte tranquilo da manha!";
++const anotherPassword = "Jardim de estrelas ao anoitecer!";
++
++describe("PATCH /users/me/password", () => {
++  let app: Awaited<ReturnType<typeof buildServer>>;
++  beforeAll(async () => {
++    await getTestDb();
++    app = await buildServer({ env });
++    await app.ready();
++  });
++  afterAll(async () => {
++    await app.close();
++    await closeTestDb();
++  });
++  beforeEach(async () => { await truncateAll(); });
++
++  const login = (username: string, password: string) => request(app.server).post("/auth/login").send({ username, password });
++  const refresh = (refreshToken: string) => request(app.server).post("/auth/refresh").send({ refreshToken });
++  const body = (currentPassword = previousPassword, newPassword = nextPassword) => ({ currentPassword, newPassword, newPasswordConfirmation: newPassword });
++  const change = (accessToken: string, data = body()) => request(app.server).patch("/users/me/password")
++    .set("Authorization", `Bearer ${accessToken}`).send(data);
++  async function activeTokens(userId: string) {
++    return (await getTestDb()).select({ id: refreshTokens.id }).from(refreshTokens)
++      .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
++  }
++
++  it("altera o hash, cancela recuperação pendente, revoga todas as famílias e preserva a identidade", async () => {
++    const { user, answers } = await makeUserWithPassword({ username: "mudanca-segura", password: previousPassword });
++    const a = await login(user.username, previousPassword);
++    const b = await login(user.username, previousPassword);
++    expect([a.status, b.status]).toEqual([200, 200]);
++    const rotated = await refresh(a.body.refreshToken);
++    expect(rotated.status).toBe(200);
++    const verified = await request(app.server).post("/auth/recover/verify").send({
++      mode: "questions", username: user.username, answer1: answers.q1, answer2: answers.q2, answer3: answers.q3,
++    });
++    expect(verified.status).toBe(200);
++    const reset = await request(app.server).post("/auth/recover/reset").send({
++      recoverySession: verified.body.recoverySession, newPassword: anotherPassword, newPasswordConfirmation: anotherPassword,
++    });
++    expect(reset.status).toBe(200);
++    expect(reset.body.status).toBe("pending");
++
++    const changed = await change(b.body.accessToken);
++    expect(changed.status).toBe(200);
++    expect(changed.body).toEqual({ status: "changed" });
++    expect(changed.headers["cache-control"]).toBe("no-store");
++    expect(await activeTokens(user.id)).toHaveLength(0);
++    const db = await getTestDb();
++    expect(await db.select().from(pendingPasswordResets).where(eq(pendingPasswordResets.userId, user.id))).toHaveLength(0);
++    const [after] = await db.select().from(users).where(eq(users.id, user.id));
++    expect(after).toMatchObject({ id: user.id, username: user.username, recoveryCodeHash: user.recoveryCodeHash,
++      securityQ1Hash: user.securityQ1Hash, securityQ2Hash: user.securityQ2Hash, securityQ3Hash: user.securityQ3Hash,
++      avatarSeed: user.avatarSeed });
++    expect(after!.passwordHash).not.toBe(user.passwordHash);
++    for (const token of [a.body.refreshToken, rotated.body.refreshToken, b.body.refreshToken]) {
++      expect((await refresh(token)).status).toBe(401);
++    }
++    expect((await login(user.username, previousPassword)).status).toBe(401);
++    const fresh = await login(user.username, nextPassword);
++    expect(fresh.status).toBe(200);
++    expect(fresh.body.user.id).toBe(user.id);
++    expect((await refresh(fresh.body.refreshToken)).status).toBe(200);
++  });
++
++  it("recusa falta de sessão, confirmação errada, política inválida e conta inactiva sem alterar a password", async () => {
++    const { user } = await makeUserWithPassword({ username: "politica-conta", password: previousPassword });
++    const session = await login(user.username, previousPassword);
++    expect(session.status).toBe(200);
++    const token = session.body.accessToken as string;
++    expect((await request(app.server).patch("/users/me/password").send(body())).status).toBe(401);
++    const wrong = await change(token, body("incorrecta"));
++    expect(wrong.status).toBe(403);
++    expect(wrong.body.error).toBe("invalid_credentials");
++    for (const data of [body(previousPassword, "12345678"), body(previousPassword, "curta"),
++      body(previousPassword, previousPassword), body(previousPassword, `Frase ${user.username} longa!`),
++      { ...body(), newPasswordConfirmation: anotherPassword }]) {
++      expect((await change(token, data)).status).toBe(400);
++    }
++    expect(await activeTokens(user.id)).toHaveLength(1);
++    const db = await getTestDb();
++    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, user.id));
++    const inactive = await change(token);
++    expect(inactive.status).toBe(403);
++    expect(inactive.body.error).toBe("account_inactive");
++    const [after] = await db.select().from(users).where(eq(users.id, user.id));
++    expect(after!.passwordHash).toBe(user.passwordHash);
++  });
++
++  it("refresh concorrente não deixa um token renovável; login com hash antigo não pode emitir sessão", async () => {
++    const { user } = await makeUserWithPassword({ username: "corrida-refresh", password: previousPassword });
++    const session = await login(user.username, previousPassword);
++    expect(session.status).toBe(200);
++    const [changed, rotated] = await Promise.all([
++      change(session.body.accessToken), refresh(session.body.refreshToken),
++    ]);
++    expect(changed.status).toBe(200);
++    expect([200, 401]).toContain(rotated.status);
++    expect(await activeTokens(user.id)).toHaveLength(0);
++    expect((await refresh(session.body.refreshToken)).status).toBe(401);
++    if (rotated.status === 200) expect((await refresh(rotated.body.refreshToken)).status).toBe(401);
++    // Simular deterministicamente um login que verificou a password ANTES da mudança.
++    const issued = await refreshTokensRepo(await getTestDb()).createForLogin({
++      userId: user.id, tokenHash: "hash-de-login-atrasado", familyId: "11111111-1111-4111-8111-111111111111",
++      expiresAt: new Date(Date.now() + 60_000),
++    }, user.passwordHash, true);
++    expect(issued).toBeNull();
++    expect(await activeTokens(user.id)).toHaveLength(0);
++  });
++
++  it("duas alterações concorrentes com a mesma password actual só permitem um vencedor", async () => {
++    const { user } = await makeUserWithPassword({ username: "corrida-password", password: previousPassword });
++    const session = await login(user.username, previousPassword);
++    expect(session.status).toBe(200);
++    const responses = await Promise.all([
++      change(session.body.accessToken, body(previousPassword, nextPassword)),
++      change(session.body.accessToken, body(previousPassword, anotherPassword)),
++    ]);
++    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
++    expect([403, 409]).toContain(responses.find((r) => r.status !== 200)!.status);
++    expect(await activeTokens(user.id)).toHaveLength(0);
++    const winningPassword = responses[0]!.status === 200 ? nextPassword : anotherPassword;
++    const losingPassword = responses[0]!.status === 200 ? anotherPassword : nextPassword;
++    expect((await login(user.username, losingPassword)).status).toBe(401);
++    expect((await login(user.username, winningPassword)).status).toBe(200);
++  });
++});
+diff --git a/apps/web/e2e/profile-password.spec.ts b/apps/web/e2e/profile-password.spec.ts
+new file mode 100644
+index 0000000..e1ddbb3
+--- /dev/null
++++ b/apps/web/e2e/profile-password.spec.ts
+@@ -0,0 +1,141 @@
++import { expect, test, type Page } from '@playwright/test';
++import { createTestUser, type TestUser } from './helpers';
++import { openProfile, signIn } from './session-helpers';
++
++test.use({ baseURL: 'http://localhost:4173' });
++test.describe.configure({ timeout: 120_000 });
++const newPassword = 'Frase de horizonte verde e calmo!';
++const studyTitle = 'Profecias da Vinda do Messias';
++
++function passwordDialog(page: Page) { return page.getByRole('dialog', { name: 'Alterar palavra-passe', exact: true }); }
++async function openDialog(page: Page) {
++  await openProfile(page);
++  await page.getByRole('button', { name: 'Alterar palavra-passe', exact: true }).click();
++  return passwordDialog(page);
++}
++async function fillNewPassword(page: Page, user: TestUser) {
++  const dialog = passwordDialog(page);
++  await dialog.getByLabel('Palavra-passe actual', { exact: true }).fill(user.password);
++  await dialog.getByLabel('Nova palavra-passe', { exact: true }).fill(newPassword);
++  await dialog.getByLabel('Confirmar nova palavra-passe', { exact: true }).fill(newPassword);
++  return dialog;
++}
++async function expectSignedOut(page: Page) {
++  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
++  expect(await page.evaluate(() => ['cc:access', 'cc:refresh', 'cc:user'].map((key) => localStorage.getItem(key)))).toEqual([null, null, null]);
++}
++
++type QueuedCreation = { id: string; ownerId: string; idempotencyKey: string; type: string; status: string; nextAttemptAt: number; payload: { title?: string } };
++async function creation(page: Page, title: string, nextAttemptAt?: number): Promise<QueuedCreation | null> {
++  return page.evaluate(({ title, nextAttemptAt }) => new Promise<QueuedCreation | null>((resolve, reject) => {
++    const open = indexedDB.open('comunidade-crista');
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const db = open.result;
++      const tx = db.transaction('outbox', nextAttemptAt === undefined ? 'readonly' : 'readwrite');
++      const store = tx.objectStore('outbox');
++      const req = store.getAll();
++      let result: QueuedCreation | null = null;
++      req.onsuccess = () => {
++        result = (req.result as QueuedCreation[]).find((op) => op.type === 'post.create' && op.payload.title === title) ?? null;
++        if (result && nextAttemptAt !== undefined) store.put({ ...result, nextAttemptAt });
++      };
++      tx.oncomplete = () => { db.close(); resolve(result); };
++      tx.onabort = () => { db.close(); reject(tx.error); };
++    };
++  }), { title, nextAttemptAt });
++}
++
++test('Perfil: alterar palavra-passe termina sessão e preserva progresso e fila offline', async ({ page, context }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  await page.locator('a[href="/gospel"]:visible').first().click();
++  await page.getByRole('heading', { name: studyTitle, exact: true }).click();
++  const read = page.getByRole('checkbox', { name: 'Lido', exact: true });
++  await expect(read).toBeEnabled();
++  await read.click();
++  await expect(read).toHaveAttribute('aria-checked', 'true');
++  await page.goto('/explore');
++  await expect(page.getByRole('heading', { name: 'Comunhão' })).toBeVisible();
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  const title = `Password-${crypto.randomUUID().replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)))}`;
++  await context.setOffline(true);
++  await page.getByRole('button', { name: /No que estás a pensar/ }).click();
++  await page.getByLabel('Título').fill(title);
++  await page.getByLabel('Conteúdo').fill('Partilha pendente durante a alteração da palavra-passe.');
++  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
++  await expect(page.getByText(title, { exact: true })).toBeVisible();
++  // Adiar o retry real para manter a operação pendente durante a mudança de sessão.
++  const queued = await creation(page, title, Date.now() + 600_000);
++  expect(queued?.status).toBe('pending');
++  await openProfile(page);
++  await expect(page.getByRole('button', { name: 'Alterar palavra-passe', exact: true })).toBeDisabled();
++  await expect(page.getByTestId('study-read-count')).toHaveText('1');
++  await context.setOffline(false);
++  let dialog = await openDialog(page);
++  await fillNewPassword(page, user);
++  await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
++  await expect(dialog).toHaveCount(0);
++  dialog = await openDialog(page);
++  await expect(dialog.getByLabel('Palavra-passe actual', { exact: true })).toHaveValue('');
++  await fillNewPassword(page, user);
++  await dialog.getByLabel('Confirmar nova palavra-passe', { exact: true }).fill('diferente');
++  await expect(dialog.getByRole('button', { name: 'Guardar alteração' })).toBeDisabled();
++  await dialog.getByLabel('Confirmar nova palavra-passe', { exact: true }).fill(newPassword);
++  await dialog.getByLabel('Palavra-passe actual', { exact: true }).fill('incorrecta');
++  await dialog.getByRole('button', { name: 'Guardar alteração' }).click();
++  await expect(dialog.getByRole('alert')).toHaveText('A palavra-passe actual está incorrecta.');
++  await dialog.getByLabel('Palavra-passe actual', { exact: true }).fill(user.password);
++  await dialog.getByRole('button', { name: 'Guardar alteração' }).click();
++  await expectSignedOut(page);
++  expect(await creation(page, title)).toMatchObject({ id: queued!.id, ownerId: queued!.ownerId, idempotencyKey: queued!.idempotencyKey, status: 'pending' });
++  await creation(page, title, Date.now() - 1);
++  await signIn(page, { ...user, password: newPassword });
++  await openProfile(page);
++  await expect(page.getByTestId('study-read-count')).toHaveText('1');
++  await expect.poll(async () => (await creation(page, title))?.status, { timeout: 45_000 }).toBe('synced');
++  await page.locator('a[href="/explore"]:visible').first().click();
++  await expect(page.getByTestId('post-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) })).toHaveCount(1);
++});
++
++test('outra sessão: falha transitória no refresh preserva credenciais, revogação real termina sessão', async ({ page, browser }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  const other = await browser.newContext({ baseURL: 'http://localhost:4173', serviceWorkers: 'block' });
++  try {
++    const remote = await other.newPage();
++    await signIn(remote, user);
++    await openProfile(remote);
++    const oldRefresh = await remote.evaluate(() => localStorage.getItem('cc:refresh'));
++    expect(oldRefresh).toBeTruthy();
++    await openDialog(page);
++    const dialog = await fillNewPassword(page, user);
++    await dialog.getByRole('button', { name: 'Guardar alteração' }).click();
++    await expectSignedOut(page);
++
++    // Simular JWT expirado sem esperar 15m: manter o subject e invalidar a assinatura.
++    // A API real rejeita o access token; apenas a falha transitória do refresh é simulada.
++    const refreshPattern = '**/auth/refresh';
++    await other.route(refreshPattern, async (route) => {
++      if (route.request().method() !== 'POST') return route.continue();
++      await route.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"unavailable"}' });
++    });
++    await remote.evaluate(() => {
++      const parts = localStorage.getItem('cc:access')!.split('.');
++      parts[2] = `${parts[2]![0] === 'A' ? 'B' : 'A'}${parts[2]!.slice(1)}`;
++      localStorage.setItem('cc:access', parts.join('.'));
++    });
++    await remote.locator('a[href="/explore"]:visible').first().click();
++    await expect(remote.getByRole('button', { name: 'Tentar novamente' })).toBeVisible({ timeout: 20_000 });
++    expect(await remote.evaluate(() => localStorage.getItem('cc:refresh'))).toBe(oldRefresh);
++    await expect(remote).toHaveURL(/\/explore/);
++    await other.unroute(refreshPattern);
++    const denied = remote.waitForResponse((res) => new URL(res.url()).pathname === '/auth/refresh' && res.request().method() === 'POST' && res.status() === 401);
++    await remote.getByRole('button', { name: 'Tentar novamente' }).click();
++    await denied;
++    await expectSignedOut(remote);
++    await signIn(remote, { ...user, password: newPassword });
++  } finally {
++    await other.close();
++  }
++});
+diff --git a/apps/web/src/app/providers.tsx b/apps/web/src/app/providers.tsx
+index 8f7a4e3..a89d79f 100644
+--- a/apps/web/src/app/providers.tsx
++++ b/apps/web/src/app/providers.tsx
+@@ -1,9 +1,7 @@
+-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+ import { useEffect, useState, type ReactNode } from 'react';
+ import { ApiError } from '@/lib/api/client';
+ import { useAuthStore } from '@/lib/stores/authStore';
+-import { authCache } from '@/lib/auth/authCache';
+-import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ import { postsOwnerKey } from '@/lib/hooks/queries/postsKeys';
+ import { syncManager } from '@/lib/sync/syncManager';
+ import { subscribeSyncInvalidation } from '@/lib/sync/syncInvalidation';
+@@ -12,14 +10,6 @@ import { SyncNotifications } from '@/components/SyncNotifications';
+ import { ToastProvider } from '@/components/Toast';
+ import { TooltipProvider } from '@/components/Tooltip';
+ 
+-function handleSessionExpired(err: unknown) {
+-  if (err instanceof ApiError && err.code === 'session_expired') {
+-    syncManager.stop();
+-    authCache.clear();
+-    useAuthStore.getState().clear();
+-  }
+-}
+-
+ export function Providers({ children }: { children: ReactNode }) {
+   const [client] = useState(
+     () =>
+@@ -34,14 +24,6 @@ export function Providers({ children }: { children: ReactNode }) {
+             },
+           },
+         },
+-        queryCache: new QueryCache({
+-          onError: (err, query) => {
+-            // Uma resposta atrasada de A não pode terminar a sessão de B.
+-            if (query.queryKey[0] === 'posts' && query.queryKey[1] !== getActiveOwnerId()) return;
+-            handleSessionExpired(err);
+-          },
+-        }),
+-        mutationCache: new MutationCache({ onError: handleSessionExpired }),
+       }),
+   );
+ 
+@@ -50,6 +32,7 @@ export function Providers({ children }: { children: ReactNode }) {
+     const unsubscribeAuth = useAuthStore.subscribe((state, previous) => {
+       const previousOwnerId = previous.user?.id;
+       if (previousOwnerId && previousOwnerId !== state.user?.id) {
++        if (state.status === 'unauthenticated') syncManager.stop();
+         const queryKey = postsOwnerKey(previousOwnerId);
+         void client.cancelQueries({ queryKey });
+         // Limpar apenas memória; o cache Dexie de A permanece para a próxima sessão.
+diff --git a/apps/web/src/components/profile/AccountSecurityCard.tsx b/apps/web/src/components/profile/AccountSecurityCard.tsx
+new file mode 100644
+index 0000000..b0bf8e9
+--- /dev/null
++++ b/apps/web/src/components/profile/AccountSecurityCard.tsx
+@@ -0,0 +1,20 @@
++import { useState } from 'react';
++import { LockKeyhole } from 'lucide-react';
++import { Button } from '@/components/Button';
++import { Card } from '@/components/Card';
++import { useOnline } from '@/lib/hooks/useOnline';
++import { ChangePasswordDialog } from './ChangePasswordDialog';
++
++export function AccountSecurityCard({ ownerId, username }: { ownerId: string; username: string }) {
++  const [open, setOpen] = useState(false);
++  const online = useOnline();
++  return (
++    <Card className="flex flex-col gap-3">
++      <h2 className="font-semibold flex items-center gap-2"><LockKeyhole size={20} aria-hidden /> Segurança da conta</h2>
++      <p className="text-sm text-[color:var(--color-text-muted)]">Mantém a tua palavra-passe segura e não a partilhes com outras pessoas.</p>
++      <Button variant="secondary" fullWidth disabled={!online} onClick={() => setOpen(true)}>Alterar palavra-passe</Button>
++      {!online && <p className="text-sm text-[color:var(--color-text-muted)]">Alterar a palavra-passe requer ligação à internet.</p>}
++      {open && <ChangePasswordDialog ownerId={ownerId} username={username} onClose={() => setOpen(false)} />}
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/profile/ChangePasswordDialog.tsx b/apps/web/src/components/profile/ChangePasswordDialog.tsx
+new file mode 100644
+index 0000000..369fc85
+--- /dev/null
++++ b/apps/web/src/components/profile/ChangePasswordDialog.tsx
+@@ -0,0 +1,83 @@
++import { ChangePasswordRequest, containsUsername, PASSWORD_MESSAGES } from '@comunidade/shared';
++import { useRef, useState } from 'react';
++import { Button } from '@/components/Button';
++import { Dialog } from '@/components/Dialog';
++import { PasswordField } from '@/components/auth/PasswordField';
++import { useToast } from '@/components/Toast';
++import { ApiError } from '@/lib/api/client';
++import { useChangePassword } from '@/lib/hooks/mutations/useChangePassword';
++import { useOnline } from '@/lib/hooks/useOnline';
++
++const errors: Record<string, string> = {
++  invalid_credentials: 'A palavra-passe actual está incorrecta.',
++  validation_error: 'A nova palavra-passe não respeita as regras de segurança.',
++  rate_limited: 'Demasiadas tentativas. Tenta mais tarde.',
++  account_changed: 'A conta mudou. Volta a abrir o formulário.',
++  account_inactive: 'A conta está inactiva.',
++  session_expired: 'A sessão expirou. Inicia sessão novamente.',
++};
++
++export function ChangePasswordDialog({ ownerId, username, onClose }: {
++  ownerId: string; username: string; onClose: () => void;
++}) {
++  const [currentPassword, setCurrentPassword] = useState('');
++  const [newPassword, setNewPassword] = useState('');
++  const [newPasswordConfirmation, setConfirmation] = useState('');
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++  const submitting = useRef(false);
++  const online = useOnline();
++  const save = useChangePassword();
++  const toast = useToast();
++  const parsed = ChangePasswordRequest.safeParse({ currentPassword, newPassword, newPasswordConfirmation });
++  const containsName = containsUsername(newPassword, username);
++  const fieldError = (field: string) => parsed.success ? undefined : parsed.error.issues.find((issue) => issue.path[0] === field)?.message;
++
++  async function submit() {
++    if (submitting.current || !online || !parsed.success || containsName) return;
++    submitting.current = true;
++    setBusy(true);
++    setError('');
++    try {
++      await save(ownerId, parsed.data);
++      setCurrentPassword('');
++      setNewPassword('');
++      setConfirmation('');
++      toast.push('success', 'Palavra-passe alterada. Inicia sessão com a nova palavra-passe.', 8000);
++      onClose();
++    } catch (err) {
++      setCurrentPassword('');
++      setError(err instanceof ApiError && errors[err.code]
++        ? errors[err.code]
++        : 'Não foi possível confirmar a alteração. Verifica a ligação e tenta iniciar sessão com a nova palavra-passe antes de repetir.');
++    } finally {
++      submitting.current = false;
++      setBusy(false);
++    }
++  }
++
++  return (
++    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}
++      title="Alterar palavra-passe"
++      description="Confirma a palavra-passe actual. Após a alteração, terás de iniciar sessão novamente.">
++      <form className="flex flex-col gap-3" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
++        <PasswordField label="Palavra-passe actual" autoComplete="current-password" value={currentPassword} maxLength={128} disabled={busy}
++          onChange={(e) => { setCurrentPassword(e.target.value); setError(''); }} />
++        <PasswordField label="Nova palavra-passe" autoComplete="new-password" value={newPassword} maxLength={128} disabled={busy}
++          onChange={(e) => setNewPassword(e.target.value)}
++          hint="8–128 caracteres. Usa uma frase-passe que não contenha o teu nome de utilizador."
++          error={newPassword ? containsName ? PASSWORD_MESSAGES.containsUsername : fieldError('newPassword') : undefined} />
++        <PasswordField label="Confirmar nova palavra-passe" autoComplete="new-password" value={newPasswordConfirmation} maxLength={128} disabled={busy}
++          onChange={(e) => setConfirmation(e.target.value)}
++          error={newPasswordConfirmation ? fieldError('newPasswordConfirmation') : undefined} />
++        <p className="text-sm text-[color:var(--color-text-muted)]">As sessões deixam de poder ser renovadas. Noutros dispositivos, o acesso pode continuar até expirar a sessão actual. O teu progresso e as operações por sincronizar permanecem neste dispositivo.</p>
++        {!online && <p role="status">É necessária uma ligação à internet.</p>}
++        {error && <p role="alert" className="text-[color:var(--color-danger)] text-sm">{error}</p>}
++        <div className="flex flex-wrap justify-end gap-2">
++          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
++          <Button type="submit" loading={busy} disabled={!online || !parsed.success || containsName}>Guardar alteração</Button>
++        </div>
++      </form>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/lib/api/account.ts b/apps/web/src/lib/api/account.ts
+index 7ce0099..4339178 100644
+--- a/apps/web/src/lib/api/account.ts
++++ b/apps/web/src/lib/api/account.ts
+@@ -1,4 +1,4 @@
+-import { ChangeUsernameResponse, type ChangeUsernameRequest } from '@comunidade/shared';
++import { ChangePasswordResponse, ChangeUsernameResponse, type ChangePasswordRequest, type ChangeUsernameRequest } from '@comunidade/shared';
+ import { apiRequest } from './client';
+ 
+ export function changeUsername(ownerId: string, body: ChangeUsernameRequest) {
+@@ -7,3 +7,11 @@ export function changeUsername(ownerId: string, body: ChangeUsernameRequest) {
+     expectedOwnerId: ownerId, cache: 'no-store',
+   });
+ }
++
++
++export function changePassword(ownerId: string, body: ChangePasswordRequest) {
++  return apiRequest('/users/me/password', {
++    method: 'PATCH', body, schema: ChangePasswordResponse,
++    expectedOwnerId: ownerId, cache: 'no-store',
++  });
++}
+diff --git a/apps/web/src/lib/api/auth.ts b/apps/web/src/lib/api/auth.ts
+index 854f3a0..88ddb6c 100644
+--- a/apps/web/src/lib/api/auth.ts
++++ b/apps/web/src/lib/api/auth.ts
+@@ -14,7 +14,7 @@ import type {
+   RegisterRequest,
+ } from '@comunidade/shared';
+ import type { z } from 'zod';
+-import { apiRequest } from './client';
++import { apiRequest, ApiError } from './client';
+ 
+ export async function register(
+   payload: RegisterRequest,
+@@ -88,6 +88,6 @@ export async function refreshAccessToken(expectedRefresh?: string): Promise<{
+     headers: { 'Content-Type': 'application/json' },
+     body: JSON.stringify({ refreshToken }),
+   });
+-  if (!res.ok) throw new Error('refresh_failed');
++  if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
+   return RefreshResponse.parse(await res.json());
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/api/client.ts b/apps/web/src/lib/api/client.ts
+index 3c1ad71..58d2d50 100644
+--- a/apps/web/src/lib/api/client.ts
++++ b/apps/web/src/lib/api/client.ts
+@@ -2,6 +2,7 @@ import type { z } from 'zod';
+ import { tokenStorage } from '../auth/tokenStorage';
+ import { refreshAccessToken } from './auth';
+ import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
++import { clearLocalAuthState } from '../auth/localSession';
+ 
+ const API_URL = import.meta.env.VITE_API_URL ?? '';
+ 
+@@ -42,7 +43,12 @@ async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
+   )) {
+     throw new ApiError(0, 'account_changed');
+   }
+-  if (!refresh) throw new ApiError(401, 'session_expired');
++  const ownerAtStart = getActiveOwnerId();
++  if (!refresh) {
++    // A sessão não tem credencial de renovação. Não apagar dados offline.
++    if (ownerAtStart && (!access || accessTokenSubject(access) === ownerAtStart) && tokenStorage.clearIfRefreshMatches(null)) clearLocalAuthState();
++    throw new ApiError(401, 'session_expired');
++  }
+ 
+   const existing = refreshes.get(refresh);
+   if (existing) return existing;
+@@ -61,11 +67,13 @@ async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
+       }
+       return accessToken;
+     } catch (err) {
+-      if (err instanceof ApiError && err.code === 'account_changed') throw err;
++      if (!(err instanceof ApiError) || err.status !== 401) throw err;
++      // Só uma recusa explícita do refresh termina a sessão. Rede/5xx/429 não.
+       if (!tokenStorage.clearIfRefreshMatches(refresh)) {
+         throw new ApiError(0, 'account_changed');
+       }
+-      throw err;
++      if (ownerAtStart && accessTokenSubject(access) === ownerAtStart && getActiveOwnerId() === ownerAtStart) clearLocalAuthState();
++      throw new ApiError(401, 'session_expired');
+     } finally {
+       refreshes.delete(refresh);
+     }
+@@ -111,13 +119,8 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+   if (res.status === 401 && !opts.skipAuth) {
+     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
+ 
+-    try {
+-      const newAccess = await ensureRefreshed(opts.expectedOwnerId);
+-      res = await doFetch(newAccess);
+-    } catch (err) {
+-      if (err instanceof ApiError && err.code === 'account_changed') throw err;
+-      throw new ApiError(401, 'session_expired');
+-    }
++    const newAccess = await ensureRefreshed(opts.expectedOwnerId);
++    res = await doFetch(newAccess);
+   }
+ 
+   if (!res.ok) {
+diff --git a/apps/web/src/lib/auth/localSession.ts b/apps/web/src/lib/auth/localSession.ts
+new file mode 100644
+index 0000000..5e19410
+--- /dev/null
++++ b/apps/web/src/lib/auth/localSession.ts
+@@ -0,0 +1,12 @@
++import { authCache } from './authCache';
++import { useAuthStore } from '../stores/authStore';
++import { useComposerStore } from '../stores/composerStore';
++import { useTransientAuthStore } from '../stores/transientAuthStore';
++
++/** Limpa só a sessão e o estado transitório, nunca outbox ou progresso. */
++export function clearLocalAuthState() {
++  authCache.clear();
++  useComposerStore.getState().close();
++  useTransientAuthStore.getState().setPendingRecoveryCode(null);
++  useAuthStore.getState().clear();
++}
+diff --git a/apps/web/src/lib/auth/tokenStorage.ts b/apps/web/src/lib/auth/tokenStorage.ts
+index 45de47f..61f0fa2 100644
+--- a/apps/web/src/lib/auth/tokenStorage.ts
++++ b/apps/web/src/lib/auth/tokenStorage.ts
+@@ -14,7 +14,7 @@ export interface TokenStorage {
+   clear(): Promise<void>;
+   takeRefreshAndClear(): string | null;
+   commitRefresh(expected: string, access: string, refresh: string): boolean;
+-  clearIfRefreshMatches(expected: string): boolean;
++  clearIfRefreshMatches(expected: string | null): boolean;
+ }
+ 
+ const ACCESS_KEY = 'cc:access';
+diff --git a/apps/web/src/lib/hooks/mutations/useChangePassword.ts b/apps/web/src/lib/hooks/mutations/useChangePassword.ts
+new file mode 100644
+index 0000000..10a3855
+--- /dev/null
++++ b/apps/web/src/lib/hooks/mutations/useChangePassword.ts
+@@ -0,0 +1,15 @@
++import type { ChangePasswordRequest } from '@comunidade/shared';
++import { changePassword } from '@/lib/api/account';
++import { ApiError } from '@/lib/api/client';
++import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { useAuth } from '@/lib/hooks/useAuth';
++
++export function useChangePassword() {
++  const { logout } = useAuth();
++  return async (ownerId: string, body: ChangePasswordRequest) => {
++    if (!navigator.onLine || getActiveOwnerId() !== ownerId) throw new ApiError(0, 'account_changed');
++    await changePassword(ownerId, body);
++    // A API já revogou os refresh tokens. Não terminar a sessão de outra conta.
++    if (getActiveOwnerId() === ownerId) await logout();
++  };
++}
+diff --git a/apps/web/src/lib/hooks/useAuth.ts b/apps/web/src/lib/hooks/useAuth.ts
+index 17a2bae..680ece1 100644
+--- a/apps/web/src/lib/hooks/useAuth.ts
++++ b/apps/web/src/lib/hooks/useAuth.ts
+@@ -1,11 +1,11 @@
+ import type { UserPublic as UserPublicSchema, RegisterRequest } from '@comunidade/shared';
+ import { useCallback } from 'react';
+ import * as authApi from '../api/auth';
++import { ApiError } from '../api/client';
+ import { authCache } from '../auth/authCache';
+ import { tokenStorage } from '../auth/tokenStorage';
+ import { useAuthStore } from '../stores/authStore';
+-import { useComposerStore } from '../stores/composerStore';
+-import { useTransientAuthStore } from '../stores/transientAuthStore';
++import { clearLocalAuthState } from '../auth/localSession';
+ import { syncManager } from '../sync/syncManager';
+ 
+ type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
+@@ -16,8 +16,8 @@ export interface RegisterResult {
+   user: UserPublic;
+ }
+ 
+-function isNetworkError(err: unknown): boolean {
+-  return err instanceof TypeError;
++function isTransientAuthError(err: unknown): boolean {
++  return err instanceof TypeError || (err instanceof ApiError && (err.status === 429 || err.status >= 500));
+ }
+ 
+ export function useAuth() {
+@@ -47,7 +47,7 @@ export function useAuth() {
+       syncManager.start()
+     
+     } catch (err) {
+-      if (isNetworkError(err)) {
++      if (isTransientAuthError(err)) {
+         const cached = authCache.get();
+ 
+         if (cached) {
+@@ -96,10 +96,7 @@ export function useAuth() {
+   const logout = useCallback(async () => {
+     syncManager.stop();
+     const refreshToken = tokenStorage.takeRefreshAndClear();
+-    authCache.clear();
+-    useComposerStore.getState().close();
+-    useTransientAuthStore.getState().setPendingRecoveryCode(null);
+-    useAuthStore.getState().clear();
++    clearLocalAuthState();
+     // O logout local não depende da rede. Não guardar tokens para revogação futura.
+     if (refreshToken && navigator.onLine) {
+       void authApi.logout(refreshToken).catch(() => { /* revogação remota best effort */ });
+diff --git a/apps/web/src/routes/profile.tsx b/apps/web/src/routes/profile.tsx
+index 2f53540..54d5b1a 100644
+--- a/apps/web/src/routes/profile.tsx
++++ b/apps/web/src/routes/profile.tsx
+@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
+ import { AppLayout } from '@/components/layout/AppLayout';
+ import { ProfileHeader } from '@/components/profile/ProfileHeader';
+ import { StudyProgressCard } from '@/components/profile/StudyProgressCard';
++import { AccountSecurityCard } from '@/components/profile/AccountSecurityCard';
+ import { LogoutSection } from '@/components/profile/LogoutSection';
+ import { RequireAuth } from '@/lib/auth/RequireAuth';
+ import { useAuth } from '@/lib/hooks/useAuth';
+@@ -19,6 +20,7 @@ function ProfilePage() {
+         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">Perfil</h1>
+         <ProfileHeader key={user.id} ownerId={user.id} username={user.username} />
+         <StudyProgressCard />
++        <AccountSecurityCard key={`security-${user.id}`} ownerId={user.id} username={user.username} />
+         <LogoutSection />
+         <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Por Gekko Dreamers</p>
+       </div>
+diff --git a/docs/Arquitectura/adr/ADR-006.md b/docs/Arquitectura/adr/ADR-006.md
+index 1f75e7c..e941b03 100644
+--- a/docs/Arquitectura/adr/ADR-006.md
++++ b/docs/Arquitectura/adr/ADR-006.md
+@@ -16,3 +16,20 @@ dependem da chave): numa rotação os utilizadores renovam a sessão sem voltar
+ compromisso) no runbook. Em caso de compromisso, omitir `JWT_PUBLIC_JWK_PREVIOUS` invalida de imediato os access tokens antigos.
+ 
+ **Actualização (RB-b)**: o reenvio de um refresh token acabado de rotacionar é tolerado durante `REFRESH_REUSE_GRACE_S` (10 s): emite-se um token novo na mesma família em vez de a revogar. Só se aplica a tokens substituídos por rotação (`refresh_tokens.rotated_at`) cuja família continua viva; fora da janela, após logout ou revogação em massa, mantém-se a detecção de reuso. Custo aceite: durante esses segundos um token roubado também obtém um token novo; o ganho é não terminar a sessão de quem usa vários separadores ou repete um pedido depois de uma resposta perdida. O logout passa a revogar a família inteira.
++
++
++**Actualização (E11.1b)**: `PATCH /users/me/password` confirma a palavra-passe
++actual, verifica a política da nova e actualiza o hash, revoga todos os refresh
++tokens e cancela a recuperação pendente por perguntas numa transacção. A conta
++é bloqueada antes das escritas de tokens; a emissão de sessão por login volta a
++verificar o hash autenticado sob esse lock. A rotação de refresh segue a mesma
++ordem de locks para não criar uma família renovável depois da revogação. Não
++se emite novo par de tokens neste endpoint. O cliente termina a sessão local e
++requer novo login, preservando a outbox e o progresso por UUID. Access tokens
++JWT já emitidos mantêm-se válidos até expirar (15 min por omissão); não existe
++lista de revogação por JWT nem notificação remota imediata. Operações já
++autorizadas podem concluir. A troca não altera o código/perguntas de recuperação
++nem invalida JWTs de recuperação já emitidos; mantém o prazo de 5 min e as
++regras de consumo existentes. A UI distingue falha transitória de uma recusa
++401 de refresh, e a recusa limpa a sessão local só se a credencial ainda
++corresponder à sessão que iniciou a renovação.
+diff --git a/docs/Arquitectura/arquitectura.md b/docs/Arquitectura/arquitectura.md
+index 8443c94..8c5061c 100644
+--- a/docs/Arquitectura/arquitectura.md
++++ b/docs/Arquitectura/arquitectura.md
+@@ -306,8 +306,8 @@ lista embebida de palavras-passe comuns recusada, não pode conter o username, s
+ | POST   | `/users/me/deletion` | Pede o apagamento (30 dias de graça; `postsMode`: `anonymize`\|`delete`).     | Feito    |
+ | GET    | `/users/me/posts`    | Gestão de partilhas.                                                          | Planeado |
+ | GET    | `/users/me/reports`  | Denúncias do utilizador.                                                      | Planeado |
+-| PATCH  | `/users/me`          | Alterar username.                                                             | Planeado |
+-| POST   | `/users/me/password` | Alterar palavra-passe (atual + nova; cancela recuperação pendente e sessões). | Planeado |
++| PATCH  | `/users/me/username` | Alterar username com confirmação da palavra-passe actual.                    | Feito    |
++| PATCH  | `/users/me/password` | Alterar palavra-passe; cancela recuperação pendente e revoga refresh tokens.   | Feito (a validar) |
+ 
+ ### Sync
+ 
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index 1db8b69..2ce5846 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -320,7 +320,8 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - Username + botão "Alterar nome de utilizador": formulário online, confirmação da palavra-passe actual, resposta do servidor antes de actualizar a sessão local. O ID da conta e a outbox não mudam. Os cards próprios usam o nome da sessão; os restantes caches convergem na próxima leitura online.
+ - Card: **Total de partilhas** + "Ver todas"
+ - Card: **As tuas denúncias** — Abertas (N) / Fechadas (N) + "Ver todas"
+-- Link "Alterar palavra-passe"
++- Card **Segurança da conta** com "Alterar palavra-passe": diálogo online, palavra-passe actual, nova e confirmação; política comum ao registo/recuperação, sem outbox nem persistência das credenciais. Sucesso termina a sessão local e requer novo login. Progresso, cache e fila da conta permanecem no IndexedDB.
++- O interceptor do refresh termina a sessão local quando a API recusa explicitamente a renovação (401), verificando o refresh token actual antes de limpar. Falhas transitórias de rede/5xx/429 durante a renovação não apagam a sessão activa. No arranque, com identidade local em cache, estas falhas também permitem recuperação offline. As outras sessões não recebem push; JWTs de acesso permanecem válidos até expirar e dados offline não podem ser apagados remotamente.
+ - Footer "Por Gekko Dreamers"
+ - **Estados**: `loading`, `ready`, `error`
+ 
+diff --git a/docs/api/api.md b/docs/api/api.md
+index 8d5d089..f81ab29 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -153,6 +153,18 @@ ADR-006/011/012.
+ | POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                    |
+ | POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`. |
+ | PATCH | `/users/me/username` | 200 | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público. |
++| PATCH | `/users/me/password` | 200 | `{ currentPassword, newPassword, newPasswordConfirmation }` → `{ status: "changed" }`. Sessão e confirmação obrigatórias. `400 validation_error`, `403 invalid_credentials/account_inactive`, `409 account_changed`, `429 rate_limited`. |
++
++A mudança de palavra-passe é atómica com a revogação de todos os refresh tokens
++da conta e o cancelamento do reset pendente por perguntas. Não emite novos
++tokens; o cliente pede novo login. O JWT de acesso já emitido continua válido
++até ao seu `exp` (15 minutos por omissão, `ACCESS_TOKEN_TTL`), incluindo pedidos
++concorrentes já autorizados. Não é revogação imediata de access tokens. O código
++e as perguntas de recuperação não são alterados. Uma recovery session já
++emitida continua sujeita ao prazo e às regras de uso existentes. Não há
++credenciais na outbox. A política de palavra-passe nova é a de registo/reset,
++com confirmação e recusa de reutilizar a palavra-passe actual.
++
+ 
+ ## Partilhas
+ 
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index cdba3cf..dc6e825 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** T11.1a acrescenta a alteração de username; palavra-passe e listas de posts e denúncias continuam pendentes. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) implementa alteração de palavra-passe e revogação de refresh tokens, a validar. Gestão de posts e denúncias, suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado):
+diff --git a/docs/registos/E11.1a-nome-utilizador.md b/docs/registos/E11.1a-nome-utilizador.md
+index 26d0138..007df63 100644
+--- a/docs/registos/E11.1a-nome-utilizador.md
++++ b/docs/registos/E11.1a-nome-utilizador.md
+@@ -1,6 +1,6 @@
+ # E11.1a — Nome de utilizador e avatar
+ 
+-Estado: a validar. Baseline local E10: API 725/725, E2E 41/41.
++Estado: validado localmente. Baseline E10: API 725/725, E2E 41/41.
+ 
+ T11.1 é dividido em alteração do nome (esta entrega) e alteração da palavra-passe
+ (E11.1b), que exige uma política de revogação de sessões e recuperação pendente.
+@@ -35,3 +35,9 @@ propagação no card próprio, reload offline, bloqueio de alteração offline e
+ novo login. Objectivos: 38 testes específicos API, 727 API completos, 42 E2E.
+ 
+ O risco E10 de duas representações transitórias de uma criação permanece aberto.
++
++## Resultados confirmados — 2026-12-17
++
++API: 38/38 posts.test.ts; 727/727 na suite completa (57 ficheiros).
++Frontend: 3/3 nos testes do Perfil; 42/42 na suite E2E completa.
++Deploy de preview não verificado neste gate local.
+diff --git a/docs/registos/E11.1b-palavra-passe.md b/docs/registos/E11.1b-palavra-passe.md
+new file mode 100644
+index 0000000..2ed44a9
+--- /dev/null
++++ b/docs/registos/E11.1b-palavra-passe.md
+@@ -0,0 +1,29 @@
++# E11.1b — Alteração da palavra-passe e segurança das sessões
++
++Estado: a validar. Baseline confirmada 2026-12-17: 727/727 API (57 ficheiros), 42/42 E2E.
++
++## Decisões e contrato
++
++- `PATCH /users/me/password` (em vez de POST planeado, coerente com a alteração de username), autenticado, com `currentPassword`, `newPassword`, `newPasswordConfirmation`. Responde `{ status: "changed" }`, sem tokens e com `Cache-Control: no-store`.
++- Reutiliza NewPassword (8–128, palavras comuns recusadas) e LoginPassword para credenciais antigas, exige confirmação, não aceita nova igual à actual nem contendo o username. Argon2 e os três baldes de login protegem a verificação. `403 invalid_credentials` evita refresh por uma confirmação incorrecta. Recusa conta em apagamento. Não acrescenta dependências ou migrações.
++- O UPDATE condicional exige conta activa, username e hash verificados; concorrência não pode sobrescrever uma mudança entretanto realizada. Hash, revogação de todos os refresh tokens e cancelamento do reset pendente por perguntas numa única transacção. Nenhum dado de posts, denúncias, avatar ou recuperação permanente é eliminado.
++- A emissão de refresh no registo/login verifica novamente o hash sob o lock da conta; o cancelamento de recuperação pelo login actual passa a acontecer no mesmo lock. A rotação de refresh bloqueia primeiro a conta e só depois o token, relendo-o. Os fluxos de recuperação que manipulam pedidos pendentes seguem a ordem conta → pedido; o reset por perguntas confirma que o hash pendente é o que foi autenticado. O código de recuperação e respostas mantêm-se. Recovery sessions já emitidas continuam válidas segundo as regras existentes.
++
++## Frontend
++
++Novo AccountSecurityCard e ChangePasswordDialog com PasswordField existente; campos ficam apenas no estado do formulário, nunca na outbox/storage. Desactivado offline. Usa o UUID da conta capturada e só inicia logout se ainda for essa conta. O servidor revoga os refresh tokens antes do sucesso; não dependemos do logout remoto best effort. Reutiliza o logout local, preservando IDB (progresso e fila). Nova sessão com a nova password recupera a fila do mesmo UUID.
++
++A renovação distingue a recusa real (401) de erro transitório (rede/5xx/429). No interceptor, a recusa limpa apenas se o refresh token ainda corresponder ao pedido e a identidade local corresponder; não há callback global de erro que possa terminar uma nova sessão após uma resposta atrasada. A transição para não autenticado interrompe o SyncManager e elimina apenas queries em memória da conta. Durante o bootstrap, falha transitória permite o fallback de identidade em cache já usado offline. Sem identidade local não se assume autenticação.
++
++## Limites e riscos
++
++A arquitectura ADR-006 mantém access JWT autocontido: os access tokens já emitidos podem continuar a autorizar pedidos até ao próprio `exp` (ACCESS_TOKEN_TTL = 15m por omissão), inclusive emissão que concorra com a mudança. Nenhum refresh token dessa sessão pode renovar depois da revogação; não há logout remoto instantâneo, lista de revogação de JWT ou push. Dispositivos desligados podem conservar dados locais; o servidor não os apaga remotamente. Sincronização completa de auth entre abas não faz parte desta entrega. Se a resposta se perder após a transacção, o utilizador deverá confirmar com novo login antes de repetir a mudança. O risco de representação transitória duplicada do gate E10 permanece aberto. Deploy de preview não verificado.
++
++## Testes
++
++- `test/routes/account.password.test.ts`: quatro cenários — famílias e rotação (incluindo janela de tolerância), recuperação pendente e identidade; erros e conta inactiva; corrida refresh/mudança e emissão tardia com hash antigo; duas mudanças simultâneas.
++- Reexecutar `auth.login.test.ts`, `auth.refresh.test.ts`, `auth.recover.test.ts`, `auth.register.test.ts` e `account.deletion.test.ts` pela alteração dos locks e emissão das sessões; validar toda a suite API.
++- `profile-password.spec.ts`: dois E2E — cancelar, confirmação errada, password errada, bloqueio offline, logout, preservação da leitura e fila, novo login e sync; outro browser com refresh rejeitado pelo servidor real após simulação de falha 503. O primeiro teste adia a elegibilidade de uma criação offline em IDB para controlar a corrida; o segundo invalida a assinatura do JWT local para provocar a mesma recusa de acesso que desencadeia refresh, sem esperar 15 minutos. Só a resposta transitória 503 é simulada.
++- Objectivos: 4/4 novos testes API; 731/731 API completos (58 ficheiros); 2/2 novos E2E; 44/44 E2E completos.
++
++Resultados efectivos pendentes de validação no ambiente local com Docker.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index f026535..d976244 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -53,4 +53,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | Validado |
+ | E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | Validado |
+ | E10 | [Gate final de escrita e sincronização](E10-gate-final.md) | Validado |
+-| E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | A validar |
++| E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | Validado |
++| E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | A validar |
+diff --git a/packages/shared/src/auth.ts b/packages/shared/src/auth.ts
+index 11a567d..2a3c9a5 100644
+--- a/packages/shared/src/auth.ts
++++ b/packages/shared/src/auth.ts
+@@ -186,3 +186,20 @@ export type ChangeUsernameRequest = z.infer<typeof ChangeUsernameRequest>;
+ 
+ export const ChangeUsernameResponse = z.object({ user: UserPublic });
+ export type ChangeUsernameResponse = z.infer<typeof ChangeUsernameResponse>;
++
++
++export const ChangePasswordRequest = z.strictObject({
++  currentPassword: LoginPassword,
++  newPassword: NewPassword,
++  newPasswordConfirmation: PasswordConfirmation,
++}).refine((d) => d.newPassword === d.newPasswordConfirmation, {
++  message: "as palavras-passe não coincidem",
++  path: ["newPasswordConfirmation"],
++}).refine((d) => d.currentPassword !== d.newPassword, {
++  message: "escolhe uma palavra-passe diferente da actual",
++  path: ["newPassword"],
++});
++export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
++
++export const ChangePasswordResponse = z.object({ status: z.literal("changed") });
++export type ChangePasswordResponse = z.infer<typeof ChangePasswordResponse>;

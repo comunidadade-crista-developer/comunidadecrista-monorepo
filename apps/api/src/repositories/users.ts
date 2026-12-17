@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import type { Database, Executor } from "../db/client.js";
-import { refreshTokens, users } from "../db/schema.js";
+import { pendingPasswordResets, refreshTokens, users } from "../db/schema.js";
 import type {
   NewRefreshToken,
   NewUser,
@@ -110,6 +110,25 @@ export function refreshTokensRepo(db: Database) {
       return row!;
     },
 
+    /** Emissão de sessão só depois de revalidar o hash sob o lock da conta. */
+    async createForLogin(data: NewRefreshToken, verifiedHash: string, cancelPending = false): Promise<{ pendingRecoveryCancelled: boolean } | null> {
+      return db.transaction(async (tx) => {
+        const [user] = await tx.select({ passwordHash: users.passwordHash })
+          .from(users).where(and(eq(users.id, data.userId), isNull(users.deletedAt),
+            isNull(users.deletionRequestedAt))).for("update").limit(1);
+        if (!user || user.passwordHash !== verifiedHash) return null;
+        let pendingRecoveryCancelled = false;
+        if (cancelPending) {
+          const removed = await tx.delete(pendingPasswordResets)
+            .where(eq(pendingPasswordResets.userId, data.userId))
+            .returning({ userId: pendingPasswordResets.userId });
+          pendingRecoveryCancelled = removed.length > 0;
+        }
+        await tx.insert(refreshTokens).values(data);
+        return { pendingRecoveryCancelled };
+      });
+    },
+
     async findActiveByHash(tokenHash: string): Promise<RefreshToken | null> {
       const [row] = await db
         .select()
@@ -131,6 +150,14 @@ export function refreshTokensRepo(db: Database) {
       graceMs = 0,
     ): Promise<RotateResult> {
       return db.transaction(async (tx) => {
+        const [candidate] = await tx.select({ userId: refreshTokens.userId })
+          .from(refreshTokens).where(eq(refreshTokens.tokenHash, oldHash)).limit(1);
+        if (!candidate) return { status: "not_found" as const };
+        // Lock da conta ANTES do token: serializa com alteração/recuperação da password.
+        const [activeUser] = await tx.select({ id: users.id }).from(users)
+          .where(and(eq(users.id, candidate.userId), isNull(users.deletedAt),
+            isNull(users.deletionRequestedAt))).for("update").limit(1);
+        if (!activeUser) return { status: "not_found" as const };
         const [row] = await tx
           .select()
           .from(refreshTokens)

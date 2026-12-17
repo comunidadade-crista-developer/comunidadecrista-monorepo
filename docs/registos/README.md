@@ -53,4 +53,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E10d.5 | [Partilha externa e destinos públicos](E10d.5-partilha-externa.md) | Validado |
 | E10d.6 | [Fixação da própria partilha recente](E10d.6-fixacao-partilha.md) | Validado |
 | E10 | [Gate final de escrita e sincronização](E10-gate-final.md) | Validado |
-| E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | A validar |
+| E11.1a | [Perfil: alteração do nome de utilizador](E11.1a-nome-utilizador.md) | Validado |
+| E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | A validar |

@@ -14,7 +14,7 @@ export interface TokenStorage {
   clear(): Promise<void>;
   takeRefreshAndClear(): string | null;
   commitRefresh(expected: string, access: string, refresh: string): boolean;
-  clearIfRefreshMatches(expected: string): boolean;
+  clearIfRefreshMatches(expected: string | null): boolean;
 }
 
 const ACCESS_KEY = 'cc:access';

@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { tokenStorage } from '../auth/tokenStorage';
 import { refreshAccessToken } from './auth';
 import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
+import { clearLocalAuthState } from '../auth/localSession';
 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
 
@@ -42,7 +43,12 @@ async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
   )) {
     throw new ApiError(0, 'account_changed');
   }
-  if (!refresh) throw new ApiError(401, 'session_expired');
+  const ownerAtStart = getActiveOwnerId();
+  if (!refresh) {
+    // A sessão não tem credencial de renovação. Não apagar dados offline.
+    if (ownerAtStart && (!access || accessTokenSubject(access) === ownerAtStart) && tokenStorage.clearIfRefreshMatches(null)) clearLocalAuthState();
+    throw new ApiError(401, 'session_expired');
+  }
 
   const existing = refreshes.get(refresh);
   if (existing) return existing;
@@ -61,11 +67,13 @@ async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
       }
       return accessToken;
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'account_changed') throw err;
+      if (!(err instanceof ApiError) || err.status !== 401) throw err;
+      // Só uma recusa explícita do refresh termina a sessão. Rede/5xx/429 não.
       if (!tokenStorage.clearIfRefreshMatches(refresh)) {
         throw new ApiError(0, 'account_changed');
       }
-      throw err;
+      if (ownerAtStart && accessTokenSubject(access) === ownerAtStart && getActiveOwnerId() === ownerAtStart) clearLocalAuthState();
+      throw new ApiError(401, 'session_expired');
     } finally {
       refreshes.delete(refresh);
     }
@@ -111,13 +119,8 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
   if (res.status === 401 && !opts.skipAuth) {
     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
 
-    try {
-      const newAccess = await ensureRefreshed(opts.expectedOwnerId);
-      res = await doFetch(newAccess);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'account_changed') throw err;
-      throw new ApiError(401, 'session_expired');
-    }
+    const newAccess = await ensureRefreshed(opts.expectedOwnerId);
+    res = await doFetch(newAccess);
   }
 
   if (!res.ok) {

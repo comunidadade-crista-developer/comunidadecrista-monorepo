@@ -153,6 +153,18 @@ ADR-006/011/012.
 | POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                    |
 | POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`. |
 | PATCH | `/users/me/username` | 200 | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público. |
+| PATCH | `/users/me/password` | 200 | `{ currentPassword, newPassword, newPasswordConfirmation }` → `{ status: "changed" }`. Sessão e confirmação obrigatórias. `400 validation_error`, `403 invalid_credentials/account_inactive`, `409 account_changed`, `429 rate_limited`. |
+
+A mudança de palavra-passe é atómica com a revogação de todos os refresh tokens
+da conta e o cancelamento do reset pendente por perguntas. Não emite novos
+tokens; o cliente pede novo login. O JWT de acesso já emitido continua válido
+até ao seu `exp` (15 minutos por omissão, `ACCESS_TOKEN_TTL`), incluindo pedidos
+concorrentes já autorizados. Não é revogação imediata de access tokens. O código
+e as perguntas de recuperação não são alterados. Uma recovery session já
+emitida continua sujeita ao prazo e às regras de uso existentes. Não há
+credenciais na outbox. A política de palavra-passe nova é a de registo/reset,
+com confirmação e recusa de reutilizar a palavra-passe actual.
+
 
 ## Partilhas
 

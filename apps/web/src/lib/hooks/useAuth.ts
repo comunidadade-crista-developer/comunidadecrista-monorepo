@@ -1,11 +1,11 @@
 import type { UserPublic as UserPublicSchema, RegisterRequest } from '@comunidade/shared';
 import { useCallback } from 'react';
 import * as authApi from '../api/auth';
+import { ApiError } from '../api/client';
 import { authCache } from '../auth/authCache';
 import { tokenStorage } from '../auth/tokenStorage';
 import { useAuthStore } from '../stores/authStore';
-import { useComposerStore } from '../stores/composerStore';
-import { useTransientAuthStore } from '../stores/transientAuthStore';
+import { clearLocalAuthState } from '../auth/localSession';
 import { syncManager } from '../sync/syncManager';
 
 type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
@@ -16,8 +16,8 @@ export interface RegisterResult {
   user: UserPublic;
 }
 
-function isNetworkError(err: unknown): boolean {
-  return err instanceof TypeError;
+function isTransientAuthError(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof ApiError && (err.status === 429 || err.status >= 500));
 }
 
 export function useAuth() {
@@ -47,7 +47,7 @@ export function useAuth() {
       syncManager.start()
     
     } catch (err) {
-      if (isNetworkError(err)) {
+      if (isTransientAuthError(err)) {
         const cached = authCache.get();
 
         if (cached) {
@@ -96,10 +96,7 @@ export function useAuth() {
   const logout = useCallback(async () => {
     syncManager.stop();
     const refreshToken = tokenStorage.takeRefreshAndClear();
-    authCache.clear();
-    useComposerStore.getState().close();
-    useTransientAuthStore.getState().setPendingRecoveryCode(null);
-    useAuthStore.getState().clear();
+    clearLocalAuthState();
     // O logout local não depende da rede. Não guardar tokens para revogação futura.
     if (refreshToken && navigator.onLine) {
       void authApi.logout(refreshToken).catch(() => { /* revogação remota best effort */ });

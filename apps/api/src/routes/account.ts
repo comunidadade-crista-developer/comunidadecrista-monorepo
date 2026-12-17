@@ -1,4 +1,7 @@
 import {
+  ChangePasswordRequest,
+  ChangePasswordResponse,
+  containsUsername,
   ChangeUsernameRequest,
   ChangeUsernameResponse,
   DeleteAccountRequest,
@@ -16,6 +19,7 @@ import { isUniqueViolation } from "../errors.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { accountDeletionRepo } from "../repositories/account-deletion.js";
+import { changePasswordAndRevoke } from "../repositories/password-change.js";
 import { usersRepo } from "../repositories/users.js";
 
 export interface AccountRoutesOptions {
@@ -34,6 +38,34 @@ export async function accountRoutes(
   const f = app.withTypeProvider<ZodTypeProvider>();
   const users = usersRepo(db);
   const deletion = accountDeletionRepo(db);
+
+  f.patch("/users/me/password", {
+    preHandler: requireAuth(jwt),
+    schema: { body: ChangePasswordRequest, response: {
+      200: ChangePasswordResponse, 400: ErrorResponse, 401: ErrorResponse,
+      403: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse,
+    } },
+  }, async (request, reply) => {
+    const user = await users.findById(request.user!.id);
+    if (!user) return reply.code(401).send({ error: "invalid_token" });
+    if (user.deletionRequestedAt) return reply.code(403).send({ error: "account_inactive" });
+    const rl = await limiters.checkLogin(request.clientIp, user.username);
+    if (!rl.allowed) return reply.code(429)
+      .header("Retry-After", String(rl.retryAfter ?? 60)).send({ error: "rate_limited" });
+    if (!(await password.verifyPassword(user.passwordHash, request.body.currentPassword))) {
+      return reply.code(403).send({ error: "invalid_credentials" });
+    }
+    if (containsUsername(request.body.newPassword, user.username)) {
+      return reply.code(400).send({ error: "validation_error" });
+    }
+    const newHash = await password.hashPassword(request.body.newPassword);
+    const changed = await changePasswordAndRevoke(db, {
+      userId: user.id, username: user.username, previousHash: user.passwordHash, newHash,
+    });
+    if (!changed) return reply.code(409).send({ error: "account_changed" });
+    await limiters.loginSucceeded(request.clientIp, user.username);
+    return reply.header("Cache-Control", "no-store").code(200).send({ status: "changed" });
+  });
 
   f.patch("/users/me/username", {
     preHandler: requireAuth(jwt),

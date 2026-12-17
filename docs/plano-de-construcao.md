@@ -16,7 +16,7 @@
 | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
 | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
 
-**E11 em curso.** T11.1a acrescenta a alteração de username; palavra-passe e listas de posts e denúncias continuam pendentes. E12 permanece por fazer.
+**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) implementa alteração de palavra-passe e revogação de refresh tokens, a validar. Gestão de posts e denúncias, suporte, contribuição e administração continuam pendentes. E12 permanece por fazer.
 
 **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
 como foi planeado):

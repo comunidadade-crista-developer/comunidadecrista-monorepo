@@ -306,8 +306,8 @@ lista embebida de palavras-passe comuns recusada, não pode conter o username, s
 | POST   | `/users/me/deletion` | Pede o apagamento (30 dias de graça; `postsMode`: `anonymize`\|`delete`).     | Feito    |
 | GET    | `/users/me/posts`    | Gestão de partilhas.                                                          | Planeado |
 | GET    | `/users/me/reports`  | Denúncias do utilizador.                                                      | Planeado |
-| PATCH  | `/users/me`          | Alterar username.                                                             | Planeado |
-| POST   | `/users/me/password` | Alterar palavra-passe (atual + nova; cancela recuperação pendente e sessões). | Planeado |
+| PATCH  | `/users/me/username` | Alterar username com confirmação da palavra-passe actual.                    | Feito    |
+| PATCH  | `/users/me/password` | Alterar palavra-passe; cancela recuperação pendente e revoga refresh tokens.   | Feito (a validar) |
 
 ### Sync
 

@@ -14,7 +14,7 @@ import type {
   RegisterRequest,
 } from '@comunidade/shared';
 import type { z } from 'zod';
-import { apiRequest } from './client';
+import { apiRequest, ApiError } from './client';
 
 export async function register(
   payload: RegisterRequest,
@@ -88,6 +88,6 @@ export async function refreshAccessToken(expectedRefresh?: string): Promise<{
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
   });
-  if (!res.ok) throw new Error('refresh_failed');
+  if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
   return RefreshResponse.parse(await res.json());
 }

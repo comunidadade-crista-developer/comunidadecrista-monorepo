@@ -320,7 +320,8 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Username + botão "Alterar nome de utilizador": formulário online, confirmação da palavra-passe actual, resposta do servidor antes de actualizar a sessão local. O ID da conta e a outbox não mudam. Os cards próprios usam o nome da sessão; os restantes caches convergem na próxima leitura online.
 - Card: **Total de partilhas** + "Ver todas"
 - Card: **As tuas denúncias** — Abertas (N) / Fechadas (N) + "Ver todas"
-- Link "Alterar palavra-passe"
+- Card **Segurança da conta** com "Alterar palavra-passe": diálogo online, palavra-passe actual, nova e confirmação; política comum ao registo/recuperação, sem outbox nem persistência das credenciais. Sucesso termina a sessão local e requer novo login. Progresso, cache e fila da conta permanecem no IndexedDB.
+- O interceptor do refresh termina a sessão local quando a API recusa explicitamente a renovação (401), verificando o refresh token actual antes de limpar. Falhas transitórias de rede/5xx/429 durante a renovação não apagam a sessão activa. No arranque, com identidade local em cache, estas falhas também permitem recuperação offline. As outras sessões não recebem push; JWTs de acesso permanecem válidos até expirar e dados offline não podem ser apagados remotamente.
 - Footer "Por Gekko Dreamers"
 - **Estados**: `loading`, `ready`, `error`
 

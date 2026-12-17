@@ -54,6 +54,11 @@ export interface BuildServerOptions {
 
 const LOG_REDACT_PATHS = [
   "req.headers.authorization",
+  "req.body.currentPassword",
+  "req.body.newPassword",
+  "req.body.newPasswordConfirmation",
+  "req.body.password",
+  "req.body.passwordConfirmation",
   "req.headers.cookie",
   'req.headers["x-origin-auth"]',
   'req.headers["x-forwarded-for"]',

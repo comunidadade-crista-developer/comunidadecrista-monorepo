@@ -108,12 +108,13 @@ export async function authRoutes(
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      await tokens.create({
+      const issued = await tokens.createForLogin({
         userId: user.id,
         tokenHash: hashRefreshToken(refreshToken),
         familyId,
         expiresAt: new Date(Date.now() + refreshTtlMs),
-      });
+      }, user.passwordHash);
+      if (!issued) return reply.code(409).send({ error: "account_changed" });
 
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
@@ -163,15 +164,10 @@ export async function authRoutes(
         return reply.code(401).send({ error: "invalid_credentials" });
       }
 
-      let pendingRecoveryCancelled = false;
       let newRecoveryCode: string | null = null;
-
-      if (currentOk) {
-        // Quem sabe a palavra-passe actual não precisa de recuperar a conta: se havia um
-        // pedido pendente, não foi o dono — cancela-se e avisa-se.
-        if (pending)
-          pendingRecoveryCancelled = await resets.cancelPending(user.id);
-      } else {
+      // O cancelamento de recuperação por quem conhece a password actual é feito
+      // atomicamente com a emissão da sessão, depois de revalidar o hash.
+      if (!currentOk) {
         if (!pending || pending.effectiveAt > new Date()) {
           return reply.code(401).send({
             error: "recovery_pending",
@@ -181,6 +177,7 @@ export async function authRoutes(
         const code = recovery.generate();
         const applied = await resets.applyPendingIfDue({
           userId: user.id,
+          expectedPasswordHash: pending.passwordHash,
           recoveryCodeHash: await recovery.hashCode(code.canonical),
         });
         if (!applied) {
@@ -203,12 +200,16 @@ export async function authRoutes(
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      await tokens.create({
+      const verifiedHash = currentOk ? user.passwordHash : pending?.passwordHash;
+      if (!verifiedHash) return reply.code(401).send({ error: "invalid_credentials" });
+      const issued = await tokens.createForLogin({
         userId: user.id,
         tokenHash: hashRefreshToken(refreshToken),
         familyId,
         expiresAt: new Date(Date.now() + refreshTtlMs),
-      });
+      }, verifiedHash, currentOk);
+      if (!issued) return reply.code(401).send({ error: "invalid_credentials" });
+      const { pendingRecoveryCancelled } = issued;
       await users.touchLastLogin(user.id);
 
       const accessToken = await jwt.signAccessToken({
