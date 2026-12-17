@@ -207,7 +207,7 @@ Manter a estrutura do wireframe (Contribuição Técnica, Não-Técnica, Sugest�
 - Acordeões todos fechados por defeito
 - Link para GitHub no topo
 - Email de sugestões/bugs
-- Dados bancários via env (`VITE_CONTRIBUTION_IBAN`, `VITE_CONTRIBUTION_NAME`). Se vazios, esconde a secção financeira.
+- **Superado pela ADR-016:** não disponibilizar dados bancários via env. Mostrar a política sem donativos directos e contacto para apoio em espécie ou manifestação de interesse.
 
 ---
 

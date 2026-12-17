@@ -16,10 +16,10 @@
 | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
 | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
 
-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) implementa suporte e FAQ, a validar. Contribuição e administração continuam pendentes. E12 permanece por fazer.
+**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) implementada, a validar. Administração continua pendente. E12 permanece por fazer.
 
 **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
-como foi planeado):
+como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
 
 | Plano                                        | Realidade                                                                                     |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -407,7 +407,7 @@ Registo de evidência e execução: [Gate final E10](registos/E10-gate-final.md)
 | T11.2 | Gestão de posts (pesquisa, estado por post)                                   | M       |
 | T11.3 | Gestão de denúncias (abertas/fechadas, cancelar)                              | S       |
 | T11.4 | Suporte: fala connosco, FAQ, como funcionam as denúncias                      | S       |
-| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira via env)           | S       |
+| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira conforme ADR-016)           | S       |
 | T11.6 | Admin UI: `/admin` lazy-loaded, protegido, fila de revisão + aprovar/rejeitar | M       |
 
 **Testes obrigatórios**

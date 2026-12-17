@@ -350,12 +350,13 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 ### 4.12 Contribuir
 
-- Intro: *"A melhor forma de contribuir é usar o projecto da forma correcta e ajudar a denunciar partilhas que não fazem parte da nossa doutrina."*
-- *"Outras formas de contribuir"*
-- **Técnica** → link GitHub, email
-- **Sugestões / bugs** → email
-- **Financeira** → dados bancários via env (`CONTRIBUTION_IBAN`, `CONTRIBUTION_NAME`) — se ausentes, esconde a secção
-- Footer
+- Rota pública `/contribute`, com AppLayout e acesso a partir de Suporte e navegação principal.
+- Intro: utilização responsável e participação sem obrigação financeira.
+- Código aberto: ligação ao repositório e à lista `/issues` já definida a partir de `GITHUB_URL`.
+- Acordeões nativos, inicialmente fechados: contribuição técnica, não técnica, sugestões e bugs, contribuição financeira.
+- Contactos por mailto com assunto genérico e sem dados de conta.
+- Financeira: prevalece [ADR-016](../adr/ADR-016.md) e Termos §10. Sem IBAN por env, pagamentos ou transferências pessoais. Apenas proposta de apoio em espécie e manifestação de interesse por email. Canal futuro sujeito à decisão e condições da ADR-016.
+- Footer com Termos, Privacidade, Sobre, Suporte e autoria. Conteúdo local acessível offline após cache PWA; envio de email e GitHub dependem de rede.
 
 ### 4.13 Admin (dashboard, apenas role=admin)
 

@@ -1,0 +1,545 @@
+diff --git a/apps/web/e2e/contribute.spec.ts b/apps/web/e2e/contribute.spec.ts
+new file mode 100644
+index 0000000..de22f67
+--- /dev/null
++++ b/apps/web/e2e/contribute.spec.ts
+@@ -0,0 +1,47 @@
++import { expect, test } from '@playwright/test';
++
++const github = 'https://github.com/comunidadade-crista-developer/comunidadecrista-monorepo';
++
++test.use({ baseURL: 'http://localhost:4173' });
++
++test('contribuir: acesso público, código aberto, acordeões e contacto', async ({ page }) => {
++  await page.goto('/support');
++  await page.getByRole('link', { name: /Ajuda a contribuir/ }).click();
++  await expect(page).toHaveURL(/\/contribute$/);
++  await expect(page.getByRole('heading', { name: 'Contribuir', exact: true })).toBeVisible();
++  await expect(page.getByRole('link', { name: 'Repositório no GitHub' })).toHaveAttribute('href', github);
++  await expect(page.getByRole('link', { name: 'Ver issues abertas no GitHub' })).toHaveAttribute('href', `${github}/issues`);
++  await expect(page.locator('details[open]')).toHaveCount(0);
++  const technical = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Contribuição técnica' }) });
++  await technical.locator('summary').focus();
++  await page.keyboard.press('Enter');
++  await expect(technical.getByText('Backend', { exact: true })).toBeVisible();
++  await expect(technical.getByRole('link', { name: 'Propor contribuição técnica por email' })).toHaveAttribute('href', /^mailto:contacto\.comunidadecrista@protonmail\.com\?subject=/);
++  const suggestions = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Sugestões e bugs' }) });
++  await suggestions.locator('summary').click();
++  await expect(suggestions.getByRole('link', { name: 'Enviar email' })).toBeVisible();
++});
++
++test('contribuição financeira: política sem donativos directos e consulta offline', async ({ page, context }) => {
++  await page.goto('/contribute');
++  await expect(page.getByRole('heading', { name: 'Contribuir', exact: true })).toBeVisible();
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  try {
++    await page.reload();
++    const financial = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Contribuição financeira' }) });
++    await financial.locator('summary').click();
++    await expect(financial.getByText('não aceita donativos directos', { exact: true })).toBeVisible();
++    for (const label of ['Propor apoio em espécie', 'Manifestar interesse em apoiar']) {
++      await expect(financial.getByRole('link', { name: label })).toHaveAttribute('href', /^mailto:contacto\.comunidadecrista@protonmail\.com\?subject=/);
++    }
++    await expect(financial.getByRole('link', { name: 'Termos (§10)' })).toHaveAttribute('href', '/terms');
++    await expect(financial.locator('a:not([href^="mailto:"]):not([href^="/"])')).toHaveCount(0);
++    await expect(financial.locator('form, input, button')).toHaveCount(0);
++    await financial.getByRole('link', { name: 'Termos (§10)' }).click();
++    await expect(page).toHaveURL(/\/terms$/);
++    await expect(page.getByText(/não aceita donativos financeiros directos/)).toBeVisible();
++  } finally {
++    await context.setOffline(false);
++  }
++});
+diff --git a/apps/web/src/components/contribute/ContributionAccordion.tsx b/apps/web/src/components/contribute/ContributionAccordion.tsx
+new file mode 100644
+index 0000000..b6c45a2
+--- /dev/null
++++ b/apps/web/src/components/contribute/ContributionAccordion.tsx
+@@ -0,0 +1,49 @@
++import type { ReactNode } from 'react';
++import { ChevronDown } from 'lucide-react';
++export function ContributionAccordion({
++  title,
++  children,
++}: {
++  title: string;
++  children: ReactNode;
++}) {
++  return (
++    <details
++      className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]"
++    >
++      <summary className="cursor-pointer list-none min-h-11 px-4 py-3 flex items-center justify-between gap-2">
++        <span className="font-semibold text-[length:var(--fs-base)]">{title}</span>
++        <ChevronDown
++          size={18}
++          className="shrink-0 transition-transform group-open:rotate-180"
++          aria-hidden
++        />
++      </summary>
++      <div className="px-4 pb-4 flex flex-col gap-3">{children}</div>
++    </details>
++  );
++}
++
++export function ContributionItem({
++  icon,
++  title,
++  description,
++}: {
++  icon: ReactNode;
++  title: string;
++  description: string;
++}) {
++  return (
++    <div className="flex items-start gap-3">
++      <div className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)]">
++        {icon}
++      </div>
++      <div className="flex flex-col min-w-0">
++        <span className="font-medium text-[length:var(--fs-sm)]">{title}</span>
++        <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++          {description}
++        </span>
++      </div>
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/contribute/FinancialContribution.tsx b/apps/web/src/components/contribute/FinancialContribution.tsx
+new file mode 100644
+index 0000000..db9808c
+--- /dev/null
++++ b/apps/web/src/components/contribute/FinancialContribution.tsx
+@@ -0,0 +1,34 @@
++import { Link } from '@tanstack/react-router';
++import { Mail } from 'lucide-react';
++import { CONTACT_EMAIL } from '@/lib/constants';
++import { ContributionAccordion } from './ContributionAccordion';
++
++const contact = (subject: string) => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}`;
++
++export function FinancialContribution() {
++  return (
++    <ContributionAccordion title="Contribuição financeira">
++      <p className="text-[length:var(--fs-sm)]">
++        Nesta fase, o projecto <strong>não aceita donativos directos</strong>. O futuro canal
++        de apoio deverá permitir a consulta pública das contribuições e despesas.
++      </p>
++      <p className="text-[length:var(--fs-sm)]">
++        Podes propor apoio em espécie (domínio, infraestrutura ou serviços), ou manifestar
++        interesse num futuro canal transparente. Nenhum pagamento é efectuado nesta página.
++      </p>
++      <a href={contact('Proposta de apoio em espécie — Comunidade Cristã')} className="inline-flex min-h-11 items-center gap-2 underline text-[length:var(--fs-sm)]">
++        <Mail size={18} aria-hidden /> Propor apoio em espécie
++      </a>
++      <a href={contact('Interesse em apoiar — Comunidade Cristã')} className="inline-flex min-h-11 items-center gap-2 underline text-[length:var(--fs-sm)]">
++        <Mail size={18} aria-hidden /> Manifestar interesse em apoiar
++      </a>
++      <p className="text-[length:var(--fs-sm)]">O contacto abre a tua aplicação de email. Não envies dados bancários nem credenciais.</p>
++      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++        Não aceitamos transferências para contas pessoais em nome do projecto. Consulta os{' '}
++        <Link to="/terms" className="underline">Termos (§10)</Link> e{' '}
++        <Link to="/about" className="underline">Sobre o projecto</Link>.
++        O acesso à comunidade não depende de qualquer contribuição.
++      </p>
++    </ContributionAccordion>
++  );
++}
+diff --git a/apps/web/src/routes/contribute.tsx b/apps/web/src/routes/contribute.tsx
+index 44d7f1e..ab29988 100644
+--- a/apps/web/src/routes/contribute.tsx
++++ b/apps/web/src/routes/contribute.tsx
+@@ -1,7 +1,6 @@
+-import { createFileRoute } from '@tanstack/react-router';
++import { createFileRoute, Link } from '@tanstack/react-router';
+ import {
+   Bug,
+-  ChevronDown,
+   Code2,
+   Github,
+   Globe2,
+@@ -16,13 +15,15 @@ import {
+ } from 'lucide-react';
+ import { AppLayout } from '@/components/layout/AppLayout';
+ import { Card } from '@/components/Card';
+-import { CONTACT_EMAIL, GITHUB_URL } from '@/lib/constants';
++import { APP_AUTHOR, CONTACT_EMAIL, GITHUB_URL } from '@/lib/constants';
++import { ContributionAccordion, ContributionItem } from '@/components/contribute/ContributionAccordion';
++import { FinancialContribution } from '@/components/contribute/FinancialContribution';
+ 
+ export const Route = createFileRoute('/contribute')({
+   component: ContributePage,
+ });
+ 
+-const MAILTO = `mailto:${CONTACT_EMAIL}?subject=Contribuir%20—%20Comunidade%20Crist%C3%A3`;
++const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Contribuir — Comunidade Cristã')}`;
+ 
+ function ContributePage() {
+   return (
+@@ -33,123 +34,94 @@ function ContributePage() {
+         </h1>
+ 
+         <p className="text-[length:var(--fs-sm)] leading-relaxed">
+-          A melhor forma de contribuir é usar o projeto da forma correta e ajudar a
+-          denunciar partilhas que não estão alinhadas com a nossa doutrina.
++          A melhor forma de contribuir é usar o projecto com responsabilidade, partilhar
++          entendimentos e denunciar partilhas que não respeitem as regras da comunidade.
++          Nenhuma contribuição financeira é necessária para participar.
+         </p>
+ 
++        <Card className="flex flex-col gap-3">
++          <h2 className="font-semibold">Código aberto</h2>
++          <p className="text-[length:var(--fs-sm)]">Consulta o código, as instruções de contribuição e as tarefas abertas.</p>
++          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 underline">
++            <Github size={18} aria-hidden /> Repositório no GitHub
++          </a>
++          <a href={`${GITHUB_URL}/issues`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 underline">
++            <Bug size={18} aria-hidden /> Ver issues abertas no GitHub
++          </a>
++        </Card>
++
+         <section className="flex flex-col gap-3">
+           <h2 className="font-semibold text-[length:var(--fs-xl)]">Outras formas de contribuir</h2>
+ 
+-          <Accordion title="Contribuição Técnica" defaultOpen>
+-            <AccordionItem
++          <ContributionAccordion title="Contribuição técnica">
++            <ContributionItem
+               icon={<Code2 size={20} aria-hidden />}
+               title="Backend"
+               description="Corrigir bugs, adicionar endpoints, melhorar a API."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<Server size={20} aria-hidden />}
+               title="Infra / DevOps"
+               description="Melhorar CI/CD, configuração de deploy, observabilidade."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<TestTube2 size={20} aria-hidden />}
+               title="Testes"
+               description="Escrever testes unitários ou de integração para cobrir casos não testados."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<Code2 size={20} aria-hidden />}
+               title="Frontend"
+               description="Criar componentes, corrigir UI, melhorar acessibilidade."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<Palette size={20} aria-hidden />}
+               title="Design / UX"
+               description="Sugestões de interface, revisão de fluxos, criação de assets."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<MessageSquare size={20} aria-hidden />}
+               title="Comunidade"
+-              description="Responder a issues, mentorar novos contribuidores."
++              description="Responder a issues e orientar novos contribuidores."
+             />
+-            <div className="pt-2">
+-              <a
+-                href={GITHUB_URL}
+-                target="_blank"
+-                rel="noopener noreferrer"
+-                className="inline-flex items-center gap-2 text-[length:var(--fs-sm)] font-medium"
+-              >
+-                <Github size={16} aria-hidden />
+-                Ver issues abertas no GitHub
+-              </a>
+-            </div>
+-          </Accordion>
++            <a href={MAILTO} className="inline-flex min-h-11 items-center gap-2 underline">
++              <Mail size={18} aria-hidden /> Propor contribuição técnica por email
++            </a>
++          </ContributionAccordion>
+ 
+-          <Accordion title="Contribuição Não-Técnica">
+-            <AccordionItem
++          <ContributionAccordion title="Contribuição não técnica">
++            <ContributionItem
+               icon={<Megaphone size={20} aria-hidden />}
+               title="Divulgação"
+-              description="Partilhar com a tua igreja ou comunidade — o maior obstáculo agora é encontrar utilizadores reais."
++              description="Partilhar com a tua igreja ou comunidade e convidar outros irmãos a conhecer o projecto."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<Globe2 size={20} aria-hidden />}
+               title="Conteúdo curado"
+               description="Sugerir vídeos, artigos e recursos que edifiquem — com atribuição e fonte."
+             />
+-            <AccordionItem
++            <ContributionItem
+               icon={<Users size={20} aria-hidden />}
+               title="Comunidade"
+               description="Acolher novos utilizadores, reportar comportamentos abusivos."
+             />
+-          </Accordion>
++          </ContributionAccordion>
+ 
+-          <Accordion title="Sugestões e bugs">
++          <ContributionAccordion title="Sugestões e bugs">
+             <p className="text-[length:var(--fs-sm)]">
+               Encontraste um erro, uma inconsistência, ou tens uma ideia? Envia-nos um
+-              email. Lemos tudo.
++              email, sem incluir palavras-passe ou códigos de recuperação.
+             </p>
+             <a
+               href={MAILTO}
+-              className="mt-2 inline-flex items-center gap-2 h-10 px-4 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium text-[length:var(--fs-sm)]"
++              className="mt-2 inline-flex items-center gap-2 min-h-11 px-4 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium text-[length:var(--fs-sm)]"
+             >
+               <Bug size={16} aria-hidden />
+               Enviar email
+             </a>
+-          </Accordion>
++          </ContributionAccordion>
+ 
+-          <Accordion title="Contribuição Financeira">
+-            <p className="text-[length:var(--fs-sm)]">
+-              Nesta fase, o projeto <strong>não aceita donativos directos</strong>.
+-              Estamos a preparar um canal transparente (GitHub Sponsors / Open Collective).
+-            </p>
+-            <ul className="list-disc pl-5 mt-2 flex flex-col gap-1 text-[length:var(--fs-sm)]">
+-              <li>
+-                <strong>Apoio em espécie</strong> (infraestrutura, domínio, serviços):
+-                envia email e registamos publicamente.
+-              </li>
+-              <li>
+-                <strong>Registar interesse</strong>: envia email — avisamos quando o canal
+-                abrir.
+-              </li>
+-              <li>
+-                <strong>Alternativa imediata</strong>: usa a aplicação, partilha com a tua
+-                igreja, reporta bugs.
+-              </li>
+-            </ul>
+-            <p className="mt-3 text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
+-              Não aceitamos transferências para contas pessoais em nome do projeto. Ver{' '}
+-              <a href="/terms" className="underline">
+-                Termos §10
+-              </a>
+-              .
+-            </p>
+-            <a
+-              href={MAILTO}
+-              className="mt-3 inline-flex items-center gap-2 h-10 px-4 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium text-[length:var(--fs-sm)]"
+-            >
+-              <Mail size={16} aria-hidden />
+-              Enviar email
+-            </a>
+-          </Accordion>
++          <FinancialContribution />
+         </section>
+ 
+         <Card className="text-[length:var(--fs-sm)] flex items-start gap-3">
+@@ -159,58 +131,16 @@ function ContributePage() {
+             uso cuidadoso da aplicação — ajuda a manter esta obra acessível a todos.
+           </p>
+         </Card>
++        <footer className="flex flex-col gap-3 border-t border-[color:var(--color-border)] py-4 text-[length:var(--fs-sm)]">
++          <nav aria-label="Informações do projecto" className="flex flex-wrap gap-x-4 gap-y-2">
++            <Link to="/terms">Termos</Link>
++            <Link to="/privacy">Privacidade</Link>
++            <Link to="/about">Sobre</Link>
++            <Link to="/support">Suporte</Link>
++          </nav>
++          <p className="text-center text-[color:var(--color-text-muted)]">Por {APP_AUTHOR}</p>
++        </footer>
+       </div>
+     </AppLayout>
+   );
+ }
+-
+-function Accordion({
+-  title,
+-  children,
+-  defaultOpen,
+-}: {
+-  title: string;
+-  children: React.ReactNode;
+-  defaultOpen?: boolean;
+-}) {
+-  return (
+-    <details
+-      open={defaultOpen}
+-      className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]"
+-    >
+-      <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-2">
+-        <span className="font-semibold text-[length:var(--fs-base)]">{title}</span>
+-        <ChevronDown
+-          size={18}
+-          className="shrink-0 transition-transform group-open:rotate-180"
+-          aria-hidden
+-        />
+-      </summary>
+-      <div className="px-4 pb-4 flex flex-col gap-3">{children}</div>
+-    </details>
+-  );
+-}
+-
+-function AccordionItem({
+-  icon,
+-  title,
+-  description,
+-}: {
+-  icon: React.ReactNode;
+-  title: string;
+-  description: string;
+-}) {
+-  return (
+-    <div className="flex items-start gap-3">
+-      <div className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)]">
+-        {icon}
+-      </div>
+-      <div className="flex flex-col min-w-0">
+-        <span className="font-medium text-[length:var(--fs-sm)]">{title}</span>
+-        <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+-          {description}
+-        </span>
+-      </div>
+-    </div>
+-  );
+-}
+\ No newline at end of file
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index cdcece2..99cc01e 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -350,12 +350,13 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ 
+ ### 4.12 Contribuir
+ 
+-- Intro: *"A melhor forma de contribuir é usar o projecto da forma correcta e ajudar a denunciar partilhas que não fazem parte da nossa doutrina."*
+-- *"Outras formas de contribuir"*
+-- **Técnica** → link GitHub, email
+-- **Sugestões / bugs** → email
+-- **Financeira** → dados bancários via env (`CONTRIBUTION_IBAN`, `CONTRIBUTION_NAME`) — se ausentes, esconde a secção
+-- Footer
++- Rota pública `/contribute`, com AppLayout e acesso a partir de Suporte e navegação principal.
++- Intro: utilização responsável e participação sem obrigação financeira.
++- Código aberto: ligação ao repositório e à lista `/issues` já definida a partir de `GITHUB_URL`.
++- Acordeões nativos, inicialmente fechados: contribuição técnica, não técnica, sugestões e bugs, contribuição financeira.
++- Contactos por mailto com assunto genérico e sem dados de conta.
++- Financeira: prevalece [ADR-016](../adr/ADR-016.md) e Termos §10. Sem IBAN por env, pagamentos ou transferências pessoais. Apenas proposta de apoio em espécie e manifestação de interesse por email. Canal futuro sujeito à decisão e condições da ADR-016.
++- Footer com Termos, Privacidade, Sobre, Suporte e autoria. Conteúdo local acessível offline após cache PWA; envio de email e GitHub dependem de rede.
+ 
+ ### 4.13 Admin (dashboard, apenas role=admin)
+ 
+diff --git a/docs/Arquitectura/frontend/spec/E8-plano-e-spec.md b/docs/Arquitectura/frontend/spec/E8-plano-e-spec.md
+index b47a1ab..732f63f 100644
+--- a/docs/Arquitectura/frontend/spec/E8-plano-e-spec.md
++++ b/docs/Arquitectura/frontend/spec/E8-plano-e-spec.md
+@@ -207,7 +207,7 @@ Manter a estrutura do wireframe (Contribuição Técnica, Não-Técnica, Sugest
+ - Acordeões todos fechados por defeito
+ - Link para GitHub no topo
+ - Email de sugestões/bugs
+-- Dados bancários via env (`VITE_CONTRIBUTION_IBAN`, `VITE_CONTRIBUTION_NAME`). Se vazios, esconde a secção financeira.
++- **Superado pela ADR-016:** não disponibilizar dados bancários via env. Mostrar a política sem donativos directos e contacto para apoio em espécie ou manifestação de interesse.
+ 
+ ---
+ 
+diff --git a/docs/infrastructure.md b/docs/infrastructure.md
+new file mode 100644
+index 0000000..d6b9a96
+--- /dev/null
++++ b/docs/infrastructure.md
+@@ -0,0 +1,10 @@
++# Infraestrutura — registo de apoios em espécie
++
++Registo público previsto na ADR-016 e nos Termos §10. Não constitui um canal de pagamento. Os apoios são confirmados antes de serem registados; não são aceites transferências para contas pessoais em nome do projecto.
++
++Nenhum apoio verificado foi incluído neste registo inicial. Isto não constitui uma auditoria de apoios anteriores.
++
++| Data | Apoiante (com autorização, ou anónimo) | Oferta | Valor estimado e moeda | Período |
++| --- | --- | --- | --- | --- |
++
++Não publicar endereços de email, dados bancários, credenciais, facturas com dados pessoais ou outros identificadores privados. O contacto para propor apoio é o endereço oficial de suporte indicado nos Termos.
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index f58a5e9..1db2e47 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,10 +16,10 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) implementa suporte e FAQ, a validar. Contribuição e administração continuam pendentes. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) implementada, a validar. Administração continua pendente. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+-como foi planeado):
++como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
+ 
+ | Plano                                        | Realidade                                                                                     |
+ | -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+@@ -407,7 +407,7 @@ Registo de evidência e execução: [Gate final E10](registos/E10-gate-final.md)
+ | T11.2 | Gestão de posts (pesquisa, estado por post)                                   | M       |
+ | T11.3 | Gestão de denúncias (abertas/fechadas, cancelar)                              | S       |
+ | T11.4 | Suporte: fala connosco, FAQ, como funcionam as denúncias                      | S       |
+-| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira via env)           | S       |
++| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira conforme ADR-016)           | S       |
+ | T11.6 | Admin UI: `/admin` lazy-loaded, protegido, fila de revisão + aprovar/rejeitar | M       |
+ 
+ **Testes obrigatórios**
+diff --git a/docs/registos/E11.4-suporte.md b/docs/registos/E11.4-suporte.md
+index ead4bff..7d1c84c 100644
+--- a/docs/registos/E11.4-suporte.md
++++ b/docs/registos/E11.4-suporte.md
+@@ -1,6 +1,6 @@
+ # E11.4 — Suporte e perguntas frequentes (T11.4)
+ 
+-Estado: A validar. Baseline confirmada em 17-12-2026: 734/734 API (58 ficheiros), 48/48 E2E.
++Estado: Validado localmente em 17-12-2026 (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). Baseline confirmada em 17-12-2026: 734/734 API (58 ficheiros), 48/48 E2E.
+ 
+ ## Decisões e implementação
+ 
+@@ -20,3 +20,7 @@ Estado: A validar. Baseline confirmada em 17-12-2026: 734/734 API (58 ficheiros)
+ 
+ - Não existe sistema de tickets, envio integrado, confirmação de entrega ou prazo de resposta. Email é externo à aplicação e depende do cliente e ligação. Não se verificou a entrega real à caixa de suporte.
+ - FAQ offline depende da cache do shell PWA. Links para operações remotas mantêm as respectivas exigências de autenticação e rede. Não altera a política de privacidade, termos ou o risco de duplicação visual transitória registado na E10.
++
++## Validação final
++
++Resultados comunicados pelo utilizador: 2/2 testes específicos e 50/50 E2E. Backend não alterado.
+diff --git a/docs/registos/E11.5-contribuir.md b/docs/registos/E11.5-contribuir.md
+new file mode 100644
+index 0000000..422d53e
+--- /dev/null
++++ b/docs/registos/E11.5-contribuir.md
+@@ -0,0 +1,20 @@
++# E11.5 — Contribuir (T11.5)
++
++Estado: A validar. Baseline confirmada em 17-12-2026: 734/734 API (58 ficheiros), 50/50 E2E; suporte 2/2.
++
++## Decisões
++
++- A página existente já tinha quatro formas de contribuição. Preservar a estrutura, separar os componentes, tornar o GitHub e as issues acessíveis no topo, fechar os acordeões inicialmente, acrescentar contacto técnico e footer.
++- A ADR-016 e os Termos §10 prevalecem sobre a antiga proposta de IBAN via env. Não disponibilizar pagamentos nem dados bancários. Apoio em espécie ou manifestação de interesse por email, sem promessa de abertura de canal, recibo ou aviso automático. Não alterar os critérios de abertura da ADR-016.
++- Participação na comunidade não depende de apoio financeiro. Mailto não inclui informações da sessão; não guardar contactos no frontend. GitHub e email externos dependem de rede.
++- Criar `docs/infrastructure.md`, previsto nos Termos, como modelo de registo público de apoios em espécie. Não inventar ofertas, valores ou apoiantes; nomes apenas com autorização e sem contactos ou identificadores privados.
++
++## Validação
++
++- `contribute.spec.ts`: acesso público por Suporte, links GitHub e issues, acordeão por teclado, contacto técnico e sugestões; reload offline, política financeira, contactos e navegação para Termos. Sem contactos externos reais.
++- Objectivo 2/2 específicos e 52/52 E2E. Backend não alterado; baseline 734/734. Typecheck/lint/build/Playwright pendentes no ambiente do utilizador.
++
++## Limitações
++
++- Não se verifica entrega de email, disponibilidade externa do GitHub ou canal de pagamentos. Não existe lista de interessados, integração financeira ou publicação automática de contribuições. O registo de apoios fica sem entradas verificadas nesta entrega.
++- Offline depende do shell PWA. Revisão global de UI e copy fica para E12. Risco de duplicação visual transitória da E10 permanece registado.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 33b6d61..d9e9bb9 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -57,4 +57,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.1b | [Perfil: alteração da palavra-passe e sessões](E11.1b-palavra-passe.md) | Validado |
+ | E11.2 | [Gestão das próprias partilhas](E11.2-gestao-partilhas.md) | Validado |
+ | E11.2a / E11.3 | [Subpáginas do Perfil e gestão das denúncias](E11.3-subpaginas-denuncias.md) | Validado |
+-| E11.4 | [Suporte e perguntas frequentes](E11.4-suporte.md) | A validar |
++| E11.4 | [Suporte e perguntas frequentes](E11.4-suporte.md) | Validado |
++| E11.5 | [Contribuir](E11.5-contribuir.md) | A validar |

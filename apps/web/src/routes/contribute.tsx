@@ -1,7 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import {
   Bug,
-  ChevronDown,
   Code2,
   Github,
   Globe2,
@@ -16,13 +15,15 @@ import {
 } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Card } from '@/components/Card';
-import { CONTACT_EMAIL, GITHUB_URL } from '@/lib/constants';
+import { APP_AUTHOR, CONTACT_EMAIL, GITHUB_URL } from '@/lib/constants';
+import { ContributionAccordion, ContributionItem } from '@/components/contribute/ContributionAccordion';
+import { FinancialContribution } from '@/components/contribute/FinancialContribution';
 
 export const Route = createFileRoute('/contribute')({
   component: ContributePage,
 });
 
-const MAILTO = `mailto:${CONTACT_EMAIL}?subject=Contribuir%20—%20Comunidade%20Crist%C3%A3`;
+const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Contribuir — Comunidade Cristã')}`;
 
 function ContributePage() {
   return (
@@ -33,123 +34,94 @@ function ContributePage() {
         </h1>
 
         <p className="text-[length:var(--fs-sm)] leading-relaxed">
-          A melhor forma de contribuir é usar o projeto da forma correta e ajudar a
-          denunciar partilhas que não estão alinhadas com a nossa doutrina.
+          A melhor forma de contribuir é usar o projecto com responsabilidade, partilhar
+          entendimentos e denunciar partilhas que não respeitem as regras da comunidade.
+          Nenhuma contribuição financeira é necessária para participar.
         </p>
+
+        <Card className="flex flex-col gap-3">
+          <h2 className="font-semibold">Código aberto</h2>
+          <p className="text-[length:var(--fs-sm)]">Consulta o código, as instruções de contribuição e as tarefas abertas.</p>
+          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 underline">
+            <Github size={18} aria-hidden /> Repositório no GitHub
+          </a>
+          <a href={`${GITHUB_URL}/issues`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 underline">
+            <Bug size={18} aria-hidden /> Ver issues abertas no GitHub
+          </a>
+        </Card>
 
         <section className="flex flex-col gap-3">
           <h2 className="font-semibold text-[length:var(--fs-xl)]">Outras formas de contribuir</h2>
 
-          <Accordion title="Contribuição Técnica" defaultOpen>
-            <AccordionItem
+          <ContributionAccordion title="Contribuição técnica">
+            <ContributionItem
               icon={<Code2 size={20} aria-hidden />}
               title="Backend"
               description="Corrigir bugs, adicionar endpoints, melhorar a API."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<Server size={20} aria-hidden />}
               title="Infra / DevOps"
               description="Melhorar CI/CD, configuração de deploy, observabilidade."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<TestTube2 size={20} aria-hidden />}
               title="Testes"
               description="Escrever testes unitários ou de integração para cobrir casos não testados."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<Code2 size={20} aria-hidden />}
               title="Frontend"
               description="Criar componentes, corrigir UI, melhorar acessibilidade."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<Palette size={20} aria-hidden />}
               title="Design / UX"
               description="Sugestões de interface, revisão de fluxos, criação de assets."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<MessageSquare size={20} aria-hidden />}
               title="Comunidade"
-              description="Responder a issues, mentorar novos contribuidores."
+              description="Responder a issues e orientar novos contribuidores."
             />
-            <div className="pt-2">
-              <a
-                href={GITHUB_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-[length:var(--fs-sm)] font-medium"
-              >
-                <Github size={16} aria-hidden />
-                Ver issues abertas no GitHub
-              </a>
-            </div>
-          </Accordion>
+            <a href={MAILTO} className="inline-flex min-h-11 items-center gap-2 underline">
+              <Mail size={18} aria-hidden /> Propor contribuição técnica por email
+            </a>
+          </ContributionAccordion>
 
-          <Accordion title="Contribuição Não-Técnica">
-            <AccordionItem
+          <ContributionAccordion title="Contribuição não técnica">
+            <ContributionItem
               icon={<Megaphone size={20} aria-hidden />}
               title="Divulgação"
-              description="Partilhar com a tua igreja ou comunidade — o maior obstáculo agora é encontrar utilizadores reais."
+              description="Partilhar com a tua igreja ou comunidade e convidar outros irmãos a conhecer o projecto."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<Globe2 size={20} aria-hidden />}
               title="Conteúdo curado"
               description="Sugerir vídeos, artigos e recursos que edifiquem — com atribuição e fonte."
             />
-            <AccordionItem
+            <ContributionItem
               icon={<Users size={20} aria-hidden />}
               title="Comunidade"
               description="Acolher novos utilizadores, reportar comportamentos abusivos."
             />
-          </Accordion>
+          </ContributionAccordion>
 
-          <Accordion title="Sugestões e bugs">
+          <ContributionAccordion title="Sugestões e bugs">
             <p className="text-[length:var(--fs-sm)]">
               Encontraste um erro, uma inconsistência, ou tens uma ideia? Envia-nos um
-              email. Lemos tudo.
+              email, sem incluir palavras-passe ou códigos de recuperação.
             </p>
             <a
               href={MAILTO}
-              className="mt-2 inline-flex items-center gap-2 h-10 px-4 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium text-[length:var(--fs-sm)]"
+              className="mt-2 inline-flex items-center gap-2 min-h-11 px-4 rounded-[var(--radius-md)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium text-[length:var(--fs-sm)]"
             >
               <Bug size={16} aria-hidden />
               Enviar email
             </a>
-          </Accordion>
+          </ContributionAccordion>
 
-          <Accordion title="Contribuição Financeira">
-            <p className="text-[length:var(--fs-sm)]">
-              Nesta fase, o projeto <strong>não aceita donativos directos</strong>.
-              Estamos a preparar um canal transparente (GitHub Sponsors / Open Collective).
-            </p>
-            <ul className="list-disc pl-5 mt-2 flex flex-col gap-1 text-[length:var(--fs-sm)]">
-              <li>
-                <strong>Apoio em espécie</strong> (infraestrutura, domínio, serviços):
-                envia email e registamos publicamente.
-              </li>
-              <li>
-                <strong>Registar interesse</strong>: envia email — avisamos quando o canal
-                abrir.
-              </li>
-              <li>
-                <strong>Alternativa imediata</strong>: usa a aplicação, partilha com a tua
-                igreja, reporta bugs.
-              </li>
-            </ul>
-            <p className="mt-3 text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
-              Não aceitamos transferências para contas pessoais em nome do projeto. Ver{' '}
-              <a href="/terms" className="underline">
-                Termos §10
-              </a>
-              .
-            </p>
-            <a
-              href={MAILTO}
-              className="mt-3 inline-flex items-center gap-2 h-10 px-4 rounded-[var(--radius-md)] border border-[color:var(--color-border)] font-medium text-[length:var(--fs-sm)]"
-            >
-              <Mail size={16} aria-hidden />
-              Enviar email
-            </a>
-          </Accordion>
+          <FinancialContribution />
         </section>
 
         <Card className="text-[length:var(--fs-sm)] flex items-start gap-3">
@@ -159,58 +131,16 @@ function ContributePage() {
             uso cuidadoso da aplicação — ajuda a manter esta obra acessível a todos.
           </p>
         </Card>
+        <footer className="flex flex-col gap-3 border-t border-[color:var(--color-border)] py-4 text-[length:var(--fs-sm)]">
+          <nav aria-label="Informações do projecto" className="flex flex-wrap gap-x-4 gap-y-2">
+            <Link to="/terms">Termos</Link>
+            <Link to="/privacy">Privacidade</Link>
+            <Link to="/about">Sobre</Link>
+            <Link to="/support">Suporte</Link>
+          </nav>
+          <p className="text-center text-[color:var(--color-text-muted)]">Por {APP_AUTHOR}</p>
+        </footer>
       </div>
     </AppLayout>
-  );
-}
-
-function Accordion({
-  title,
-  children,
-  defaultOpen,
-}: {
-  title: string;
-  children: React.ReactNode;
-  defaultOpen?: boolean;
-}) {
-  return (
-    <details
-      open={defaultOpen}
-      className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]"
-    >
-      <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-2">
-        <span className="font-semibold text-[length:var(--fs-base)]">{title}</span>
-        <ChevronDown
-          size={18}
-          className="shrink-0 transition-transform group-open:rotate-180"
-          aria-hidden
-        />
-      </summary>
-      <div className="px-4 pb-4 flex flex-col gap-3">{children}</div>
-    </details>
-  );
-}
-
-function AccordionItem({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <div className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)]">
-        {icon}
-      </div>
-      <div className="flex flex-col min-w-0">
-        <span className="font-medium text-[length:var(--fs-sm)]">{title}</span>
-        <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-          {description}
-        </span>
-      </div>
-    </div>
   );
 }
