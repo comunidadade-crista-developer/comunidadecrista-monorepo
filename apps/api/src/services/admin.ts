@@ -2,6 +2,8 @@ import type {
   AdminListPostsQuery,
   AdminListPostsResponse,
   AdminListReportsQuery,
+  AdminReportGroupsQuery,
+  AdminReportGroupsResponse,
   AdminModerationLogQuery,
   AdminModerationLogResponse,
   AdminModerationResponse,
@@ -270,6 +272,22 @@ export function rejectPost(
 
 // ---------- Denúncias e auditoria ----------
 
+export async function listAdminReportGroups(db: Executor, query: AdminReportGroupsQuery): Promise<AdminResult<AdminReportGroupsResponse>> {
+  try {
+    const page = await adminRepo(db).listReportGroupsPage(query);
+    const users = await usersById(db, page.items.map(row => row.authorId));
+    return ok({ groups: page.items.map(row => ({
+      postId: row.postId, postTitle: row.postTitle, postStatus: row.postStatus,
+      postDeleted: row.deletedAt !== null, author: row.authorId ? usernameOf(users.get(row.authorId)) : null,
+      createdAt: row.createdAt.toISOString(), total: row.total, matching: row.matching, open: row.open,
+      openByCategory: { spam: row.spam, off_topic: row.off_topic, offensive: row.offensive, doctrine: row.doctrine, other: row.other },
+    })), nextCursor: page.nextCursor });
+  } catch (err) {
+    if (err instanceof InvalidCursorError) return fail({ code: "invalid_cursor", status: 400 });
+    throw err;
+  }
+}
+
 export async function listAdminReports(
   db: Executor,
   query: AdminListReportsQuery,
@@ -277,6 +295,7 @@ export async function listAdminReports(
   try {
     const page = await adminRepo(db).listReportsPage({
       status: query.status,
+      postId: query.postId,
       cursor: query.cursor,
       limit: query.limit,
     });

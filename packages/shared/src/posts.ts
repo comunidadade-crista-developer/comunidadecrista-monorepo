@@ -96,6 +96,7 @@ export const CursorPayload = z.discriminatedUnion("k", [
   z.object({ k: z.literal("own_reports"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_posts"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_reports"), t: CursorTimestamp, id: z.uuid() }),
+  z.object({ k: z.literal("admin_report_groups"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_log"), t: CursorTimestamp, id: z.uuid() }),
 ]);
 

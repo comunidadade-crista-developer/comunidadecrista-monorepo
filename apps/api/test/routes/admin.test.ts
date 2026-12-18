@@ -441,6 +441,69 @@ describe("GET /admin/reports e /admin/moderation-log", () => {
   });
 });
 
+describe("GET /admin/reports/groups", () => {
+  it("agrega todas as denúncias por ID antes de paginar, filtra sem truncar os totais e preserva o histórico individual", async () => {
+    const a = await admin();
+    const author = await makeUser();
+    const first = await makePost(author.id, { title: "Mesmo título", createdAt: new Date("2026-01-02T00:00:00Z"), status: "pending_review" });
+    const second = await makePost(author.id, { title: "Mesmo título", createdAt: new Date("2026-01-01T00:00:00Z") });
+    await makePost(author.id, { title: "Sem denúncias" });
+    for (let i = 0; i < 23; i++) await makeReport(first.id, (await makeUser()).id, { category: "doctrine" });
+    await makeReport(first.id, (await makeUser()).id, { category: "offensive" });
+    await makeReport(first.id, (await makeUser()).id, { status: "withdrawn" });
+    await makeReport(second.id, (await makeUser()).id, { status: "resolved_kept" });
+    const get = (url: string) => request(app.server).get(url).set(bearer(a.token));
+    const page = await get("/admin/reports/groups?status=all&limit=1");
+    expect(page.status).toBe(200);
+    expect(page.headers["cache-control"]).toBe("no-store");
+    expect(page.body.groups).toHaveLength(1);
+    expect(page.body.groups[0]).toMatchObject({ postId: first.id, postTitle: "Mesmo título", postStatus: "pending_review", total: 25, matching: 25, open: 24, openByCategory: { doctrine: 23, offensive: 1, spam: 0, off_topic: 0, other: 0 } });
+    expect(page.body.groups[0]).not.toHaveProperty("authorId");
+    expect(page.body.nextCursor).toBeTruthy();
+    const next = await get(`/admin/reports/groups?status=all&limit=1&cursor=${page.body.nextCursor}`);
+    expect(next.status).toBe(200);
+    expect(next.body.groups).toHaveLength(1);
+    expect(next.body.groups[0]).toMatchObject({ postId: second.id, total: 1, open: 0 });
+    expect(next.body.nextCursor).toBeNull();
+    const filtered = await get("/admin/reports/groups?status=withdrawn");
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.groups).toHaveLength(1);
+    expect(filtered.body.groups[0]).toMatchObject({ postId: first.id, total: 25, matching: 1, open: 24 });
+    const defaultOpen = await get("/admin/reports/groups");
+    expect(defaultOpen.body.groups).toHaveLength(1);
+    expect(defaultOpen.body.groups[0]).toMatchObject({ postId: first.id, matching: 24 });
+    const individual = await get(`/admin/reports?status=all&postId=${first.id}&limit=20`);
+    expect(individual.status).toBe(200);
+    expect(individual.body.reports).toHaveLength(20);
+    const rest = await get(`/admin/reports?status=all&postId=${first.id}&limit=20&cursor=${individual.body.nextCursor}`);
+    expect(rest.status).toBe(200);
+    const rows = [...individual.body.reports, ...rest.body.reports];
+    expect(rows).toHaveLength(25);
+    expect(new Set(rows.map((r: { id: string }) => r.id)).size).toBe(25);
+    expect(rows.every((r: { postId: string }) => r.postId === first.id)).toBe(true);
+    expect(rest.body.nextCursor).toBeNull();
+    expect((await get(`/admin/reports/groups?cursor=${individual.body.nextCursor}`)).status).toBe(400);
+    expect((await get(`/admin/reports?cursor=${page.body.nextCursor}`)).status).toBe(400);
+    // A decisão muda o conjunto das abertas, mas mantém o total histórico.
+    expect((await request(app.server).post(`/admin/posts/${first.id}/approve`).set(bearer(a.token)).send({})).status).toBe(200);
+    const after = await get("/admin/reports/groups?status=resolved_kept");
+    expect(after.body.groups.find((r: { postId: string }) => r.postId === first.id)).toMatchObject({ postStatus: "published", total: 25, matching: 24, open: 0 });
+  });
+
+  it("protege a agregação, recusa filtros inválidos e revalida a despromoção", async () => {
+    expect((await request(app.server).get("/admin/reports/groups?status=invalid")).status).toBe(401);
+    const brother = await loginAs(app, "user");
+    expect((await request(app.server).get("/admin/reports/groups?status=invalid").set(bearer(brother.token))).status).toBe(403);
+    const a = await admin();
+    for (const query of ["status=invalid", "limit=51", "cursor=YWJj"]) {
+      expect((await request(app.server).get(`/admin/reports/groups?${query}`).set(bearer(a.token))).status).toBe(400);
+    }
+    const db = await getTestDb();
+    await db.update(users).set({ role: "user" }).where(eq(users.id, a.user.id));
+    expect((await request(app.server).get("/admin/reports/groups").set(bearer(a.token))).status).toBe(403);
+  });
+});
+
 describe("limites", () => {
   it("decisões acima do limite → 429 com Retry-After; leituras têm balde próprio", async () => {
     const limited = await buildServer({

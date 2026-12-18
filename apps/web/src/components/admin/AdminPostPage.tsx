@@ -16,6 +16,7 @@ export default function AdminPostPage({ id }: { id: string }) {
   const ownerId = useAuthStore(state => state.user?.id);
   return <section className="flex flex-col gap-4 break-words">
     <Link to="/admin/review" className="inline-flex items-center gap-2 min-h-11 underline self-start"><ArrowLeft size={18} aria-hidden />Voltar à fila de revisão</Link>
+    <Link to="/admin/reports" className="inline-flex items-center gap-2 min-h-11 underline self-start">Voltar às denúncias</Link>
     <h1 className="font-serif text-2xl">Detalhe da publicação</h1>
     {ownerId && <PostDetail key={id} ownerId={ownerId} id={id} />}
   </section>;

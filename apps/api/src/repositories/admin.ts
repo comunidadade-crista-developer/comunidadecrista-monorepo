@@ -13,6 +13,7 @@ import { decodeCursor, encodeCursor } from "@comunidade/shared";
 import type {
   AdminModerationAction,
   AdminReportStatus,
+  AdminReportGroupsQuery,
   AdminReportsByCategory,
   CursorKind,
   PostStatus,
@@ -37,7 +38,7 @@ interface KeysetRow<T> {
 function toPage<T>(
   rows: KeysetRow<T>[],
   limit: number,
-  kind: "admin_posts" | "admin_reports" | "admin_log",
+  kind: "admin_posts" | "admin_reports" | "admin_log" | "admin_report_groups",
 ): AdminPage<T> {
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -167,12 +168,15 @@ export function adminRepo(db: Executor) {
     },
 
     async listReportsPage(args: {
-      status: AdminReportStatus;
+      status: AdminReportStatus | "all";
+      postId?: string | undefined;
       cursor?: string | undefined;
       limit: number;
     }): Promise<AdminPage<Report>> {
       const cur = readCursor(args.cursor, "admin_reports");
-      const conds = [eq(reports.status, args.status)];
+      const conds: SQL[] = [];
+      if (args.status !== "all") conds.push(eq(reports.status, args.status));
+      if (args.postId) conds.push(eq(reports.postId, args.postId));
       if (cur) {
         conds.push(
           sql`(${reports.createdAt}, ${reports.id}) < (${cur.t}::timestamptz, ${cur.id}::uuid)`,
@@ -189,6 +193,28 @@ export function adminRepo(db: Executor) {
         args.limit,
         "admin_reports",
       );
+    },
+
+    /** Uma linha por post; os contadores incluem todas as denúncias, não só a página. */
+    async listReportGroupsPage(args: AdminReportGroupsQuery) {
+      const cur = readCursor(args.cursor, "admin_report_groups");
+      const conds: SQL[] = [];
+      if (cur) conds.push(sql`(${posts.createdAt}, ${posts.id}) < (${cur.t}::timestamptz, ${cur.id}::uuid)`);
+      const matching = args.status === "all" ? count() : sql<number>`count(*) filter (where ${reports.status} = ${args.status})`.mapWith(Number);
+      const openCategory = (category: ReportCategory) => sql<number>`count(*) filter (where ${reports.status} = 'open' and ${reports.category} = ${category})`.mapWith(Number);
+      const rows = await db.select({
+        postId: posts.id, postTitle: posts.title, postStatus: posts.status,
+        deletedAt: posts.deletedAt, authorId: posts.authorId, createdAt: posts.createdAt,
+        ts: exactTs(posts.createdAt), total: count(), matching,
+        open: sql<number>`count(*) filter (where ${reports.status} = 'open')`.mapWith(Number),
+        spam: openCategory("spam"), off_topic: openCategory("off_topic"),
+        offensive: openCategory("offensive"), doctrine: openCategory("doctrine"), other: openCategory("other"),
+      }).from(posts).innerJoin(reports, eq(reports.postId, posts.id))
+        .where(and(...conds))
+        .groupBy(posts.id, posts.title, posts.status, posts.deletedAt, posts.authorId, posts.createdAt)
+        .having(sql`${matching} > 0`)
+        .orderBy(desc(posts.createdAt), desc(posts.id)).limit(args.limit + 1);
+      return toPage(rows.map(row => ({ row, ts: row.ts, id: row.postId })), args.limit, "admin_report_groups");
     },
 
     async listLogPage(args: {

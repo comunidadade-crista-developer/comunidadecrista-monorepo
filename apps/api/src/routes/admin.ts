@@ -3,6 +3,8 @@ import {
   AdminListPostsQuery,
   AdminListPostsResponse,
   AdminListReportsQuery,
+  AdminReportGroupsQuery,
+  AdminReportGroupsResponse,
   AdminModerationLogQuery,
   AdminModerationLogResponse,
   AdminModerationResponse,
@@ -26,6 +28,7 @@ import {
   listAdminModerationLog,
   listAdminPosts,
   listAdminReports,
+  listAdminReportGroups,
   rejectPost,
   type AdminServiceError,
 } from "../services/admin.js";
@@ -172,6 +175,18 @@ export async function adminRoutes(
       const r = await rejectPost(db, adminId, request.params.id, request.body);
       if (!r.ok) return sendServiceError(reply, r.error);
       // Um post em revisão nunca esteve no feed público: não há nada a invalidar.
+      return reply.code(200).send(r.data);
+    },
+  );
+
+  f.get(
+    "/admin/reports/groups",
+    { preValidation: adminPre, schema: { querystring: AdminReportGroupsQuery, response: { 200: AdminReportGroupsResponse, ...ReadErrors } } },
+    async (request, reply) => {
+      const rl = await limiters.checkAdminRead(request.user!.id);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const r = await listAdminReportGroups(db, request.query);
+      if (!r.ok) return sendServiceError(reply, r.error);
       return reply.code(200).send(r.data);
     },
   );

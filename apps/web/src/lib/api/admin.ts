@@ -1,4 +1,4 @@
-import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse } from '@comunidade/shared';
+import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse, AdminReportGroupsResponse, AdminReportListResponse, type AdminReportStatus } from '@comunidade/shared';
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { ApiError, apiRequest } from './client';
 
@@ -37,5 +37,26 @@ export async function decideAdminPost(ownerId: string, id: string, action: 'appr
   });
   assertAccess(ownerId, signal);
   if (result.post.id !== id || result.post.status !== (action === 'approve' ? 'published' : 'rejected')) throw new ApiError(502, 'invalid_context');
+  return result;
+}
+
+export async function fetchAdminReportGroups(ownerId: string, status: AdminReportFilter, cursor: string | undefined, signal: AbortSignal) {
+  assertAccess(ownerId, signal);
+  const params = new URLSearchParams({ status, limit: '20' });
+  if (cursor) params.set('cursor', cursor);
+  const result = await apiRequest(`/admin/reports/groups?${params}`, { schema: AdminReportGroupsResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
+  assertAccess(ownerId, signal);
+  return result;
+}
+
+export type AdminReportFilter = AdminReportStatus | 'all';
+export async function fetchAdminReports(ownerId: string, status: AdminReportFilter, postId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
+  assertAccess(ownerId, signal);
+  const params = new URLSearchParams({ status, limit: '20' });
+  if (postId) params.set('postId', postId);
+  if (cursor) params.set('cursor', cursor);
+  const result = await apiRequest(`/admin/reports?${params}`, { schema: AdminReportListResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
+  assertAccess(ownerId, signal);
+  if (result.reports.some(r => (status !== 'all' && r.status !== status) || (postId && r.postId !== postId))) throw new ApiError(502, 'invalid_context');
   return result;
 }

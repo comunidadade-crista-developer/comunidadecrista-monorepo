@@ -425,3 +425,64 @@ test('admin: offline cancela confirmação; 401 e 403 na escrita bloqueiam sem r
   expect((await actual.json()).post.status).toBe('pending_review');
   await assertEmptyOutbox(page);
 });
+
+test('admin: denúncias agrupadas com totais reais, lista individual paginada e publicação abaixo do limiar', async ({ page, request, context }) => {
+  const moderator = await createTestUser();
+  const author = await createTestUser();
+  const firstReporter = await createTestUser();
+  const secondReporter = await createTestUser();
+  changeRole('promote', moderator.username);
+  const title = `Reflexão para denúncias ${crypto.randomUUID().slice(0, 8)}`;
+  const id = await createModerationPost(request, author, title, false);
+  for (const reporter of [firstReporter, secondReporter]) {
+    const result = await request.post(`${E2E_API_URL}/posts/${id}/report`, {
+      headers: { Authorization: `Bearer ${reporter.accessToken}` }, data: { category: 'off_topic' },
+    });
+    expect(result.ok()).toBeTruthy();
+  }
+  await signIn(page, moderator);
+  const isGroup = (url: URL) => url.origin === E2E_API_URL && url.pathname === '/admin/reports/groups';
+  const isIndividual = (url: URL) => url.origin === E2E_API_URL && url.pathname === '/admin/reports';
+  // Limite reduzido só para a lista individual; a API real processa o cursor.
+  await page.route(isIndividual, async route => {
+    if (route.request().method() !== 'GET') { await route.continue(); return; }
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '1');
+    await route.continue({ url: url.toString() });
+  });
+  await page.goto('/admin/reports');
+  const group = page.getByTestId('admin-report-group').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  await expect(group).toBeVisible();
+  await expect(group.getByText('2 denúncias no total · 2 neste filtro')).toBeVisible();
+  await expect(group.getByText('2 denúncias abertas')).toBeVisible();
+  await expect(group.getByText('Não é possível aprovar ou rejeitar neste estado.')).toBeVisible();
+  await group.getByRole('button', { name: /Consultar denúncias/ }).click();
+  const rows = page.getByTestId('admin-report-item');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Carregar mais' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: firstReporter.username })).toHaveCount(1);
+  await expect(rows.filter({ hasText: secondReporter.username })).toHaveCount(1);
+  await page.getByLabel('Estado da denúncia').selectOption('withdrawn');
+  await expect(page.getByText('Sem denúncias neste filtro.')).toBeVisible();
+  await page.getByLabel('Estado da denúncia').selectOption('open');
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByRole('link', { name: /Consultar publicação/ }).click();
+  await expect(page.getByTestId('admin-post-detail')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Aprovar|Rejeitar)$/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Voltar às denúncias' }).click();
+  await expect(group).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText(/Administração indisponível offline/)).toBeVisible();
+  await expect(group).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(group).toBeVisible();
+  await page.route(isGroup, async route => {
+    if (route.request().method() !== 'GET') { await route.continue(); return; }
+    await route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: 'forbidden' } });
+  });
+  await page.getByRole('button', { name: 'Actualizar denúncias' }).click();
+  await expect(page).toHaveURL(/\/home\/?$/);
+  await expect(group).toHaveCount(0);
+  await assertEmptyOutbox(page);
+});

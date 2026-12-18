@@ -373,7 +373,7 @@ Corpo `{ "note"?: "…" }` (1–500 caracteres; campos a mais → `400`). Public
 ### POST /admin/posts/:id/reject
 
 Corpo `{ "reason": "…" }` (**obrigatório**, 10–500 caracteres). Passa o post a `rejected`, fecha as denúncias como
-`resolved_removed` e regista `rejected` com o motivo. O motivo não é mostrado ao autor nesta fase.
+`resolved_removed` e regista `rejected` com o motivo. O motivo é mostrado exclusivamente ao autor através de `/posts/mine` (E11.2).
 
 **200** `{ "post": { id, status: "rejected", publishedAt } }` · **400** · **404** · **409 `invalid_state`**
 
@@ -381,8 +381,12 @@ Duas decisões em simultâneo sobre o mesmo post: a segunda recebe `409`.
 
 ### GET /admin/reports
 
-`?status=` (`open` por omissão · `resolved_kept` · `resolved_removed` · `withdrawn`), das mais recentes.
+`?status=` (`open` por omissão · `resolved_kept` · `resolved_removed` · `withdrawn` · `all`), `?postId=` opcional, das denúncias mais recentes.
 **200** `{ "reports": [ { id, postId, postTitle | null, reporter, category, severity, reason, status, createdAt, resolvedAt } ], "nextCursor" }`
+
+### GET /admin/reports/groups
+
+Mesma autorização e rate limit de leitura. `status` aceita os cinco valores acima (omissão `open`); `limit` 1–50, por omissão 20; `cursor` próprio da lista agrupada. Ordenação por data de criação da publicação e UUID, descendente. Uma linha por publicação com pelo menos uma denúncia correspondente ao filtro. Inclui publicações apagadas logicamente, assinaladas por `postDeleted` (sem acesso ao detalhe), enquanto existirem as denúncias. **200** `{ groups: [{ postId, postTitle, postStatus, postDeleted, author, createdAt, total, matching, open, openByCategory }], nextCursor }`. `total` inclui todos os estados, `matching` corresponde ao filtro, `open` e `openByCategory` incluem todas as abertas independentemente do filtro. Não representam elegibilidade para escalonamento. Respostas `no-store`. Cursor de outra lista é recusado; mudar filtros inicia nova paginação no cliente. Não constitui snapshot entre páginas.
 
 ### GET /admin/moderation-log
 
