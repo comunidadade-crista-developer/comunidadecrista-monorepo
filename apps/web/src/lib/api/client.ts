@@ -27,6 +27,8 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
   cache?: RequestCache;
   /** Salta auth e interceptor (usado em /auth/login, /auth/refresh, etc.). */
   skipAuth?: boolean;
+  /** Não repetir uma operação de escrita nem após 401. */
+  skipAuthRetry?: boolean;
   /** Não enviar um pedido personalizado com credenciais de outra conta. */
   expectedOwnerId?: string;
 }
@@ -116,7 +118,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
 
   let res = await doFetch();
 
-  if (res.status === 401 && !opts.skipAuth) {
+  if (res.status === 401 && !opts.skipAuth && !opts.skipAuthRetry) {
     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
 
     const newAccess = await ensureRefreshed(opts.expectedOwnerId);

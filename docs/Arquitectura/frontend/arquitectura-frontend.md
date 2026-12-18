@@ -365,7 +365,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - E11.6a entrega a infraestrutura; E11.6b acrescenta fila e detalhe de leitura, com QueryClient próprio em memória, cancelado e limpo ao desmontar. 401/403 nas consultas bloqueiam imediatamente a guarda; sem retries automáticos.
 - **Tabs**: *Fila de revisão* / *Denúncias* / *Auditoria*
 - **Fila de revisão**: lista de posts `pending_review` com `reportsByCategory`, paginação de 20 por pedido, contador de itens carregados (não total global), clique abre detalhe
-- **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), histórico de decisões; botões **Aprovar** / **Rejeitar** (com textarea de motivo min 10) reservados para E11.6c
+- **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), histórico de decisões; botões **Aprovar** / **Rejeitar** em E11.6c, apenas para `pending_review`; diálogo de confirmação, nota opcional ou motivo obrigatório (10–500 caracteres), schemas partilhados. Sem retry do POST (inclusive 401) ou outbox. Confirmar resultado com nova leitura de detalhe e auditoria; 409 ou resposta perdida não repetem a decisão. 401/403 nas escritas também bloqueiam a guarda; após falha de leitura, só repetir GET. Invalidar a fila e chaves da comunidade da conta activa sem copiar dados administrativos
 - **Denúncias**: lista de denúncias abertas (agregadas por post no MVP)
 - **Auditoria**: log paginado
 - **Estados**: `loading`, `ready`, `empty`, `error`, `forbidden` (403 → redirect)

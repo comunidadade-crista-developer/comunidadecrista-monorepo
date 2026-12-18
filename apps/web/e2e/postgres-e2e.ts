@@ -29,3 +29,22 @@ export function readE2ePosts(title: string): PostRow[] {
   }
   return result.posts;
 }
+
+/** Fixture E2E: simular a antiguidade exigida pela ADR-014, sem alterar produção/DEV. */
+export function ageE2eReporter(username: string): void {
+  if (!/^e2e[0-9]+$/.test(username)) throw new Error('Apenas contas de teste geradas automaticamente.');
+  const compose = fileURLToPath(new URL('../../../docker-compose.test.yml', import.meta.url));
+  const output = execFileSync('docker', [
+    'compose', '-f', compose, '-p', 'comunidade-test', 'exec', '-T',
+    'postgres-e2e', 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'comunidade_e2e', '-d', 'comunidade_e2e', '-v', `username=${username}`, '-f', '-',
+  ], {
+    encoding: 'utf8', timeout: 15_000,
+    input: `WITH aged AS (
+      UPDATE users SET created_at = now() - interval '8 days'
+      WHERE current_database() = 'comunidade_e2e' AND current_user = 'comunidade_e2e'
+        AND username = :'username' RETURNING id
+    ) SELECT count(*) FROM aged;`,
+  });
+  if (output.trim() !== '1') throw new Error('Preparação E2E recusada: conta ou ambiente inválido.');
+}

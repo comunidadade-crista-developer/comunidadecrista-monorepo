@@ -5,6 +5,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { ApiError } from '@/lib/api/client';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { useAdminPost } from '@/lib/hooks/queries/useAdminReview';
+import { AdminDecisionPanel } from './AdminDecisionPanel';
 import { AdminStatus, categoryLabels, dateLabel, reportLabels, ReportCounts, ReviewSignals } from './AdminPostSummary';
 
 const reportStatus = { open: 'Em análise', resolved_kept: 'Publicação mantida', resolved_removed: 'Publicação removida', withdrawn: 'Retirada' };
@@ -51,6 +52,6 @@ function PostDetail({ ownerId, id }: { ownerId: string; id: string }) {
       {moderation.length === 0 && <p>Sem decisões registadas.</p>}
       {moderation.map(entry => <Card key={entry.id} className="flex flex-col gap-1"><strong>{actions[entry.action]}</strong><p>Por {entry.moderator?.username ?? 'Sistema ou moderador removido'} · {dateLabel(entry.createdAt)}</p>{entry.reason && <p className="whitespace-pre-wrap">{entry.reason}</p>}</Card>)}
     </section>
-    <p className="text-sm">As decisões de aprovação e rejeição estarão disponíveis na próxima intervenção.</p>
+    <AdminDecisionPanel ownerId={ownerId} id={id} status={post.status} refreshing={query.isFetching} />
   </>;
 }

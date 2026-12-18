@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
-import { createTestUser } from './helpers';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { createTestUser, type TestUser } from './helpers';
 import { openProfile, signIn, signOut } from './session-helpers';
 import { E2E_API_URL, E2E_REDIS_URL } from './environment';
+import { ageE2eReporter } from './postgres-e2e';
 
 // A CLI real, exclusivamente sobre a base E2E. Não depende do .env de desenvolvimento.
 function changeRole(action: 'promote' | 'demote', username: string) {
@@ -157,11 +158,13 @@ test('admin: fila paginada, detalhe integral e histórico real de leitura', asyn
   await expect(page.getByTestId('admin-post-content')).toHaveText(content);
   await expect(page.getByText('Em revisão', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'profecias-da-vinda-do-messias' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Aprovar|Rejeitar/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Aprovar', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Rejeitar', exact: true })).toBeEnabled();
   await page.goto(`/admin/posts/${decided}`);
   await expect(page.getByTestId('admin-report-detail')).toContainText(reporter.username);
   await expect(page.getByText('Motivo de denúncia para leitura administrativa.')).toBeVisible();
   await expect(page.getByText('Nota de auditoria para teste de leitura.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Aprovar|Rejeitar/ })).toHaveCount(0);
   await context.setOffline(true);
   await expect(page.getByText(/Administração indisponível offline/)).toBeVisible();
   await expect(page.getByTestId('admin-post-detail')).toHaveCount(0);
@@ -212,4 +215,213 @@ test('admin: erro de consulta, repetição e 403 no detalhe bloqueiam imediatame
   await page.goto(`/admin/posts/${post.id}`);
   await expect(page).toHaveURL(/\/home\/?$/);
   await expect(page.getByTestId('admin-post-detail')).toHaveCount(0);
+});
+
+async function createModerationPost(request: APIRequestContext, author: TestUser, title: string, review = true): Promise<string> {
+  const res = await request.post(`${E2E_API_URL}/posts`, {
+    headers: { Authorization: `Bearer ${author.accessToken}`, 'Idempotency-Key': crypto.randomUUID() },
+    data: { title, content: review ? 'B'.repeat(60) : 'Uma partilha sobre os ensinamentos de Cristo e o serviço ao próximo.', category: 'entendimento' },
+  });
+  expect(res.status()).toBe(201);
+  const { post } = await res.json();
+  expect(post.status).toBe(review ? 'pending_review' : 'published');
+  return post.id as string;
+}
+
+async function adminHeaders(page: Page) {
+  const access = await page.evaluate(() => localStorage.getItem('cc:access'));
+  expect(access).toBeTruthy();
+  return { Authorization: `Bearer ${access}` };
+}
+
+async function openDecision(page: Page, id: string, action: 'Aprovar' | 'Rejeitar') {
+  await page.goto(`/admin/posts/${id}`);
+  await page.getByRole('button', { name: action, exact: true }).click();
+  return page.getByRole('dialog');
+}
+
+async function assertEmptyOutbox(page: Page) {
+  // Esperar a abertura da base pela aplicação, sem criar uma base de teste vazia.
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some(db => db.name === 'comunidade-crista'))).toBe(true);
+  const count = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open('comunidade-crista');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('outbox', 'readonly');
+      const count = tx.objectStore('outbox').count();
+      count.onerror = () => reject(count.error);
+      count.onsuccess = () => resolve(count.result);
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(count).toBe(0);
+}
+
+test('admin: aprovar e rejeitar com confirmação, efeitos no autor e nas denúncias', async ({ page, request }) => {
+  const moderator = await createTestUser();
+  const author = await createTestUser();
+  const reporters = [await createTestUser(), await createTestUser(), await createTestUser()];
+  changeRole('promote', moderator.username);
+  const approved = await createModerationPost(request, author, 'Uma reflexão sobre a fé', false);
+  const rejected = await createModerationPost(request, author, 'Uma reflexão sobre o serviço', false);
+  for (const reporter of reporters) {
+    ageE2eReporter(reporter.username);
+    await createModerationPost(request, reporter, 'Uma partilha para participação na comunidade', false);
+    for (const id of [approved, rejected]) {
+      const response = await request.post(`${E2E_API_URL}/posts/${id}/report`, {
+        headers: { Authorization: `Bearer ${reporter.accessToken}` }, data: { category: 'doctrine' },
+      });
+      expect(response.ok()).toBeTruthy();
+    }
+  }
+  // O terceiro denunciante elegível coloca ambas as publicações em revisão pela API real.
+  await signIn(page, moderator);
+  const headers = await adminHeaders(page);
+  for (const id of [approved, rejected]) {
+    const detail = await request.get(`${E2E_API_URL}/admin/posts/${id}`, { headers });
+    expect(detail.ok()).toBeTruthy();
+    expect((await detail.json()).post.status).toBe('pending_review');
+  }
+  const approval = await openDecision(page, approved, 'Aprovar');
+  await approval.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  const unchanged = await request.get(`${E2E_API_URL}/admin/posts/${approved}`, { headers });
+  expect((await unchanged.json()).moderation).toHaveLength(0);
+  await page.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  await approval.getByLabel('Nota interna (opcional)').fill('Nota interna da aprovação.');
+  let approvalWrites = 0;
+  page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith(`/admin/posts/${approved}/approve`)) approvalWrites++; });
+  // Dois cliques síncronos no mesmo botão não podem iniciar dois POSTs.
+  const confirmApproval = approval.getByRole('button', { name: 'Confirmar aprovação' });
+  await expect(confirmApproval).toBeEnabled();
+  await confirmApproval.evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+  await expect(page.getByText(/Decisão confirmada pelo servidor. Estado actual: Publicado/)).toBeVisible();
+  expect(approvalWrites).toBe(1);
+  await expect(page.getByTestId('admin-report-detail').filter({ hasText: 'Publicação mantida' })).toHaveCount(3);
+  await expect(page.getByText('Nota interna da aprovação.', { exact: true })).toBeVisible();
+  expect((await request.get(`${E2E_API_URL}/posts/${approved}`)).status()).toBe(200);
+  const rejection = await openDecision(page, rejected, 'Rejeitar');
+  const confirm = rejection.getByRole('button', { name: 'Confirmar rejeição' });
+  await expect(confirm).toBeDisabled();
+  await rejection.getByLabel('Motivo da rejeição (obrigatório)').fill('curto');
+  await expect(confirm).toBeDisabled();
+  const reason = 'A partilha precisa de maior fundamentação nas referências bíblicas.';
+  await rejection.getByLabel('Motivo da rejeição (obrigatório)').fill(reason);
+  await confirm.click();
+  await expect(page.getByText(/Decisão confirmada pelo servidor. Estado actual: Rejeitado/)).toBeVisible();
+  await expect(page.getByTestId('admin-report-detail').filter({ hasText: 'Publicação removida' })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^(Aprovar|Rejeitar)$/ })).toHaveCount(0);
+  expect((await request.get(`${E2E_API_URL}/posts/${rejected}`)).status()).toBe(404);
+  await assertEmptyOutbox(page);
+  await page.getByRole('link', { name: 'Voltar à comunidade' }).click();
+  await signOut(page);
+  await signIn(page, author);
+  await page.goto('/profile/posts');
+  await expect(page.getByText(`Motivo da moderação: ${reason}`)).toBeVisible();
+  await signOut(page);
+  await signIn(page, reporters[0]!);
+  await page.goto('/profile/reports');
+  await expect(page.getByTestId('own-report').filter({ hasText: approved })).toContainText('Publicação mantida');
+  await expect(page.getByTestId('own-report').filter({ hasText: rejected })).toContainText('Publicação removida');
+});
+
+test('admin: conflito real e resposta de decisão perdida não repetem POST', async ({ page, request }) => {
+  const moderator = await createTestUser();
+  const other = await createTestUser();
+  const author = await createTestUser();
+  changeRole('promote', moderator.username);
+  changeRole('promote', other.username);
+  const conflict = await createModerationPost(request, author, 'A'.repeat(60));
+  const lost = await createModerationPost(request, author, 'A'.repeat(60));
+  // Login do segundo admin depois da promoção, para obter um JWT actual.
+  const login = await request.post(`${E2E_API_URL}/auth/login`, { data: { username: other.username, password: other.password } });
+  expect(login.ok()).toBeTruthy();
+  const otherHeaders = { Authorization: `Bearer ${(await login.json()).accessToken}` };
+  await signIn(page, moderator);
+  const headers = await adminHeaders(page);
+  const decision = await openDecision(page, conflict, 'Rejeitar');
+  await decision.getByLabel('Motivo da rejeição (obrigatório)').fill('Motivo de rejeição concorrente.');
+  const winner = await request.post(`${E2E_API_URL}/admin/posts/${conflict}/approve`, { headers: otherHeaders, data: { note: 'Decisão do outro administrador.' } });
+  expect(winner.status()).toBe(200);
+  // Submissão do formulário com o estado antigo tem de receber 409 real.
+  const conflictResponse = page.waitForResponse(r => r.url().endsWith(`/admin/posts/${conflict}/reject`) && r.request().method() === 'POST');
+  await decision.getByRole('button', { name: 'Confirmar rejeição' }).click();
+  expect((await conflictResponse).status()).toBe(409);
+  await expect(page.getByText(/O estado mudou antes da decisão. Estado actual: Publicado/)).toBeVisible();
+  await expect(page.getByText('Decisão do outro administrador.')).toBeVisible();
+  const conflictDetail = await request.get(`${E2E_API_URL}/admin/posts/${conflict}`, { headers });
+  expect((await conflictDetail.json()).moderation).toHaveLength(1);
+
+  const approve = await openDecision(page, lost, 'Aprovar');
+  let writes = 0;
+  let committed = 0;
+  let failRead = false;
+  const detailPath = (url: URL) => url.origin === E2E_API_URL && url.pathname === `/admin/posts/${lost}`;
+  await page.route(detailPath, async route => {
+    if (route.request().method() === 'GET' && failRead) {
+      await route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: 'unavailable' } });
+    } else await route.continue();
+  });
+  await page.route(`**/admin/posts/${lost}/approve`, async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    writes++;
+    const actual = await route.fetch({ maxRetries: 0 });
+    committed = actual.status();
+    failRead = true;
+    await route.abort('failed'); // servidor respondeu, browser não recebe a resposta
+  });
+  await approve.getByLabel('Nota interna (opcional)').fill('Aprovação com resposta perdida.');
+  await approve.getByRole('button', { name: 'Confirmar aprovação' }).click();
+  await expect(page.getByText('Resultado não confirmado. Consulta o estado antes de decidir novamente.')).toBeVisible();
+  expect(committed).toBe(200);
+  expect(writes).toBe(1);
+  await expect(page.getByRole('button', { name: /^(Aprovar|Rejeitar)$/ })).toHaveCount(0);
+  failRead = false;
+  await page.getByRole('button', { name: 'Consultar estado novamente' }).click();
+  await expect(page.getByText(/Não foi possível confirmar o resultado do pedido original. Estado actual: Publicado/)).toBeVisible();
+  await expect(page.getByText('Aprovação com resposta perdida.')).toBeVisible();
+  expect(writes).toBe(1);
+  const detail = await request.get(`${E2E_API_URL}/admin/posts/${lost}`, { headers });
+  expect((await detail.json()).moderation).toHaveLength(1);
+  await assertEmptyOutbox(page);
+});
+
+test('admin: offline cancela confirmação; 401 e 403 na escrita bloqueiam sem reenviar', async ({ page, context, request }) => {
+  const moderator = await createTestUser();
+  const author = await createTestUser();
+  changeRole('promote', moderator.username);
+  const id = await createModerationPost(request, author, 'A'.repeat(60));
+  await signIn(page, moderator);
+  const headers = await adminHeaders(page);
+  await openDecision(page, id, 'Aprovar');
+  let writes = 0;
+  let refusal = 401;
+  await page.route(`**/admin/posts/${id}/approve`, async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    writes++;
+    await route.fulfill({ status: refusal, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: refusal === 401 ? 'unauthorized' : 'forbidden' } });
+  });
+  await context.setOffline(true);
+  await expect(page.getByText(/Administração indisponível offline/)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes).toBe(0);
+  await context.setOffline(false);
+  await expect(page.getByRole('button', { name: 'Aprovar', exact: true })).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar aprovação' }).click();
+  await expect(page).toHaveURL(/\/home\/?$/);
+  expect(writes).toBe(1);
+  await expect(page.getByTestId('admin-post-detail')).toHaveCount(0);
+  // Uma nova entrada é autorizada pelo servidor; só uma nova confirmação pode emitir POST.
+  refusal = 403;
+  await openDecision(page, id, 'Aprovar');
+  await page.getByRole('button', { name: 'Confirmar aprovação' }).click();
+  await expect(page).toHaveURL(/\/home\/?$/);
+  expect(writes).toBe(2);
+  await expect(page.getByTestId('admin-post-detail')).toHaveCount(0);
+  const actual = await request.get(`${E2E_API_URL}/admin/posts/${id}`, { headers });
+  expect(actual.ok()).toBeTruthy();
+  expect((await actual.json()).post.status).toBe('pending_review');
+  await assertEmptyOutbox(page);
 });

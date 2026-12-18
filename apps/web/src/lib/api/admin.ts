@@ -1,4 +1,4 @@
-import { AdminListPostsResponse, AdminPostDetailResponse } from '@comunidade/shared';
+import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse } from '@comunidade/shared';
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { ApiError, apiRequest } from './client';
 
@@ -26,5 +26,16 @@ export async function fetchAdminPost(ownerId: string, id: string, signal: AbortS
   const result = await apiRequest(`/admin/posts/${encodeURIComponent(id)}`, { schema: AdminPostDetailResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
   assertAccess(ownerId, signal);
   if (result.post.id !== id) throw new ApiError(502, 'invalid_context');
+  return result;
+}
+
+export async function decideAdminPost(ownerId: string, id: string, action: 'approve' | 'reject', text: string, signal: AbortSignal) {
+  assertAccess(ownerId, signal);
+  const body = action === 'approve' ? AdminApproveRequest.parse(text.trim() ? { note: text } : {}) : AdminRejectRequest.parse({ reason: text });
+  const result = await apiRequest(`/admin/posts/${encodeURIComponent(id)}/${action}`, {
+    method: 'POST', body, schema: AdminModerationResponse, expectedOwnerId: ownerId, signal, cache: 'no-store', skipAuthRetry: true,
+  });
+  assertAccess(ownerId, signal);
+  if (result.post.id !== id || result.post.status !== (action === 'approve' ? 'published' : 'rejected')) throw new ApiError(502, 'invalid_context');
   return result;
 }
