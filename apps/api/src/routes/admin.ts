@@ -14,6 +14,7 @@ import {
 } from "@comunidade/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
 import type { JwtService } from "../auth/jwt.js";
 import { requireAdmin, requireAuth } from "../auth/middleware.js";
 import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
@@ -81,6 +82,20 @@ export async function adminRoutes(
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
   const adminPre = [requireAuth(jwt), requireAdmin(db)];
+
+  // Prova de autorização sem devolver conteúdo de moderação.
+  f.get(
+    "/admin/session",
+    {
+      preValidation: adminPre,
+      schema: { response: { 204: z.undefined(), ...ReadErrors } },
+    },
+    async (request, reply) => {
+      const rl = await limiters.checkAdminRead(request.user!.id);
+      if (!rl.allowed) return tooMany(reply, rl);
+      return reply.header("Cache-Control", "no-store").code(204).send(undefined);
+    },
+  );
 
   f.get(
     "/admin/posts",

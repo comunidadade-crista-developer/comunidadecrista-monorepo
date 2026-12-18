@@ -66,6 +66,20 @@ beforeEach(async () => {
 
 const ID = "0190a0a0-0000-7000-8000-000000000001";
 
+it("GET /admin/session revalida o papel actual, sem conteúdo nem cache", async () => {
+  expect((await request(app.server).get("/admin/session")).status).toBe(401);
+  const brother = await loginAs(app, "user");
+  expect((await request(app.server).get("/admin/session").set(bearer(brother.token))).status).toBe(403);
+  const moderator = await admin();
+  const allowed = await request(app.server).get("/admin/session").set(bearer(moderator.token));
+  expect(allowed.status).toBe(204);
+  expect(allowed.text).toBe("");
+  expect(allowed.headers["cache-control"]).toBe("no-store");
+  const db = await getTestDb();
+  await db.update(users).set({ role: "user" }).where(eq(users.id, moderator.user.id));
+  expect((await request(app.server).get("/admin/session").set(bearer(moderator.token))).status).toBe(403);
+});
+
 describe("autenticação e autorização", () => {
   const routes = [
     ["get", "/admin/posts"],

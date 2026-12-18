@@ -175,7 +175,10 @@ describe("GET /reports/mine", () => {
     const ids: string[] = [];
     let cursor: string | null = null;
     for (let i = 0; i < 4; i++) {
-      const page = await request(app.server).get("/reports/mine").query({ limit: 1, ...(cursor ? { cursor } : {}) }).set(bearer(a.token));
+      const page: request.Response = await request(app.server)
+        .get("/reports/mine")
+        .query({ limit: 1, ...(cursor ? { cursor } : {}) })
+        .set(bearer(a.token));
       expect(page.status).toBe(200);
       expect(page.body.reports).toHaveLength(1);
       ids.push(page.body.reports[0].id);

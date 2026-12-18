@@ -1,0 +1,93 @@
+import { Link, Navigate } from '@tanstack/react-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { verifyAdminSession } from '@/lib/api/admin';
+import { ApiError } from '@/lib/api/client';
+import { useAuth } from '@/lib/hooks/useAuth';
+import { useOnline } from '@/lib/hooks/useOnline';
+import { accessTokenSubject, getActiveOwnerId } from '@/lib/auth/sessionOwner';
+import { authCache } from '@/lib/auth/authCache';
+import { useAuthStore } from '@/lib/stores/authStore';
+
+type Access = 'checking' | 'ready' | 'forbidden' | 'error';
+
+export function AdminAccess({ children }: { children: ReactNode }) {
+  const { status, user, isAdmin } = useAuth();
+  const online = useOnline();
+  if (status === 'idle' || status === 'loading') return null;
+  if (status === 'unauthenticated') return <Navigate to="/login" replace />;
+  if (!user || !isAdmin) return <Navigate to="/home" replace />;
+  if (!online) return <AccessMessage message="Administração indisponível offline. Restabelece a ligação para continuar." />;
+  return <VerifyAccess key={user.id} ownerId={user.id}>{children}</VerifyAccess>;
+}
+
+function AccessMessage({ message, retry }: { message: string; retry?: () => void }) {
+  return <main className="max-w-lg mx-auto p-6 flex flex-col gap-4">
+    <h1 className="font-serif text-2xl">Administração</h1>
+    <p role="status">{message}</p>
+    {retry && <button type="button" className="underline min-h-11" onClick={retry}>Tentar novamente</button>}
+    <Link to="/profile" className="underline min-h-11">Voltar à comunidade</Link>
+  </main>;
+}
+
+function VerifyAccess({ ownerId, children }: { ownerId: string; children: ReactNode }) {
+  const [access, setAccess] = useState<Access>('checking');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    let active: AbortController | undefined;
+    const verify = async () => {
+      if (disposed || active) return;
+      const controller = new AbortController();
+      active = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 12_000);
+      try {
+        await verifyAdminSession(ownerId, controller.signal);
+        if (!disposed && !controller.signal.aborted && getActiveOwnerId() === ownerId && navigator.onLine) setAccess('ready');
+        else if (!disposed) setAccess('error');
+      } catch (error) {
+        if (disposed) return;
+        if (error instanceof ApiError && (error.status === 403 || error.status === 401)) {
+          setAccess('forbidden');
+          // Só reduzir o privilégio local; nunca o elevar a partir do cliente.
+          // Uma nova sessão será necessária para voltar a apresentar a entrada admin.
+          if (error.status === 403 && getActiveOwnerId() === ownerId) {
+            const state = useAuthStore.getState();
+            if (state.user?.id === ownerId) {
+              const user = { ...state.user, role: 'user' as const };
+              authCache.set(user);
+              state.setAuthenticated(user, state.accessToken ?? '');
+            }
+          }
+        } else setAccess('error');
+      } finally {
+        window.clearTimeout(timeout);
+        active = undefined;
+      }
+    };
+    void verify();
+    const interval = window.setInterval(() => { if (!document.hidden) void verify(); }, 30_000);
+    const onFocus = () => { if (!document.hidden) void verify(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== 'cc:user' && event.key !== 'cc:access') return;
+      if (getActiveOwnerId() !== ownerId || accessTokenSubject(localStorage.getItem('cc:access')) !== ownerId) {
+        active?.abort();
+        setAccess('error');
+      } else void verify();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      disposed = true;
+      active?.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [ownerId, attempt]);
+  if (access === 'forbidden') return <Navigate to="/home" replace />;
+  if (access === 'checking') return <AccessMessage message="A verificar permissões administrativas…" />;
+  if (access === 'error') return <AccessMessage message="Não foi possível confirmar o acesso administrativo." retry={() => { setAccess('checking'); setAttempt(n => n + 1); }} />;
+  return <>{children}</>;
+}

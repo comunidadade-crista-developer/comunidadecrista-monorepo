@@ -345,6 +345,10 @@ Nenhuma resposta traz identificadores de utilizadores: autores, denunciantes e m
 **Listas e cursores**: `limit` 1–50 (omissão 20) e `cursor` opaco (o `nextCursor` da resposta anterior; `null` na última
 página). Um cursor adulterado ou de outra lista → `400 validation_error`.
 
+### GET /admin/session
+
+Confirma autorização administrativa actual, sem dados de moderação. Exige JWT válido e role admin activa verificada na DB. Resposta `204 No Content`, `Cache-Control: no-store`; 401 sem sessão válida, 403 sem privilégios actuais, 429 por limite de leitura admin. Não promove nem renova privilégios.
+
 ### GET /admin/posts
 
 `?status=` (`pending_review` por omissão · `published` · `hidden` · `rejected`). `pending_review` é a fila de trabalho,

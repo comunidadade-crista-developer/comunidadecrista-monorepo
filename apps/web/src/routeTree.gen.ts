@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ComposeRouteImport } from './routes/compose'
 import { Route as ContributeRouteImport } from './routes/contribute'
 import { Route as DevRouteImport } from './routes/dev'
@@ -26,6 +27,10 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ShareRouteImport } from './routes/share'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminAuditRouteImport } from './routes/admin.audit'
+import { Route as AdminReportsRouteImport } from './routes/admin.reports'
+import { Route as AdminReviewRouteImport } from './routes/admin.review'
 import { Route as GospelIndexRouteImport } from './routes/gospel.index'
 import { Route as GospelSlugRouteImport } from './routes/gospel.$slug'
 import { Route as ProfileIndexRouteImport } from './routes/profile.index'
@@ -40,6 +45,11 @@ const IndexRoute = IndexRouteImport.update({
 const AboutRoute = AboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComposeRoute = ComposeRouteImport.update({
@@ -117,6 +127,26 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminReportsRoute = AdminReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminReviewRoute = AdminReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AdminRoute,
+} as any)
 const GospelIndexRoute = GospelIndexRouteImport.update({
   id: '/gospel/',
   path: '/gospel/',
@@ -146,6 +176,7 @@ const ProfileReportsRoute = ProfileReportsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRouteWithChildren
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
@@ -161,9 +192,13 @@ export interface FileRoutesByFullPath {
   '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/profile/posts': typeof ProfilePostsRoute
   '/profile/reports': typeof ProfileReportsRoute
+  '/admin/': typeof AdminIndexRoute
   '/gospel/': typeof GospelIndexRoute
   '/profile/': typeof ProfileIndexRoute
 }
@@ -184,9 +219,13 @@ export interface FileRoutesByTo {
   '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/profile/posts': typeof ProfilePostsRoute
   '/profile/reports': typeof ProfileReportsRoute
+  '/admin': typeof AdminIndexRoute
   '/gospel': typeof GospelIndexRoute
   '/profile': typeof ProfileIndexRoute
 }
@@ -194,6 +233,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRouteWithChildren
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
@@ -209,9 +249,13 @@ export interface FileRoutesById {
   '/share': typeof ShareRoute
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/gospel/$slug': typeof GospelSlugRoute
   '/profile/posts': typeof ProfilePostsRoute
   '/profile/reports': typeof ProfileReportsRoute
+  '/admin/': typeof AdminIndexRoute
   '/gospel/': typeof GospelIndexRoute
   '/profile/': typeof ProfileIndexRoute
 }
@@ -220,6 +264,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/admin'
     | '/compose'
     | '/contribute'
     | '/dev'
@@ -235,9 +280,13 @@ export interface FileRouteTypes {
     | '/share'
     | '/support'
     | '/terms'
+    | '/admin/audit'
+    | '/admin/reports'
+    | '/admin/review'
     | '/gospel/$slug'
     | '/profile/posts'
     | '/profile/reports'
+    | '/admin/'
     | '/gospel/'
     | '/profile/'
   fileRoutesByTo: FileRoutesByTo
@@ -258,15 +307,20 @@ export interface FileRouteTypes {
     | '/share'
     | '/support'
     | '/terms'
+    | '/admin/audit'
+    | '/admin/reports'
+    | '/admin/review'
     | '/gospel/$slug'
     | '/profile/posts'
     | '/profile/reports'
+    | '/admin'
     | '/gospel'
     | '/profile'
   id:
     | '__root__'
     | '/'
     | '/about'
+    | '/admin'
     | '/compose'
     | '/contribute'
     | '/dev'
@@ -282,9 +336,13 @@ export interface FileRouteTypes {
     | '/share'
     | '/support'
     | '/terms'
+    | '/admin/audit'
+    | '/admin/reports'
+    | '/admin/review'
     | '/gospel/$slug'
     | '/profile/posts'
     | '/profile/reports'
+    | '/admin/'
     | '/gospel/'
     | '/profile/'
   fileRoutesById: FileRoutesById
@@ -292,6 +350,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  AdminRoute: typeof AdminRouteWithChildren
   ComposeRoute: typeof ComposeRoute
   ContributeRoute: typeof ContributeRoute
   DevRoute: typeof DevRoute
@@ -325,6 +384,13 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about'
       preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compose': {
@@ -432,6 +498,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/audit': {
+      id: '/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/reports': {
+      id: '/admin/reports'
+      path: '/reports'
+      fullPath: '/admin/reports'
+      preLoaderRoute: typeof AdminReportsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/review': {
+      id: '/admin/review'
+      path: '/review'
+      fullPath: '/admin/review'
+      preLoaderRoute: typeof AdminReviewRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/gospel/': {
       id: '/gospel/'
       path: '/gospel'
@@ -470,6 +564,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AdminRouteChildren {
+  AdminAuditRoute: typeof AdminAuditRoute
+  AdminReportsRoute: typeof AdminReportsRoute
+  AdminReviewRoute: typeof AdminReviewRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminAuditRoute: AdminAuditRoute,
+  AdminReportsRoute: AdminReportsRoute,
+  AdminReviewRoute: AdminReviewRoute,
+  AdminIndexRoute: AdminIndexRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 interface ProfileRouteChildren {
   ProfilePostsRoute: typeof ProfilePostsRoute
   ProfileReportsRoute: typeof ProfileReportsRoute
@@ -488,6 +598,7 @@ const ProfileRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  AdminRoute: AdminRouteWithChildren,
   ComposeRoute: ComposeRoute,
   ContributeRoute: ContributeRoute,
   DevRoute: DevRoute,

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { ChevronRight, Flag, LayoutList } from 'lucide-react';
+import { ChevronRight, Flag, LayoutList, ShieldCheck } from 'lucide-react';
 import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import { StudyProgressCard } from '@/components/profile/StudyProgressCard';
 import { AccountSecurityCard } from '@/components/profile/AccountSecurityCard';
@@ -11,7 +11,7 @@ export const Route = createFileRoute('/profile/')({
 });
 
 function ProfilePage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   if (!user) return null;
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
@@ -28,6 +28,9 @@ function ProfilePage() {
         </Link>
       </section>
       <AccountSecurityCard key={`security-${user.id}`} ownerId={user.id} username={user.username} />
+      {isAdmin && <Link to="/admin" className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]">
+        <ShieldCheck aria-hidden size={22} /><span className="flex-1"><strong>Administração</strong><span className="block text-sm text-[color:var(--color-text-muted)]">Área de moderação e auditoria</span></span><ChevronRight aria-hidden />
+      </Link>}
       <LogoutSection />
       <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">Por Gekko Dreamers</p>
     </div>
