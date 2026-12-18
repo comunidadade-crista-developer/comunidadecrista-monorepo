@@ -60,4 +60,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E11.4 | [Suporte e perguntas frequentes](E11.4-suporte.md) | Validado |
 | E11.5 | [Contribuir](E11.5-contribuir.md) | Validado |
 | E11.6 | [Plano de administração e moderação](E11.6-plano-administracao.md) | Aprovado |
-| E11.6a | [Infraestrutura administrativa](E11.6a-infraestrutura-admin.md) | A validar |
+| E11.6a | [Infraestrutura administrativa](E11.6a-infraestrutura-admin.md) | Validada — 735 API / 54 E2E |
+| E11.6b | [Fila de revisão e detalhe](E11.6b-fila-revisao.md) | A validar |

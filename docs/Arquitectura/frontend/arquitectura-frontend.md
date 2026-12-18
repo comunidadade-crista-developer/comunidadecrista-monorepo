@@ -360,12 +360,12 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 ### 4.13 Admin (dashboard, apenas role=admin)
 
-- Rota-pai `/admin`, layout lazy-loaded após confirmação online em `GET /admin/session`; index encaminha para `/admin/review`. Subrotas `/admin/reports` e `/admin/audit`, detalhe `/admin/posts/$id` previsto para E11.6b. Entrada pelo Perfil e retorno explícito à comunidade.
+- Rota-pai `/admin`, layout lazy-loaded após confirmação online em `GET /admin/session`; index encaminha para `/admin/review`. Subrotas `/admin/reports` e `/admin/audit`, detalhe `/admin/posts/$id` implementado em E11.6b. Entrada pelo Perfil e retorno explícito à comunidade.
 - Header admin mínimo (sem nav pública). Role local só orienta navegação; a API revalida o papel actual. Bloqueio offline, falhas da confirmação e 403; revalidação a cada 30 s em foreground e no foco. Sem dados administrativos persistidos nem outbox administrativa.
-- E11.6a entrega apenas a infraestrutura; listagens e decisões nas etapas seguintes.
+- E11.6a entrega a infraestrutura; E11.6b acrescenta fila e detalhe de leitura, com QueryClient próprio em memória, cancelado e limpo ao desmontar. 401/403 nas consultas bloqueiam imediatamente a guarda; sem retries automáticos.
 - **Tabs**: *Fila de revisão* / *Denúncias* / *Auditoria*
-- **Fila de revisão**: lista de posts `pending_review` com `reportsByCategory`, clique abre detalhe
-- **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), botões **Aprovar** / **Rejeitar** (com textarea de motivo min 10)
+- **Fila de revisão**: lista de posts `pending_review` com `reportsByCategory`, paginação de 20 por pedido, contador de itens carregados (não total global), clique abre detalhe
+- **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), histórico de decisões; botões **Aprovar** / **Rejeitar** (com textarea de motivo min 10) reservados para E11.6c
 - **Denúncias**: lista de denúncias abertas (agregadas por post no MVP)
 - **Auditoria**: log paginado
 - **Estados**: `loading`, `ready`, `empty`, `error`, `forbidden` (403 → redirect)

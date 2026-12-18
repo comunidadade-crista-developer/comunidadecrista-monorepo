@@ -1,5 +1,5 @@
 import { Link, Navigate } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { verifyAdminSession } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/hooks/useAuth';
@@ -7,6 +7,7 @@ import { useOnline } from '@/lib/hooks/useOnline';
 import { accessTokenSubject, getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { authCache } from '@/lib/auth/authCache';
 import { useAuthStore } from '@/lib/stores/authStore';
+import { AdminQueryScope } from './AdminQueryScope';
 
 type Access = 'checking' | 'ready' | 'forbidden' | 'error';
 
@@ -32,32 +33,37 @@ function AccessMessage({ message, retry }: { message: string; retry?: () => void
 function VerifyAccess({ ownerId, children }: { ownerId: string; children: ReactNode }) {
   const [access, setAccess] = useState<Access>('checking');
   const [attempt, setAttempt] = useState(0);
+  const denied = useRef(false);
+  const denyAccess = useCallback((error: ApiError) => {
+    if (getActiveOwnerId() !== ownerId) return;
+    denied.current = true;
+    setAccess('forbidden');
+    if (error.status === 403) {
+      const state = useAuthStore.getState();
+      if (state.user?.id === ownerId) {
+        const user = { ...state.user, role: 'user' as const };
+        authCache.set(user);
+        state.setAuthenticated(user, state.accessToken ?? '');
+      }
+    }
+  }, [ownerId]);
   useEffect(() => {
     let disposed = false;
     let active: AbortController | undefined;
     const verify = async () => {
-      if (disposed || active) return;
+      if (disposed || active || denied.current) return;
       const controller = new AbortController();
       active = controller;
       const timeout = window.setTimeout(() => controller.abort(), 12_000);
       try {
         await verifyAdminSession(ownerId, controller.signal);
+        if (denied.current) return;
         if (!disposed && !controller.signal.aborted && getActiveOwnerId() === ownerId && navigator.onLine) setAccess('ready');
         else if (!disposed) setAccess('error');
       } catch (error) {
-        if (disposed) return;
+        if (disposed || denied.current) return;
         if (error instanceof ApiError && (error.status === 403 || error.status === 401)) {
-          setAccess('forbidden');
-          // Só reduzir o privilégio local; nunca o elevar a partir do cliente.
-          // Uma nova sessão será necessária para voltar a apresentar a entrada admin.
-          if (error.status === 403 && getActiveOwnerId() === ownerId) {
-            const state = useAuthStore.getState();
-            if (state.user?.id === ownerId) {
-              const user = { ...state.user, role: 'user' as const };
-              authCache.set(user);
-              state.setAuthenticated(user, state.accessToken ?? '');
-            }
-          }
+          denyAccess(error);
         } else setAccess('error');
       } finally {
         window.clearTimeout(timeout);
@@ -85,9 +91,9 @@ function VerifyAccess({ ownerId, children }: { ownerId: string; children: ReactN
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, [ownerId, attempt]);
+  }, [ownerId, attempt, denyAccess]);
   if (access === 'forbidden') return <Navigate to="/home" replace />;
   if (access === 'checking') return <AccessMessage message="A verificar permissões administrativas…" />;
   if (access === 'error') return <AccessMessage message="Não foi possível confirmar o acesso administrativo." retry={() => { setAccess('checking'); setAttempt(n => n + 1); }} />;
-  return <>{children}</>;
+  return <AdminQueryScope onDenied={denyAccess}>{children}</AdminQueryScope>;
 }
