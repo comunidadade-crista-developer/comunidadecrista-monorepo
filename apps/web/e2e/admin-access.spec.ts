@@ -549,3 +549,76 @@ test('admin: auditoria real, filtros, paginação, offline e 403', async ({ page
   await expect(rows).toHaveCount(0);
   await assertEmptyOutbox(page);
 });
+
+// Gate: uma resposta privada iniciada antes da saída não pode repovoar o painel.
+test('admin gate: resposta tardia após saída e isolamento da persistência', async ({ page, request }) => {
+  const moderator = await createTestUser();
+  const author = await createTestUser();
+  changeRole('promote', moderator.username);
+  const id = await createModerationPost(request, author, `Revisão ${crypto.randomUUID()}`);
+  await signIn(page, moderator);
+  const marker = `Motivo privado ${crypto.randomUUID()}`;
+  const decision = await request.post(`${E2E_API_URL}/admin/posts/${id}/reject`, {
+    headers: await adminHeaders(page), data: { reason: marker },
+  });
+  expect(decision.status()).toBe(200);
+  await page.goto(`/admin/posts/${id}`);
+  await expect(page.getByText(marker, { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Voltar à fila de revisão' }).click();
+  await expect(page.getByRole('heading', { name: 'Fila de revisão' })).toBeVisible();
+  const detail = (url: URL) => url.origin === E2E_API_URL && url.pathname === `/admin/posts/${id}`;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let captured!: () => void;
+  const received = new Promise<void>(resolve => { captured = resolve; });
+  let finished!: () => void;
+  const completed = new Promise<void>(resolve => { finished = resolve; });
+  await page.route(detail, async route => {
+    try {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      captured();
+      await gate;
+      // O browser pode já ter cancelado o pedido ao desmontar o painel.
+      await route.fulfill({ response }).catch(() => {});
+    } finally { finished(); }
+  });
+  try {
+    await page.goBack();
+    await received;
+    await page.getByRole('link', { name: 'Voltar à comunidade' }).click();
+    await expect(page).toHaveURL(/\/profile\/?$/);
+  } finally { release(); }
+  await completed;
+  await page.unroute(detail);
+  await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
+  await assertEmptyOutbox(page);
+  const persisted = await page.evaluate(async (secret) => {
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const open = indexedDB.open('comunidade-crista');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const names = Array.from(db.objectStoreNames);
+        const tx = db.transaction(names, 'readonly');
+        const values: unknown[] = [];
+        for (const name of names) {
+          const result = tx.objectStore(name).getAll();
+          result.onsuccess = () => { values.push(result.result); };
+        }
+        tx.oncomplete = () => { db.close(); resolve(values); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    const cacheNames = await caches.keys();
+    const requests = (await Promise.all(cacheNames.map(async name => (await caches.open(name)).keys()))).flat();
+    return JSON.stringify(rows).includes(secret) || JSON.stringify(localStorage).includes(secret)
+      || requests.some(entry => new URL(entry.url).pathname.startsWith('/admin/') || new URL(entry.url).pathname.startsWith('/api/admin/'));
+  }, marker);
+  expect(persisted).toBe(false);
+  await signOut(page);
+  await signIn(page, await createTestUser());
+  await page.goto(`/admin/posts/${id}`);
+  await expect(page).toHaveURL(/\/home\/?$/);
+  await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
+});

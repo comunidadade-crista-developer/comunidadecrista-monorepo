@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type {
   AdminListPostsQuery,
   AdminListPostsResponse,
@@ -13,7 +14,7 @@ import type {
 } from "@comunidade/shared";
 import { ADMIN_EXCERPT_MAX } from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
-import type { ModerationLogEntry, Report, User } from "../db/schema.js";
+import { users, type ModerationLogEntry, type Report, type User } from "../db/schema.js";
 import { adminRepo, EMPTY_REPORTS_BY_CATEGORY } from "../repositories/admin.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { outboxRepo } from "../repositories/outbox.js";
@@ -22,6 +23,7 @@ import { moderationLogRepo, reportsRepo } from "../repositories/reports.js";
 import { usersRepo } from "../repositories/users.js";
 
 export type AdminServiceError =
+  | { code: "forbidden"; status: 403 }
   | { code: "not_found"; status: 404 }
   /** Só se decide sobre posts em `pending_review`. */
   | { code: "invalid_state"; status: 409 }
@@ -209,6 +211,15 @@ async function decide(
   text: string | undefined,
 ): Promise<AdminResult<AdminModerationResponse>> {
   return db.transaction(async (tx) => {
+    // A autorização do middleware pode ter ficado desactualizada enquanto o
+    // pedido aguardava. Serializar a decisão com alterações à conta (CLI e
+    // apagamento), adquirindo o lock do utilizador antes do lock do post.
+    const [actor] = await tx.select({ role: users.role, deletedAt: users.deletedAt,
+      deletionRequestedAt: users.deletionRequestedAt }).from(users)
+      .where(eq(users.id, adminId)).for("update").limit(1);
+    if (!actor || actor.role !== "admin" || actor.deletedAt || actor.deletionRequestedAt) {
+      return fail({ code: "forbidden", status: 403 });
+    }
     const locked = await adminRepo(tx).lockPostForDecision(postId);
     if (!locked) return fail({ code: "not_found", status: 404 });
     if (locked.status !== "pending_review") {

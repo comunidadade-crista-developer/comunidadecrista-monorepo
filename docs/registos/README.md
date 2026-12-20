@@ -64,4 +64,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E11.6b | [Fila de revisão e detalhe](E11.6b-fila-revisao.md) | Validada — 56 E2E |
 | E11.6c | [Aprovação e rejeição](E11.6c-decisoes-moderacao.md) | Validada |
 | E11.6d | [Gestão administrativa das denúncias](E11.6d-gestao-denuncias.md) | Validada — 737 API / 60 E2E |
-| E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | A validar |
+| E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | Validada (738 API, 61 E2E) |
+| Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | A validar |
