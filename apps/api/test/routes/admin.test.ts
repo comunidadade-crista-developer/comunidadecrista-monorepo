@@ -3,7 +3,8 @@ import { Redis } from "ioredis";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { encodeCursor } from "@comunidade/shared";
-import { users } from "../../src/db/schema.js";
+import { users, posts } from "../../src/db/schema.js";
+import { promoteAdmin, demoteAdmin } from "../../src/services/admin-roles.js";
 import { loadEnv } from "../../src/env.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
@@ -548,4 +549,59 @@ describe("limites", () => {
       await limited.close();
     }
   });
+});
+
+it("GET /admin/moderation-log preserva histórico após purga, pagina e não expõe notas públicas", async () => {
+  const viewer = await admin();
+  const moderator = await admin();
+  const author = await makeUser();
+  const target = await makeUser();
+  const db = await getTestDb();
+  const approved = await makePost(author.id, { status: "pending_review" });
+  const rejected = await makePost(author.id, { status: "pending_review" });
+  const note = "Nota interna exclusiva da auditoria.";
+  const reason = "Motivo privado de rejeição para o autor.";
+  const get = (url: string) => request(app.server).get(url).set(bearer(viewer.token));
+  expect((await promoteAdmin(db, target.username)).ok).toBe(true);
+  expect((await demoteAdmin(db, target.username)).ok).toBe(true);
+  expect((await request(app.server).post(`/admin/posts/${approved.id}/approve`).set(bearer(moderator.token)).send({ note })).status).toBe(200);
+  expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`).set(bearer(moderator.token)).send({ reason })).status).toBe(200);
+  const first = await get("/admin/moderation-log?limit=2");
+  expect(first.status).toBe(200);
+  expect(first.headers["cache-control"]).toBe("no-store");
+  expect(first.body.entries).toHaveLength(2);
+  expect(first.body.nextCursor).toBeTruthy();
+  const second = await get(`/admin/moderation-log?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`);
+  expect(second.status).toBe(200);
+  expect(second.body.entries).toHaveLength(2);
+  expect(second.body.nextCursor).toBeNull();
+  const entries = [...first.body.entries, ...second.body.entries];
+  expect(new Set(entries.map(e => e.id)).size).toBe(4);
+  expect(entries.map(e => e.action)).toEqual(["rejected", "approved", "admin.demoted", "admin.promoted"]);
+  const filtered = await get(`/admin/moderation-log?action=approved&postId=${approved.id}`);
+  expect(filtered.body.entries).toHaveLength(1);
+  expect(filtered.body.entries[0]).toMatchObject({ reason: note, moderator: { username: moderator.user.username }, postId: approved.id });
+  const publicDetail = await request(app.server).get(`/posts/${approved.id}`);
+  expect(publicDetail.status).toBe(200);
+  expect(publicDetail.text).not.toContain(note);
+  const publicFeed = await request(app.server).get("/posts");
+  expect(publicFeed.status).toBe(200);
+  expect(publicFeed.text).not.toContain(note);
+  expect(publicFeed.text).not.toContain(reason);
+  await db.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, approved.id));
+  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries[0]).toMatchObject({ postId: approved.id, postTitle: approved.title });
+  expect((await get(`/admin/posts/${approved.id}`)).status).toBe(404);
+  await db.delete(posts).where(eq(posts.id, approved.id));
+  await db.delete(users).where(eq(users.id, moderator.user.id));
+  await db.delete(users).where(eq(users.id, target.id));
+  const historical = await get("/admin/moderation-log");
+  expect(historical.status).toBe(200);
+  expect(historical.body.entries).toHaveLength(4);
+  expect(historical.body.entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: "approved", postId: null, postTitle: null, moderator: null, reason: note }),
+    expect.objectContaining({ action: "rejected", postId: rejected.id, moderator: null, reason }),
+    expect.objectContaining({ action: "admin.promoted", target: null, moderator: null }),
+    expect.objectContaining({ action: "admin.demoted", target: null, moderator: null }),
+  ]));
+  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries).toHaveLength(0);
 });

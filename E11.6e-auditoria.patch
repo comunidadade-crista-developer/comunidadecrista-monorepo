@@ -1,0 +1,384 @@
+diff --git a/apps/api/test/routes/admin.test.ts b/apps/api/test/routes/admin.test.ts
+index 74ef82a..2a15ea3 100644
+--- a/apps/api/test/routes/admin.test.ts
++++ b/apps/api/test/routes/admin.test.ts
+@@ -3,7 +3,8 @@ import { Redis } from "ioredis";
+ import request from "supertest";
+ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+ import { encodeCursor } from "@comunidade/shared";
+-import { users } from "../../src/db/schema.js";
++import { users, posts } from "../../src/db/schema.js";
++import { promoteAdmin, demoteAdmin } from "../../src/services/admin-roles.js";
+ import { loadEnv } from "../../src/env.js";
+ import { buildServer } from "../../src/server.js";
+ import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
+@@ -549,3 +550,58 @@ describe("limites", () => {
+     }
+   });
+ });
++
++it("GET /admin/moderation-log preserva histórico após purga, pagina e não expõe notas públicas", async () => {
++  const viewer = await admin();
++  const moderator = await admin();
++  const author = await makeUser();
++  const target = await makeUser();
++  const db = await getTestDb();
++  const approved = await makePost(author.id, { status: "pending_review" });
++  const rejected = await makePost(author.id, { status: "pending_review" });
++  const note = "Nota interna exclusiva da auditoria.";
++  const reason = "Motivo privado de rejeição para o autor.";
++  const get = (url: string) => request(app.server).get(url).set(bearer(viewer.token));
++  expect((await promoteAdmin(db, target.username)).ok).toBe(true);
++  expect((await demoteAdmin(db, target.username)).ok).toBe(true);
++  expect((await request(app.server).post(`/admin/posts/${approved.id}/approve`).set(bearer(moderator.token)).send({ note })).status).toBe(200);
++  expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`).set(bearer(moderator.token)).send({ reason })).status).toBe(200);
++  const first = await get("/admin/moderation-log?limit=2");
++  expect(first.status).toBe(200);
++  expect(first.headers["cache-control"]).toBe("no-store");
++  expect(first.body.entries).toHaveLength(2);
++  expect(first.body.nextCursor).toBeTruthy();
++  const second = await get(`/admin/moderation-log?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`);
++  expect(second.status).toBe(200);
++  expect(second.body.entries).toHaveLength(2);
++  expect(second.body.nextCursor).toBeNull();
++  const entries = [...first.body.entries, ...second.body.entries];
++  expect(new Set(entries.map(e => e.id)).size).toBe(4);
++  expect(entries.map(e => e.action)).toEqual(["rejected", "approved", "admin.demoted", "admin.promoted"]);
++  const filtered = await get(`/admin/moderation-log?action=approved&postId=${approved.id}`);
++  expect(filtered.body.entries).toHaveLength(1);
++  expect(filtered.body.entries[0]).toMatchObject({ reason: note, moderator: { username: moderator.user.username }, postId: approved.id });
++  const publicDetail = await request(app.server).get(`/posts/${approved.id}`);
++  expect(publicDetail.status).toBe(200);
++  expect(publicDetail.text).not.toContain(note);
++  const publicFeed = await request(app.server).get("/posts");
++  expect(publicFeed.status).toBe(200);
++  expect(publicFeed.text).not.toContain(note);
++  expect(publicFeed.text).not.toContain(reason);
++  await db.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, approved.id));
++  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries[0]).toMatchObject({ postId: approved.id, postTitle: approved.title });
++  expect((await get(`/admin/posts/${approved.id}`)).status).toBe(404);
++  await db.delete(posts).where(eq(posts.id, approved.id));
++  await db.delete(users).where(eq(users.id, moderator.user.id));
++  await db.delete(users).where(eq(users.id, target.id));
++  const historical = await get("/admin/moderation-log");
++  expect(historical.status).toBe(200);
++  expect(historical.body.entries).toHaveLength(4);
++  expect(historical.body.entries).toEqual(expect.arrayContaining([
++    expect.objectContaining({ action: "approved", postId: null, postTitle: null, moderator: null, reason: note }),
++    expect.objectContaining({ action: "rejected", postId: rejected.id, moderator: null, reason }),
++    expect.objectContaining({ action: "admin.promoted", target: null, moderator: null }),
++    expect.objectContaining({ action: "admin.demoted", target: null, moderator: null }),
++  ]));
++  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries).toHaveLength(0);
++});
+diff --git a/apps/web/e2e/admin-access.spec.ts b/apps/web/e2e/admin-access.spec.ts
+index 704727f..e239bfb 100644
+--- a/apps/web/e2e/admin-access.spec.ts
++++ b/apps/web/e2e/admin-access.spec.ts
+@@ -486,3 +486,66 @@ test('admin: denúncias agrupadas com totais reais, lista individual paginada e
+   await expect(group).toHaveCount(0);
+   await assertEmptyOutbox(page);
+ });
++
++test('admin: auditoria real, filtros, paginação, offline e 403', async ({ page, context, request }) => {
++  const moderator = await createTestUser();
++  const target = await createTestUser();
++  const author = await createTestUser();
++  changeRole('promote', moderator.username);
++  changeRole('promote', target.username);
++  changeRole('demote', target.username);
++  const approved = await createModerationPost(request, author, `Auditoria ${crypto.randomUUID().slice(0, 8)}`);
++  const rejected = await createModerationPost(request, author, `Auditoria ${crypto.randomUUID().slice(0, 8)}`);
++  await signIn(page, moderator);
++  const headers = await adminHeaders(page);
++  const note = `Nota privada ${crypto.randomUUID()}`;
++  expect((await request.post(`${E2E_API_URL}/admin/posts/${approved}/approve`, { headers, data: { note } })).ok()).toBeTruthy();
++  expect((await request.post(`${E2E_API_URL}/admin/posts/${rejected}/reject`, { headers, data: { reason: 'Motivo de rejeição para auditoria.' } })).ok()).toBeTruthy();
++  const isAudit = (url: URL) => url.origin === E2E_API_URL && url.pathname === '/admin/moderation-log';
++  await page.route(isAudit, async route => {
++    const url = new URL(route.request().url());
++    url.searchParams.set('limit', '1');
++    await route.continue({ url: url.toString() });
++  });
++  await page.goto('/admin/audit');
++  const rows = page.getByTestId('admin-audit-entry');
++  await expect(rows).toHaveCount(1);
++  await page.getByRole('button', { name: 'Carregar mais' }).click();
++  await expect(rows).toHaveCount(2);
++  await page.getByLabel('Tipo de acção').selectOption('approved');
++  await page.getByLabel('Identificador da publicação').fill('inválido');
++  await page.getByRole('button', { name: 'Aplicar referência' }).click();
++  await expect(page.getByText('Introduz um UUID válido.')).toBeVisible();
++  await page.getByLabel('Identificador da publicação').fill(approved);
++  await page.getByRole('button', { name: 'Aplicar referência' }).click();
++  await expect(rows).toHaveCount(1);
++  await rows.first().getByText('Ver detalhes', { exact: true }).click();
++  await expect(rows.first().getByText(note, { exact: true })).toBeVisible();
++  await rows.first().getByRole('button', { name: 'Ver histórico desta publicação' }).click();
++  await expect(page.getByLabel('Tipo de acção')).toHaveValue('all');
++  await expect(rows).toHaveCount(1);
++  await page.getByLabel('Tipo de acção').selectOption('rejected');
++  await expect(page.getByText('Sem registos neste filtro.')).toBeVisible();
++  await page.getByRole('button', { name: 'Limpar filtros' }).click();
++  await page.getByLabel('Tipo de acção').selectOption('admin.demoted');
++  await expect(rows.first().getByText(`Conta: ${target.username}`, { exact: true })).toBeVisible();
++  await page.getByLabel('Tipo de acção').selectOption('admin.promoted');
++  await expect(rows.first().getByText(`Conta: ${target.username}`, { exact: true })).toBeVisible();
++  await context.setOffline(true);
++  await expect(page.getByText(/Administração indisponível offline/)).toBeVisible();
++  await expect(rows).toHaveCount(0);
++  await context.setOffline(false);
++  await expect(rows.first()).toBeVisible();
++  await page.unroute(isAudit);
++  await page.route(isAudit, route => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: 'unavailable' } }));
++  await page.getByRole('button', { name: 'Actualizar auditoria' }).click();
++  await expect(page.getByText('Não foi possível carregar a auditoria', { exact: true })).toBeVisible();
++  await page.unroute(isAudit);
++  await page.getByRole('button', { name: 'Tentar novamente' }).click();
++  await expect(rows.first()).toBeVisible();
++  await page.route(isAudit, route => route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, json: { error: 'forbidden' } }));
++  await page.getByRole('button', { name: 'Actualizar auditoria' }).click();
++  await expect(page).toHaveURL(/\/home\/?$/);
++  await expect(rows).toHaveCount(0);
++  await assertEmptyOutbox(page);
++});
+diff --git a/apps/web/src/components/admin/AdminAuditPage.tsx b/apps/web/src/components/admin/AdminAuditPage.tsx
+new file mode 100644
+index 0000000..863f604
+--- /dev/null
++++ b/apps/web/src/components/admin/AdminAuditPage.tsx
+@@ -0,0 +1,75 @@
++import { useState } from 'react';
++import { Link } from '@tanstack/react-router';
++import { AdminModerationLogQuery, type AdminModerationLogItem } from '@comunidade/shared';
++import { Card } from '@/components/Card';
++import { Button } from '@/components/Button';
++import { ErrorState } from '@/components/ErrorState';
++import { useAuthStore } from '@/lib/stores/authStore';
++import type { AdminAuditFilter } from '@/lib/api/admin';
++import { useAdminAudit } from '@/lib/hooks/queries/useAdminAudit';
++import { dateLabel } from './AdminPostSummary';
++
++const actions: Record<AdminAuditFilter, string> = { all: 'Todas as acções', approved: 'Publicação aprovada', rejected: 'Publicação rejeitada', 'admin.promoted': 'Administrador promovido', 'admin.demoted': 'Administrador despromovido' };
++const actionValues = Object.keys(actions) as AdminAuditFilter[];
++
++export default function AdminAuditPage() {
++  const ownerId = useAuthStore(state => state.user?.id);
++  return ownerId ? <AuditPage key={ownerId} ownerId={ownerId} /> : null;
++}
++
++function AuditPage({ ownerId }: { ownerId: string }) {
++  const [action, setAction] = useState<AdminAuditFilter>('all');
++  const [draft, setDraft] = useState('');
++  const [postId, setPostId] = useState<string>();
++  const [invalid, setInvalid] = useState(false);
++  function applyPostId(value: string) {
++    const id = value.trim().toLowerCase();
++    if (id && !AdminModerationLogQuery.safeParse({ postId: id }).success) { setInvalid(true); return; }
++    setInvalid(false);
++    setDraft(id);
++    setPostId(id || undefined);
++  }
++  return <section className="flex flex-col gap-4 break-words">
++    <h1 className="font-serif text-2xl">Auditoria</h1>
++    <p>Histórico das decisões de moderação e alterações de papel administrativo. Consulta exclusivamente de leitura.</p>
++    <label className="flex flex-col gap-1">Tipo de acção<select className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]" value={action} onChange={e => { const value = actionValues.find(v => v === e.target.value); if (value) setAction(value); }}>
++      {actionValues.map(value => <option key={value} value={value}>{actions[value]}</option>)}
++    </select></label>
++    <form className="flex flex-col gap-2" onSubmit={e => { e.preventDefault(); applyPostId(draft); }}>
++      <label className="flex flex-col gap-1">Identificador da publicação<input className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]" value={draft} onChange={e => { setDraft(e.target.value); setInvalid(false); }} aria-invalid={invalid} aria-describedby={invalid ? 'audit-id-error' : undefined} placeholder="UUID (opcional)" /></label>
++      {invalid && <p id="audit-id-error" role="alert">Introduz um UUID válido.</p>}
++      <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Aplicar referência</Button><Button type="button" variant="ghost" onClick={() => { setAction('all'); applyPostId(''); }}>Limpar filtros</Button></div>
++    </form>
++    {postId && <p className="text-sm break-all">Referência aplicada: {postId}</p>}
++    <AuditList ownerId={ownerId} action={action} postId={postId} onPost={id => { setAction('all'); applyPostId(id); }} />
++  </section>;
++}
++
++function AuditList({ ownerId, action, postId, onPost }: { ownerId: string; action: AdminAuditFilter; postId: string | undefined; onPost: (id: string) => void }) {
++  const query = useAdminAudit(ownerId, action, postId);
++  const entries = [...new Map(query.data?.pages.flatMap(page => page.entries).map(entry => [entry.id, entry] as const) ?? []).values()];
++  if (query.isPending) return <p role="status">A carregar auditoria…</p>;
++  if (query.isError && !query.isFetchNextPageError) return <ErrorState title="Não foi possível carregar a auditoria" onRetry={() => { void query.refetch(); }} />;
++  return <>
++    <div className="flex flex-wrap items-center justify-between gap-2"><p role="status">{entries.length} registos carregados · Mais recentes primeiro</p><Button variant="secondary" disabled={query.isFetching} onClick={() => { void query.refetch(); }}>Actualizar auditoria</Button></div>
++    {!entries.length && <Card>Sem registos neste filtro.</Card>}
++    <ol className="flex flex-col gap-3">{entries.map(entry => <li key={entry.id}><AuditEntry entry={entry} onPost={onPost} /></li>)}</ol>
++    {query.isFetchNextPageError && <p role="alert">Não foi possível carregar mais registos. Tenta novamente.</p>}
++    {query.hasNextPage && <Button variant="secondary" disabled={query.isFetching} loading={query.isFetchingNextPage} onClick={() => { void query.fetchNextPage(); }}>Carregar mais</Button>}
++  </>;
++}
++
++function AuditEntry({ entry, onPost }: { entry: AdminModerationLogItem; onPost: (id: string) => void }) {
++  const accountAction = entry.action === 'admin.promoted' || entry.action === 'admin.demoted';
++  return <Card data-testid="admin-audit-entry" className="flex flex-col gap-2">
++    <time dateTime={entry.createdAt}>{dateLabel(entry.createdAt)}</time>
++    <h2 className="font-semibold text-lg">{actions[entry.action]}</h2>
++    {accountAction ? <p>Conta: {entry.target?.username ?? 'Conta indisponível'}</p> : <p>{entry.postTitle ?? 'Publicação indisponível'}</p>}
++    <p>Por: {entry.moderator?.username ?? (accountAction ? 'Sistema (CLI; operador não registado)' : 'Sistema ou moderador indisponível')}</p>
++    <details className="flex flex-col gap-2">
++      <summary className="cursor-pointer min-h-11 py-2 underline">Ver detalhes</summary>
++      <p className="whitespace-pre-wrap">{entry.reason ?? 'Sem nota registada.'}</p>
++      {!accountAction && (entry.postId ? <div className="flex flex-col gap-2"><p className="break-all text-sm">Referência: {entry.postId}</p><Button variant="secondary" onClick={() => onPost(entry.postId!)}>Ver histórico desta publicação</Button>{entry.postTitle !== null && <Link className="underline min-h-11 inline-flex items-center" to="/admin/posts/$id" params={{ id: entry.postId }}>Consultar publicação</Link>}</div> : <p>Referência da publicação indisponível.</p>)}
++    </details>
++  </Card>;
++}
+diff --git a/apps/web/src/components/admin/AdminDecisionPanel.tsx b/apps/web/src/components/admin/AdminDecisionPanel.tsx
+index 7eba416..fb7f5f2 100644
+--- a/apps/web/src/components/admin/AdminDecisionPanel.tsx
++++ b/apps/web/src/components/admin/AdminDecisionPanel.tsx
+@@ -47,6 +47,7 @@ export function AdminDecisionPanel({ ownerId, id, status, refreshing }: { ownerI
+       client.setQueryData(key, detail);
+       void client.invalidateQueries({ queryKey: ['admin', ownerId, 'review'] });
+       void client.invalidateQueries({ queryKey: ['admin', ownerId, 'reports'] });
++      void client.invalidateQueries({ queryKey: ['admin', ownerId, 'audit'] });
+       invalidateCommunity(ownerId);
+       setNeedsRead(null);
+       const prefix = outcome === 'confirmed' ? 'Decisão confirmada pelo servidor.' : outcome === 'conflict' ? 'O estado mudou antes da decisão.' : outcome === 'rate_limited' ? 'Limite de decisões atingido. Aguarda antes de tentar novamente.' : outcome === 'refused' ? 'O servidor recusou o pedido.' : 'Não foi possível confirmar o resultado do pedido original.';
+diff --git a/apps/web/src/lib/api/admin.ts b/apps/web/src/lib/api/admin.ts
+index f8ffb4d..0c7d8a5 100644
+--- a/apps/web/src/lib/api/admin.ts
++++ b/apps/web/src/lib/api/admin.ts
+@@ -1,4 +1,4 @@
+-import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse, AdminReportGroupsResponse, AdminReportListResponse, type AdminReportStatus } from '@comunidade/shared';
++import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse, AdminReportGroupsResponse, AdminReportListResponse, AdminModerationLogResponse, type AdminModerationAction, type AdminReportStatus } from '@comunidade/shared';
+ import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ import { ApiError, apiRequest } from './client';
+ 
+@@ -60,3 +60,17 @@ export async function fetchAdminReports(ownerId: string, status: AdminReportFilt
+   if (result.reports.some(r => (status !== 'all' && r.status !== status) || (postId && r.postId !== postId))) throw new ApiError(502, 'invalid_context');
+   return result;
+ }
++
++export async function fetchAdminAudit(ownerId: string, action: AdminAuditFilter, postId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
++  assertAccess(ownerId, signal);
++  const params = new URLSearchParams({ limit: '20' });
++  if (action !== 'all') params.set('action', action);
++  if (postId) params.set('postId', postId);
++  if (cursor) params.set('cursor', cursor);
++  const result = await apiRequest(`/admin/moderation-log?${params}`, { schema: AdminModerationLogResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
++  assertAccess(ownerId, signal);
++  if (result.entries.some(entry => (action !== 'all' && entry.action !== action) || (postId && entry.postId !== postId))) throw new ApiError(502, 'invalid_context');
++  return result;
++}
++
++export type AdminAuditFilter = AdminModerationAction | 'all';
+diff --git a/apps/web/src/lib/hooks/queries/useAdminAudit.ts b/apps/web/src/lib/hooks/queries/useAdminAudit.ts
+new file mode 100644
+index 0000000..55069e2
+--- /dev/null
++++ b/apps/web/src/lib/hooks/queries/useAdminAudit.ts
+@@ -0,0 +1,11 @@
++import { useInfiniteQuery } from '@tanstack/react-query';
++import { fetchAdminAudit, type AdminAuditFilter } from '@/lib/api/admin';
++
++export function useAdminAudit(ownerId: string, action: AdminAuditFilter, postId?: string) {
++  return useInfiniteQuery({
++    queryKey: ['admin', ownerId, 'audit', action, postId ?? null],
++    queryFn: ({ pageParam, signal }) => fetchAdminAudit(ownerId, action, postId, pageParam, signal),
++    initialPageParam: undefined as string | undefined,
++    getNextPageParam: page => page.nextCursor ?? undefined,
++  });
++}
+diff --git a/apps/web/src/routes/admin.audit.tsx b/apps/web/src/routes/admin.audit.tsx
+index 9e7b184..9e35592 100644
+--- a/apps/web/src/routes/admin.audit.tsx
++++ b/apps/web/src/routes/admin.audit.tsx
+@@ -1,4 +1,6 @@
+ import { createFileRoute } from '@tanstack/react-router';
++import { lazy, Suspense } from 'react';
++const AdminAuditPage = lazy(() => import('@/components/admin/AdminAuditPage'));
+ export const Route = createFileRoute('/admin/audit')({
+-  component: () => <section className="flex flex-col gap-3"><h1 className="font-serif text-2xl">Auditoria</h1><p>Área em preparação. Ainda não estão disponíveis consultas ou decisões de moderação.</p></section>,
++  component: () => <Suspense fallback={<h1 className="font-serif text-2xl">Auditoria</h1>}><AdminAuditPage /></Suspense>,
+ });
+diff --git a/docs/Arquitectura/frontend/arquitectura-frontend.md b/docs/Arquitectura/frontend/arquitectura-frontend.md
+index 95fba0e..74cb88d 100644
+--- a/docs/Arquitectura/frontend/arquitectura-frontend.md
++++ b/docs/Arquitectura/frontend/arquitectura-frontend.md
+@@ -367,7 +367,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
+ - **Fila de revisão**: lista de posts `pending_review` com `reportsByCategory`, paginação de 20 por pedido, contador de itens carregados (não total global), clique abre detalhe
+ - **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), histórico de decisões; botões **Aprovar** / **Rejeitar** em E11.6c, apenas para `pending_review`; diálogo de confirmação, nota opcional ou motivo obrigatório (10–500 caracteres), schemas partilhados. Sem retry do POST (inclusive 401) ou outbox. Confirmar resultado com nova leitura de detalhe e auditoria; 409 ou resposta perdida não repetem a decisão. 401/403 nas escritas também bloqueiam a guarda; após falha de leitura, só repetir GET. Invalidar a fila e chaves da comunidade da conta activa sem copiar dados administrativos
+ - **Denúncias**: duas perspectivas em `/admin/reports`, agrupada por ID da publicação (agregação e paginação no servidor) e individual (paginada, opcionalmente limitada a um post). Filtro por todos os estados, abertas, mantidas, removidas ou retiradas. Totais históricos, correspondências ao filtro e abertas por categoria independentes da página; contagens não equivalem a denunciantes elegíveis. Ligação ao detalhe, sem decisões fora de `pending_review`. Cache exclusivamente em memória administrativa.
+-- **Auditoria**: log paginado
++- **Auditoria**: `/admin/audit` lazy-loaded, exclusivamente leitura por `GET /admin/moderation-log`, 20 registos por pedido, mais recentes primeiro, filtros de acção e UUID de publicação (validado pelo schema partilhado, aplicado explicitamente). Contador de registos carregados, detalhes expansíveis, ligação a publicação quando a referência existe (404 possível após apagamento lógico), filtro directo pelo histórico do post. Acções CLI sem identificação do operador; referências nulas apresentadas sem inventar identidades. Cache administrativa isolada e invalidada após reconciliação da decisão. Sem exportação, edição ou eliminação.
+ - **Estados**: `loading`, `ready`, `empty`, `error`, `forbidden` (403 → redirect)
+ 
+ ---
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index d5dc057..ef1b26a 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) implementada, a validar. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) implementada, a validar. Gate E11.6 e Gate E11 pendentes. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
+diff --git a/docs/registos/E11.6d-gestao-denuncias.md b/docs/registos/E11.6d-gestao-denuncias.md
+index b044a2e..e73a180 100644
+--- a/docs/registos/E11.6d-gestao-denuncias.md
++++ b/docs/registos/E11.6d-gestao-denuncias.md
+@@ -1,6 +1,6 @@
+ # E11.6d — Gestão administrativa das denúncias
+ 
+-Estado: implementada, a validar. Baseline confirmada pelo utilizador: 735/735 API (E11.6a), 7/7 administrativos e 59/59 E2E (E11.6c).
++Estado: validada localmente em 18/12/2026. Baseline confirmada pelo utilizador: 735/735 API (E11.6a), 7/7 administrativos e 59/59 E2E (E11.6c).
+ 
+ ## Decisão aprovada
+ 
+@@ -19,6 +19,10 @@ Duas perspectivas de consulta na mesma rota `/admin/reports`: agrupada por publi
+ - Um E2E adicional em admin-access.spec.ts: denúncias reais abaixo do limiar, grupo com total completo, paginação individual com limite 1, filtros, detalhe sem decisões, retorno, offline e bloqueio 403 na agregação. Objectivo 8/8 administrativos e 60/60 E2E.
+ - Parsing e verificações Git locais; typecheck/lint/build e suites reais pendentes no ambiente do utilizador.
+ 
++## Validação efectiva (18/12/2026)
++
++Utilizador confirmou 2/2 testes específicos, 33/33 API administrativa, 737/737 API (58 ficheiros), 8/8 E2E administrativos e 60/60 E2E completos.
++
+ ## Limitações
+ 
+ As páginas não formam um snapshot imutável: denúncias podem mudar de estado entre consultas. Os cursores distinguem listas, não filtros; UI reinicia paginação quando filtro muda. A agregação usa as tabelas e índices actuais, sem benchmark PostgreSQL de volume elevado. Não há contagem global de grupos, apenas carregados. Voltar do detalhe reinicia a perspectiva/filtro; voltar da lista individual de um grupo mantém o filtro. Gate E11.6/E11 e preview pendentes, risco de duplicação visual transitória E10 preservado.
+diff --git a/docs/registos/E11.6e-auditoria.md b/docs/registos/E11.6e-auditoria.md
+new file mode 100644
+index 0000000..9ccf920
+--- /dev/null
++++ b/docs/registos/E11.6e-auditoria.md
+@@ -0,0 +1,24 @@
++# E11.6e — Auditoria administrativa
++
++Estado: implementada, a validar. Plano e critérios aprovados pelo utilizador em 20/12/2026. Baseline confirmada em 18/12/2026: 737/737 API, 33/33 administrativos, 60/60 E2E, 8/8 administrativos.
++
++## Implementação
++
++- Reutilizar GET `/admin/moderation-log` e schemas existentes, sem mudança de contrato, backend de produção, dependências, migrações ou novas rotas. Página lazy-loaded em `/admin/audit`, com 20 registos por pedido, ordem descendente do servidor e deduplicação por ID. Só GET; sem edição, eliminação, exportação ou outbox.
++- Quatro tipos de acção, filtro opcional de UUID de publicação validado por `AdminModerationLogQuery` e aplicado por formulário (não consultar por cada tecla). Filtros combináveis, limpar filtros, atalho para histórico do post e ligação ao detalhe se existir referência e título. Contador dos registos carregados, não total global. Detalhes expansíveis nativos, data, acção, alvo, moderador e motivo/nota.
++- QueryClient administrativo existente: chave por proprietário/acção/UUID, sem persistência; cancelamento e limpeza ao desmontar, bloqueio offline, 401/403 pela guarda, validação de contexto da resposta, sem retry automático. Erro inicial/actualização permite repetir leitura; falha de próxima página conserva registos anteriores. Invalidação da auditoria após reconciliação de decisão.
++- Promoção/despromoção pela CLI, sem identificar operador (não registado pelo backend). Moderador ou alvo removido: informação indisponível. Sem inventar títulos ou referências. Título e nome disponíveis são os actuais, não snapshots históricos.
++
++## Retenção e privacidade
++
++As FKs de `moderation_log` para posts e users são ON DELETE SET NULL. Apagamento lógico preserva referência e título, mas detalhe devolve 404; após purga física permanece o evento e respectivo motivo/data, sem UUID ou título anterior. O filtro pelo UUID antigo deixa de encontrar esse evento. A interface não representa o log como imutável ou resistente a manipulação directa da DB. Não se introduz retenção de identificadores pessoais adicionais. Motivos/ notas não são expostos no feed ou detalhe público; o motivo de rejeição continua visível ao autor no endpoint privado existente.
++
++## Validação prevista
++
++- Novo teste API: aprovação/rejeição reais, serviço utilizado pela CLI, paginação, combinação de filtros, no-store, privacidade pública, apagamento lógico e purga física de publicação e contas (fixtures TEST exclusivamente). Objectivo 34/34 administrativos, 738/738 API.
++- Novo E2E: CLI real no ambiente E2E, decisões reais por API, paginação com limite 1, filtros e validação UUID, nota, estados vazios, promoção/despromoção, offline, recuperação de 503, bloqueio 403 e outbox vazia. Objectivo 9/9 administrativos, 61/61 E2E. Regressão de autorização directa já coberta na E11.6a/b.
++- Parsing TypeScript e verificações Git locais; typecheck, lint, build e suites reais pendentes.
++
++## Limitações e próximos passos
++
++Sem snapshot de páginas perante alterações concorrentes; cursor não vinculado a filtros, frontend usa chaves distintas. Sem contagem global. Não se acrescenta arquivo imutável, exportação, retenção adicional nem identificação de operadores CLI. Link de publicação apagada logicamente pode devolver 404 pois o contrato não distingue esse caso. Filtros locais reiniciam ao desmontar. Gate E11.6 e Gate E11 ainda pendentes, assim como preview, benchmark de agregação de volume elevado e risco E10 de duplicação visual transitória já registados.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 1cade3f..0fcdc1b 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -63,4 +63,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.6a | [Infraestrutura administrativa](E11.6a-infraestrutura-admin.md) | Validada — 735 API / 54 E2E |
+ | E11.6b | [Fila de revisão e detalhe](E11.6b-fila-revisao.md) | Validada — 56 E2E |
+ | E11.6c | [Aprovação e rejeição](E11.6c-decisoes-moderacao.md) | Validada |
+-| E11.6d | [Gestão administrativa das denúncias](E11.6d-gestao-denuncias.md) | A validar |
++| E11.6d | [Gestão administrativa das denúncias](E11.6d-gestao-denuncias.md) | Validada — 737 API / 60 E2E |
++| E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | A validar |

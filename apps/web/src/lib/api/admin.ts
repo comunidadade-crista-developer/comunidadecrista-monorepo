@@ -1,4 +1,4 @@
-import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse, AdminReportGroupsResponse, AdminReportListResponse, type AdminReportStatus } from '@comunidade/shared';
+import { AdminListPostsResponse, AdminPostDetailResponse, AdminApproveRequest, AdminRejectRequest, AdminModerationResponse, AdminReportGroupsResponse, AdminReportListResponse, AdminModerationLogResponse, type AdminModerationAction, type AdminReportStatus } from '@comunidade/shared';
 import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
 import { ApiError, apiRequest } from './client';
 
@@ -60,3 +60,17 @@ export async function fetchAdminReports(ownerId: string, status: AdminReportFilt
   if (result.reports.some(r => (status !== 'all' && r.status !== status) || (postId && r.postId !== postId))) throw new ApiError(502, 'invalid_context');
   return result;
 }
+
+export async function fetchAdminAudit(ownerId: string, action: AdminAuditFilter, postId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
+  assertAccess(ownerId, signal);
+  const params = new URLSearchParams({ limit: '20' });
+  if (action !== 'all') params.set('action', action);
+  if (postId) params.set('postId', postId);
+  if (cursor) params.set('cursor', cursor);
+  const result = await apiRequest(`/admin/moderation-log?${params}`, { schema: AdminModerationLogResponse, expectedOwnerId: ownerId, signal, cache: 'no-store' });
+  assertAccess(ownerId, signal);
+  if (result.entries.some(entry => (action !== 'all' && entry.action !== action) || (postId && entry.postId !== postId))) throw new ApiError(502, 'invalid_context');
+  return result;
+}
+
+export type AdminAuditFilter = AdminModerationAction | 'all';

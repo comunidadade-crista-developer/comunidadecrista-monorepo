@@ -47,6 +47,7 @@ export function AdminDecisionPanel({ ownerId, id, status, refreshing }: { ownerI
       client.setQueryData(key, detail);
       void client.invalidateQueries({ queryKey: ['admin', ownerId, 'review'] });
       void client.invalidateQueries({ queryKey: ['admin', ownerId, 'reports'] });
+      void client.invalidateQueries({ queryKey: ['admin', ownerId, 'audit'] });
       invalidateCommunity(ownerId);
       setNeedsRead(null);
       const prefix = outcome === 'confirmed' ? 'Decisão confirmada pelo servidor.' : outcome === 'conflict' ? 'O estado mudou antes da decisão.' : outcome === 'rate_limited' ? 'Limite de decisões atingido. Aguarda antes de tentar novamente.' : outcome === 'refused' ? 'O servidor recusou o pedido.' : 'Não foi possível confirmar o resultado do pedido original.';
