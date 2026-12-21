@@ -5,6 +5,7 @@ import { createTestUser, type TestUser } from './helpers';
 import { openProfile, signIn, signOut } from './session-helpers';
 import { E2E_API_URL, E2E_REDIS_URL } from './environment';
 import { ageE2eReporter } from './postgres-e2e';
+import { adminBundlePaths } from './admin-bundles';
 
 // A CLI real, exclusivamente sobre a base E2E. Não depende do .env de desenvolvimento.
 function changeRole(action: 'promote' | 'demote', username: string) {
@@ -621,4 +622,97 @@ test('admin gate: resposta tardia após saída e isolamento da persistência', a
   await page.goto(`/admin/posts/${id}`);
   await expect(page).toHaveURL(/\/home\/?$/);
   await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
+});
+
+
+test('admin gate: bundles reais e execução lazy apenas após autorização', async ({ page, request }) => {
+  const paths = adminBundlePaths();
+  const ordinary = await createTestUser();
+  const moderator = await createTestUser();
+  changeRole('promote', moderator.username);
+  const id = await createModerationPost(request, ordinary, `Revisão ${crypto.randomUUID()}`);
+  const nav = page.getByRole('navigation', { name: 'Navegação administrativa' });
+  // Cobertura JS do Chromium, não pedidos de rede: a PWA pode precachear
+  // os ficheiros estáticos sem executar os módulos administrativos.
+  const adminScripts = (entries: { url: string; ranges: { start: number; end: number }[] }[]) =>
+    entries.filter(entry => URL.canParse(entry.url) && paths.includes(new URL(entry.url).pathname));
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await page.goto('/login');
+  await page.goto('/admin/audit');
+  await expect(page).toHaveURL(/\/login\/?$/);
+  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos no acesso anónimo recusado').toHaveLength(0);
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await signIn(page, ordinary);
+  await page.goto('/admin/review');
+  await expect(page).toHaveURL(/\/home\/?$/);
+  await expect(nav).toHaveCount(0);
+  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos no acesso de um irmão recusado').toHaveLength(0);
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  await signOut(page);
+  await signIn(page, moderator);
+  const marker = `Motivo privado do gate ${crypto.randomUUID()}`;
+  const rejected = await request.post(`${E2E_API_URL}/admin/posts/${id}/reject`, {
+    headers: await adminHeaders(page), data: { reason: marker },
+  });
+  expect(rejected.status()).toBe(200);
+  await openProfile(page);
+  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos antes de entrar na administração').toHaveLength(0);
+
+  // Reter uma resposta 204 real: o layout ainda não pode ser executado.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let received = false;
+  const session = (url: URL) => url.origin === E2E_API_URL && url.pathname === '/admin/session';
+  await page.route(session, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(204);
+    received = true;
+    await gate;
+    await route.fulfill({ response });
+  });
+  await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  try {
+    await page.getByRole('link', { name: /Administração/ }).click();
+    await expect.poll(() => received).toBe(true);
+    await expect(page.getByText('A verificar permissões administrativas…')).toBeVisible();
+    await expect(nav).toHaveCount(0);
+    expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos enquanto se aguarda a autorização').toHaveLength(0);
+    await page.coverage.startJSCoverage({ resetOnNavigation: false });
+  } finally { release(); }
+  await expect(nav).toBeVisible();
+  await page.unroute(session);
+  await expect(page.getByRole('button', { name: 'Actualizar fila' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Denúncias' }).click();
+  await expect(page.getByRole('button', { name: 'Por publicação' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Auditoria' }).click();
+  await page.getByLabel('Identificador da publicação').fill(id);
+  await page.getByRole('button', { name: 'Aplicar referência' }).click();
+  const entry = page.getByTestId('admin-audit-entry').filter({ has: page.getByText(marker, { exact: true }) });
+  await expect(entry).toHaveCount(1);
+  await entry.getByText('Ver detalhes', { exact: true }).click();
+  // Manter o percurso SPA para não depender de cobertura sobrevivendo a reloads.
+  await entry.getByRole('link', { name: 'Consultar publicação' }).click();
+  await expect(page.getByTestId('admin-post-detail')).toBeVisible();
+  const evaluated = new Set(adminScripts(await page.coverage.stopJSCoverage())
+    .filter(entry => entry.ranges.some(range => range.end > range.start))
+    .map(entry => new URL(entry.url).pathname));
+  expect([...evaluated].sort(), 'Módulos executados no percurso autorizado').toEqual([...paths].sort());
+  await expect(page.getByText(marker, { exact: true })).toBeVisible();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const persisted = await page.evaluate(async secret => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (/^\/(?:api\/)?admin(?:\/|$)/.test(new URL(request.url).pathname)) return true;
+        const response = await cache.match(request);
+        if (!response) continue;
+        const type = response.headers.get('content-type') ?? '';
+        if (/javascript|json|text\//i.test(type) && (await response.text()).includes(secret)) return true;
+      }
+    }
+    return false;
+  }, marker);
+  expect(persisted, 'Dados privados em Cache Storage').toBe(false);
+  await assertEmptyOutbox(page);
 });

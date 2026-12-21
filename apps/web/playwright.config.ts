@@ -42,7 +42,7 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: 'pnpm build --outDir dist-e2e && pnpm preview --outDir dist-e2e --port 4173 --strictPort',
+      command: 'pnpm build --outDir dist-e2e --manifest && pnpm preview --outDir dist-e2e --port 4173 --strictPort',
       url: 'http://localhost:4173',
       reuseExistingServer: false,
       timeout: 180_000,

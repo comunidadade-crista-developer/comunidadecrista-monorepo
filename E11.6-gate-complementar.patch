@@ -1,0 +1,650 @@
+diff --git a/apps/api/scripts/benchmark-admin-report-groups.ts b/apps/api/scripts/benchmark-admin-report-groups.ts
+new file mode 100644
+index 0000000..a30b974
+--- /dev/null
++++ b/apps/api/scripts/benchmark-admin-report-groups.ts
+@@ -0,0 +1,151 @@
++/** Benchmark isolado: tabelas TEMP com os índices/colunas das migrações reais.
++ * Não insere, apaga ou trunca dados persistentes. Executar após as migrações TEST.
++ */
++import { Pool } from "pg";
++import { drizzle } from "drizzle-orm/node-postgres";
++import type { AdminReportGroupsQuery } from "@comunidade/shared";
++import * as schema from "../src/db/schema.js";
++import { adminRepo } from "../src/repositories/admin.js";
++import { TEST_DATABASE_URL } from "../test/environment.js";
++
++const scenarios = [
++  { name: "small", posts: 100, skew: false },
++  { name: "medium", posts: 1_000, skew: false },
++  { name: "large", posts: 10_000, skew: false },
++  { name: "large-skewed", posts: 10_000, skew: true },
++] as const;
++const statuses = ["all", "open", "resolved_kept", "resolved_removed", "withdrawn"] as const;
++const repetitions = 5;
++type Statement = { query: string; params: unknown[] };
++type Explain = { "Planning Time": number; "Execution Time": number; Plan: Record<string, unknown> };
++
++function requireCondition(condition: unknown, message: string): asserts condition {
++  if (!condition) throw new Error(message);
++}
++
++// Oráculo independente da consulta SQL: cardinalidade, estados e ordem da fixture.
++function expectedGroups(scenario: (typeof scenarios)[number], status: (typeof statuses)[number]) {
++  const groups = Array.from({ length: scenario.posts }, (_, index) => {
++    const p = index + 1;
++    const total = scenario.skew ? (p === 1 ? 10009 : 9) : 10;
++    const open = p % 5 === 0 ? 0 : 7;
++    const withdrawn = p % 10 === 0 ? 1 : 0;
++    // Os pares abertos são 2, 4 e 6; os restantes pares são mantidos.
++    const kept = Math.floor(total / 2) - (open ? 3 : 0);
++    const removed = total - open - withdrawn - kept;
++    const matching = { all: total, open, resolved_kept: kept, resolved_removed: removed, withdrawn }[status];
++    return { p, total, open, matching, postId: `00000000-0000-4000-8000-${String(p).padStart(12, '0')}` };
++  });
++  return groups.filter(group => group.matching > 0)
++    .sort((a, b) => Math.floor(a.p / 3) - Math.floor(b.p / 3) || b.p - a.p);
++}
++
++async function main() {
++  requireCondition(!process.env.DATABASE_URL || process.env.DATABASE_URL === TEST_DATABASE_URL,
++    "DATABASE_URL não corresponde ao ambiente TEST; benchmark recusado.");
++  // O URL efectivo é sempre o valor fixo TEST; sem dotenv ou fallback para DEV.
++  const pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1, connectionTimeoutMillis: 5_000, application_name: "benchmark-admin-report-groups" });
++  try {
++    const client = await pool.connect();
++    try {
++      const identity = await client.query<{ db: string; role: string; version: string; work_mem: string; temp_buffers: string; shared_buffers: string }>(
++        `SELECT current_database() AS db, current_user AS role, version() AS version,
++          current_setting('work_mem') AS work_mem, current_setting('temp_buffers') AS temp_buffers,
++          current_setting('shared_buffers') AS shared_buffers`,
++      );
++      const environment = identity.rows[0]!;
++      requireCondition(environment.db === "comunidade_test" && environment.role === "comunidade", "Identidade PostgreSQL inesperada; benchmark recusado.");
++      let captured: Statement[] = [];
++      const db = drizzle(client, { schema, logger: { logQuery(query, params) { captured.push({ query, params }); } } });
++      const output: unknown[] = [];
++      for (const scenario of scenarios) {
++        await db.transaction(async tx => {
++          await client.query("SET LOCAL statement_timeout = '60s'");
++          await client.query("SET LOCAL lock_timeout = '5s'");
++          await client.query("SET LOCAL search_path = pg_temp, public");
++          // LIKE INCLUDING ALL copia índices, defaults, checks e colunas geradas;
++          // não copia FKs. Só o catálogo das tabelas persistentes é consultado.
++          await client.query("CREATE TEMP TABLE posts (LIKE public.posts INCLUDING ALL) ON COMMIT DROP");
++          await client.query("CREATE TEMP TABLE reports (LIKE public.reports INCLUDING ALL) ON COMMIT DROP");
++          const shadow = await client.query<{ safe: boolean }>(`SELECT
++            to_regclass('posts') = to_regclass('pg_temp.posts') AND
++            to_regclass('reports') = to_regclass('pg_temp.reports') AS safe`);
++          requireCondition(shadow.rows[0]?.safe, "As tabelas temporárias não estão a sombrear as reais.");
++          await client.query(`INSERT INTO pg_temp.posts (id, category, title, content, status, created_at)
++            SELECT ('00000000-0000-4000-8000-' || lpad(p::text, 12, '0'))::uuid, 'entendimento', 'Publicação sintética ' || p,
++              repeat('Conteúdo sintético de benchmark. ', 16), 'published',
++              timestamptz '2026-01-01 00:00:00+00' - (p / 3) * interval '1 second'
++            FROM generate_series(1, $1::int) AS p`, [scenario.posts]);
++          await client.query(`INSERT INTO pg_temp.reports (id, post_id, reporter_id, category, status, reason)
++            SELECT ('10000000-0000-4000-8000-' || lpad((p::bigint * 100000 + j)::text, 12, '0'))::uuid, ('00000000-0000-4000-8000-' || lpad(p::text, 12, '0'))::uuid,
++              ('20000000-0000-4000-8000-' || lpad(j::text, 12, '0'))::uuid,
++              (ARRAY['spam','off_topic','offensive','doctrine','other']::report_category[])[1 + (j % 5)],
++              (CASE WHEN p % 10 = 0 AND j = 9 THEN 'withdrawn'
++                WHEN p % 5 <> 0 AND j <= 7 THEN 'open'
++                WHEN j % 2 = 0 THEN 'resolved_kept' ELSE 'resolved_removed' END)::report_status,
++              'Motivo sintético'
++            FROM generate_series(1, $1::int) AS p
++            CROSS JOIN LATERAL generate_series(1,
++              CASE WHEN $2::boolean AND p = 1 THEN 10009 WHEN $2::boolean THEN 9 ELSE 10 END) AS j`, [scenario.posts, scenario.skew]);
++          await client.query("ANALYZE pg_temp.posts");
++          await client.query("ANALYZE pg_temp.reports");
++          const counts = await client.query<{ posts: number; reports: number }>(`SELECT
++            (SELECT count(*)::int FROM pg_temp.posts) AS posts,
++            (SELECT count(*)::int FROM pg_temp.reports) AS reports`);
++          requireCondition(counts.rows[0]?.posts === scenario.posts && counts.rows[0]?.reports === scenario.posts * 10, "Cardinalidade inesperada.");
++          const repo = adminRepo(tx);
++          for (const status of statuses) {
++            let cursor: string | undefined;
++            const seen = new Set<string>();
++            const expected = expectedGroups(scenario, status);
++            for (const page of [1, 2]) {
++              const args: AdminReportGroupsQuery = { status, limit: 20, cursor };
++              captured = [];
++              // Executar a consulta REAL, capturar SQL e parâmetros pelo logger do Drizzle.
++              // Esta execução é também o aquecimento; não é uma amostra EXPLAIN.
++              const result = await repo.listReportGroupsPage(args);
++              const statement = captured[0];
++              requireCondition(captured.length === 1 && statement && /^select\b/i.test(statement.query) && /group by/i.test(statement.query), "Não foi capturada exactamente a consulta agregada esperada.");
++              const expectedPage = expected.slice((page - 1) * 20, page * 20);
++              requireCondition(result.items.length === expectedPage.length && result.items.length > 0, `Tamanho inválido: ${scenario.name}/${status}/${page}`);
++              for (const [index, row] of result.items.entries()) {
++                const expectedRow = expectedPage[index]!;
++                requireCondition(row.postId === expectedRow.postId && row.total === expectedRow.total && row.open === expectedRow.open && row.matching === expectedRow.matching, "Agregação ou ordenação divergente da fixture.");
++                requireCondition(row.total > 0 && row.matching > 0 && row.open <= row.total && row.matching <= row.total, "Contagem inválida.");
++                requireCondition(row.spam + row.off_topic + row.offensive + row.doctrine + row.other === row.open, "Categorias abertas inconsistentes.");
++                requireCondition(!seen.has(row.postId), "Grupo repetido entre páginas.");
++                seen.add(row.postId);
++              }
++              const plans: Explain[] = [];
++              for (let repeat = 0; repeat < repetitions; repeat++) {
++                const explained = await client.query<{ "QUERY PLAN": Explain[] }>(
++                  `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.query}`, statement.params,
++                );
++                const plan = explained.rows[0]?.["QUERY PLAN"]?.[0];
++                requireCondition(plan && Number.isFinite(plan["Execution Time"]), "EXPLAIN sem tempo de execução.");
++                plans.push(plan);
++              }
++              const times = plans.map(p => p["Execution Time"]).sort((a, b) => a - b);
++              output.push({ scenario: scenario.name, ...counts.rows[0], status, page, rows: result.items.length,
++                executionMs: { min: times[0], median: times[Math.floor(times.length / 2)], max: times.at(-1) },
++                planningMs: plans.map(p => p["Planning Time"]), statement, plans });
++              cursor = result.nextCursor ?? undefined;
++              requireCondition(Boolean(cursor) === (expected.length > page * 20), "Cursor incompatível com cardinalidade do filtro.");
++              // Algumas combinações pequenas têm menos de 20 grupos (withdrawn).
++              // Não fabricar uma segunda página: a ausência de cursor é resultado válido.
++              if (!cursor) break;
++            }
++          }
++        });
++      }
++      console.log(JSON.stringify({ measuredAt: new Date().toISOString(), environment, repetitions,
++        notes: "TEMP; local buffers, sem FKs copiadas, sem concorrência, sem HTTP; aquecimento prévio. Distribuição sintética.", results: output }, null, 2));
++    } finally {
++      client.release();
++    }
++  } finally {
++    await pool.end();
++  }
++}
++
++main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
+diff --git a/apps/api/src/services/admin.ts b/apps/api/src/services/admin.ts
+index 3fb9c66..745af5a 100644
+--- a/apps/api/src/services/admin.ts
++++ b/apps/api/src/services/admin.ts
+@@ -214,9 +214,11 @@ async function decide(
+     // A autorização do middleware pode ter ficado desactualizada enquanto o
+     // pedido aguardava. Serializar a decisão com alterações à conta (CLI e
+     // apagamento), adquirindo o lock do utilizador antes do lock do post.
++    // NO KEY UPDATE continua a excluir mudanças de role/estado e DELETE, mas
++    // permite o KEY SHARE de uma FK (ex.: denúncia em curso pelo mesmo admin).
+     const [actor] = await tx.select({ role: users.role, deletedAt: users.deletedAt,
+       deletionRequestedAt: users.deletionRequestedAt }).from(users)
+-      .where(eq(users.id, adminId)).for("update").limit(1);
++      .where(eq(users.id, adminId)).for("no key update").limit(1);
+     if (!actor || actor.role !== "admin" || actor.deletedAt || actor.deletionRequestedAt) {
+       return fail({ code: "forbidden", status: 403 });
+     }
+diff --git a/apps/api/test/services/admin-locks.test.ts b/apps/api/test/services/admin-locks.test.ts
+new file mode 100644
+index 0000000..ac8c30a
+--- /dev/null
++++ b/apps/api/test/services/admin-locks.test.ts
+@@ -0,0 +1,183 @@
++import { setTimeout as delay } from "node:timers/promises";
++import { eq, sql } from "drizzle-orm";
++import { afterAll, beforeEach, describe, expect, it } from "vitest";
++import { createDb, type DbTransaction } from "../../src/db/client.js";
++import { moderationLog, outbox, posts, reports, users } from "../../src/db/schema.js";
++import { accountDeletionRepo } from "../../src/repositories/account-deletion.js";
++import { lockAdminRoster } from "../../src/repositories/admin-roster.js";
++import { reportsRepo } from "../../src/repositories/reports.js";
++import { approvePost, rejectPost } from "../../src/services/admin.js";
++import { demoteAdmin } from "../../src/services/admin-roles.js";
++import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
++import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
++import { makePost, makeReport, makeUser } from "../helpers/factories.js";
++
++beforeEach(async () => { await truncateAll(); });
++afterAll(async () => { await closeTestDb(); });
++
++type Connection = ReturnType<typeof createDb> & { pid: number };
++
++// Cada operação usa um backend PostgreSQL distinto. Não usar atrasos para impor
++// ordem: só avançamos quando o PostgreSQL confirma a dependência de bloqueio.
++async function waitBlocked(observer: DbTransaction, waiter: number, blocker: number) {
++  const deadline = performance.now() + 5_000;
++  let last: number[] = [];
++  do {
++    const result = await observer.execute<{ blockers: number[] }>(
++      sql`SELECT pg_blocking_pids(${waiter}::int) AS blockers`,
++    );
++    last = result.rows[0]?.blockers ?? [];
++    if (last.includes(blocker)) return;
++    await delay(20);
++  } while (performance.now() < deadline);
++  throw new Error(`PID ${waiter} não ficou bloqueado por ${blocker}; observado: ${last.join(',')}`);
++}
++
++async function withConnections(run: (c: {
++  holder: Connection; decision: Connection; change: Connection;
++  track: <T>(promise: Promise<T>) => Promise<T>;
++}) => Promise<void>) {
++  assertTestDatabase();
++  const connections = ["holder", "decision", "change"].map(name =>
++    createDb(TEST_DATABASE_URL, { poolMax: 1, applicationName: `gate-admin-${name}` }),
++  );
++  const pending: Promise<unknown>[] = [];
++  function track<T>(promise: Promise<T>): Promise<T> {
++    pending.push(promise);
++    // Se o teste falhar antes do await final, evitar rejection não tratada.
++    void promise.catch(() => undefined);
++    return promise;
++  }
++  try {
++    const [holder, decision, change] = await Promise.all(connections.map(async c => {
++      await c.pool.query("SET statement_timeout = '12s'");
++      await c.pool.query("SET lock_timeout = '10s'");
++      const { rows } = await c.pool.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
++      return { ...c, pid: rows[0]!.pid };
++    }));
++    expect(new Set([holder!.pid, decision!.pid, change!.pid]).size).toBe(3);
++    await run({ holder: holder!, decision: decision!, change: change!, track });
++  } finally {
++    // A transacção holder já terminou (commit/rollback) antes deste finally.
++    // Drenar operações antes de fechar pools ou permitir o TRUNCATE seguinte.
++    await Promise.allSettled(pending);
++    await Promise.all(connections.map(c => c.pool.end()));
++  }
++}
++
++const forbidden = { ok: false, error: { code: "forbidden", status: 403 } };
++type Change = "demote" | "deletion";
++async function changeAccount(c: Connection, kind: Change, actor: { id: string; username: string }) {
++  if (kind === "demote") {
++    const result = await demoteAdmin(c.db, actor.username);
++    expect(result).toMatchObject({ ok: true, data: { outcome: "demoted" } });
++  } else {
++    const result = await accountDeletionRepo(c.db).request({ userId: actor.id, postsMode: "delete" });
++    expect(result.outcome).toBe("requested");
++  }
++}
++
++async function fixture() {
++  const db = await getTestDb();
++  const actor = await makeUser({ role: "admin" });
++  const reserve = await makeUser({ role: "admin" });
++  const post = await makePost((await makeUser()).id, { status: "pending_review" });
++  const report = await makeReport(post.id, (await makeUser()).id);
++  return { db, actor, reserve, post, report };
++}
++
++async function assertEffects(f: Awaited<ReturnType<typeof fixture>>, approved: boolean, kind: Change) {
++  const { db, actor, reserve, post, report } = f;
++  const [p] = await db.select().from(posts).where(eq(posts.id, post.id));
++  const [r] = await db.select().from(reports).where(eq(reports.id, report.id));
++  const [u] = await db.select().from(users).where(eq(users.id, actor.id));
++  const [other] = await db.select().from(users).where(eq(users.id, reserve.id));
++  expect(p?.status).toBe(approved ? "published" : "pending_review");
++  expect(p?.reportsCount).toBe(approved ? 0 : 1);
++  expect(r?.status).toBe(approved ? "resolved_kept" : "open");
++  expect(r?.resolvedBy).toBe(approved ? actor.id : null);
++  expect(other).toMatchObject({ role: "admin", deletedAt: null, deletionRequestedAt: null });
++  if (kind === "demote") expect(u?.role).toBe("user");
++  else expect(u?.deletionRequestedAt).toBeInstanceOf(Date);
++  const logs = await db.select().from(moderationLog).where(eq(moderationLog.postId, post.id));
++  const events = await db.select().from(outbox).where(eq(outbox.aggregateId, post.id));
++  expect(logs).toHaveLength(approved ? 1 : 0);
++  expect(events).toHaveLength(approved ? 1 : 0);
++  if (approved) {
++    expect(logs[0]).toMatchObject({ action: "approved", moderatorId: actor.id });
++    expect(events[0]?.eventType).toBe("post.approved");
++  }
++}
++
++describe("Gate E11.6 complementar — bloqueios reais", () => {
++  it.each(["demote", "deletion"] as const)("alteração %s ganha primeiro; rejeição não produz efeitos", async kind => {
++    const f = await fixture();
++    await withConnections(async ({ holder, decision, change, track }) => {
++      // O roster pausa a alteração *depois* do lock da conta. A rejeição tem
++      // de aguardar essa conta; libertar o roster permite à alteração vencer.
++      const operations = await holder.db.transaction(async tx => {
++        await lockAdminRoster(tx);
++        const changing = track(changeAccount(change, kind, f.actor));
++        await waitBlocked(tx, change.pid, holder.pid);
++        const deciding = track(rejectPost(decision.db, f.actor.id, f.post.id, { reason: "Motivo de teste válido" }));
++        await waitBlocked(tx, decision.pid, change.pid);
++        return { changing, deciding };
++      });
++      await operations.changing;
++      expect(await operations.deciding).toEqual(forbidden);
++      await assertEffects(f, false, kind);
++    });
++  }, 35_000);
++
++  it.each(["demote", "deletion"] as const)("decisão ganha primeiro; alteração %s aguarda a conta", async kind => {
++    const f = await fixture();
++    await withConnections(async ({ holder, decision, change, track }) => {
++      // Pausar aprovação no lock do post, depois de adquirir o lock da conta.
++      const operations = await holder.db.transaction(async tx => {
++        await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, f.post.id)).for("update");
++        const deciding = track(approvePost(decision.db, f.actor.id, f.post.id, {}));
++        await waitBlocked(tx, decision.pid, holder.pid);
++        const changing = track(changeAccount(change, kind, f.actor));
++        await waitBlocked(tx, change.pid, decision.pid);
++        return { deciding, changing };
++      });
++      expect(await operations.deciding).toMatchObject({ ok: true, data: { post: { status: "published" } } });
++      await operations.changing;
++      await assertEffects(f, true, kind);
++    });
++  }, 35_000);
++
++  it("denúncia pelo mesmo admin e decisão não formam ciclo através da FK do denunciante", async () => {
++    const db = await getTestDb();
++    const actor = await makeUser({ role: "admin", createdAt: new Date(Date.now() - 8 * 86_400_000) });
++    await makePost(actor.id, { status: "published" });
++    const post = await makePost((await makeUser()).id, { status: "published" });
++    // As duas primeiras denúncias elegíveis preparam o limiar real de três.
++    for (let i = 0; i < 2; i++) {
++      const reporter = await makeUser({ createdAt: new Date(Date.now() - 8 * 86_400_000) });
++      await makePost(reporter.id, { status: "published" });
++      await makeReport(post.id, reporter.id, { category: "doctrine" });
++    }
++    await withConnections(async ({ holder, decision, track }) => {
++      const operations = await holder.db.transaction(async tx => {
++        // Mesmo lock que reportsRepo.file; simula a denúncia já a decorrer.
++        await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, post.id)).for("no key update");
++        const deciding = track(approvePost(decision.db, actor.id, post.id, {}));
++        await waitBlocked(tx, decision.pid, holder.pid);
++        // FK reporter_id requer KEY SHARE na conta. FOR UPDATE da decisão
++        // criaria aqui um ciclo; NO KEY UPDATE permite concluir a denúncia.
++        const filed = await reportsRepo(tx).file({ postId: post.id, reporterId: actor.id, category: "doctrine" });
++        expect(filed).toMatchObject({ outcome: "created", escalated: true });
++        return { deciding };
++      });
++      expect(await operations.deciding).toMatchObject({ ok: true, data: { post: { status: "published" } } });
++      const resolved = await db.select().from(reports).where(eq(reports.postId, post.id));
++      expect(resolved).toHaveLength(3);
++      for (const report of resolved) expect(report).toMatchObject({ status: "resolved_kept", resolvedBy: actor.id });
++      const [after] = await db.select().from(posts).where(eq(posts.id, post.id));
++      expect(after?.reportsCount).toBe(0);
++      expect(await db.select().from(moderationLog).where(eq(moderationLog.postId, post.id))).toHaveLength(1);
++      expect(await db.select().from(outbox).where(eq(outbox.aggregateId, post.id))).toHaveLength(1);
++    });
++  }, 35_000);
++});
+diff --git a/apps/web/e2e/admin-access.spec.ts b/apps/web/e2e/admin-access.spec.ts
+index 567ee81..77a0d84 100644
+--- a/apps/web/e2e/admin-access.spec.ts
++++ b/apps/web/e2e/admin-access.spec.ts
+@@ -5,6 +5,7 @@ import { createTestUser, type TestUser } from './helpers';
+ import { openProfile, signIn, signOut } from './session-helpers';
+ import { E2E_API_URL, E2E_REDIS_URL } from './environment';
+ import { ageE2eReporter } from './postgres-e2e';
++import { adminBundlePaths } from './admin-bundles';
+ 
+ // A CLI real, exclusivamente sobre a base E2E. Não depende do .env de desenvolvimento.
+ function changeRole(action: 'promote' | 'demote', username: string) {
+@@ -622,3 +623,96 @@ test('admin gate: resposta tardia após saída e isolamento da persistência', a
+   await expect(page).toHaveURL(/\/home\/?$/);
+   await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
+ });
++
++
++test('admin gate: bundles reais e execução lazy apenas após autorização', async ({ page, request }) => {
++  const paths = adminBundlePaths();
++  const ordinary = await createTestUser();
++  const moderator = await createTestUser();
++  changeRole('promote', moderator.username);
++  const id = await createModerationPost(request, ordinary, `Revisão ${crypto.randomUUID()}`);
++  const nav = page.getByRole('navigation', { name: 'Navegação administrativa' });
++  // Cobertura JS do Chromium, não pedidos de rede: a PWA pode precachear
++  // os ficheiros estáticos sem executar os módulos administrativos.
++  const adminScripts = (entries: { url: string; ranges: { start: number; end: number }[] }[]) =>
++    entries.filter(entry => URL.canParse(entry.url) && paths.includes(new URL(entry.url).pathname));
++  await page.coverage.startJSCoverage({ resetOnNavigation: false });
++  await page.goto('/login');
++  await page.goto('/admin/audit');
++  await expect(page).toHaveURL(/\/login\/?$/);
++  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos no acesso anónimo recusado').toHaveLength(0);
++  await page.coverage.startJSCoverage({ resetOnNavigation: false });
++  await signIn(page, ordinary);
++  await page.goto('/admin/review');
++  await expect(page).toHaveURL(/\/home\/?$/);
++  await expect(nav).toHaveCount(0);
++  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos no acesso de um irmão recusado').toHaveLength(0);
++  await page.coverage.startJSCoverage({ resetOnNavigation: false });
++  await signOut(page);
++  await signIn(page, moderator);
++  const marker = `Motivo privado do gate ${crypto.randomUUID()}`;
++  const rejected = await request.post(`${E2E_API_URL}/admin/posts/${id}/reject`, {
++    headers: await adminHeaders(page), data: { reason: marker },
++  });
++  expect(rejected.status()).toBe(200);
++  await openProfile(page);
++  expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos antes de entrar na administração').toHaveLength(0);
++
++  // Reter uma resposta 204 real: o layout ainda não pode ser executado.
++  let release!: () => void;
++  const gate = new Promise<void>(resolve => { release = resolve; });
++  let received = false;
++  const session = (url: URL) => url.origin === E2E_API_URL && url.pathname === '/admin/session';
++  await page.route(session, async route => {
++    if (route.request().method() !== 'GET') return route.continue();
++    const response = await route.fetch();
++    expect(response.status()).toBe(204);
++    received = true;
++    await gate;
++    await route.fulfill({ response });
++  });
++  await page.coverage.startJSCoverage({ resetOnNavigation: false });
++  try {
++    await page.getByRole('link', { name: /Administração/ }).click();
++    await expect.poll(() => received).toBe(true);
++    await expect(page.getByText('A verificar permissões administrativas…')).toBeVisible();
++    await expect(nav).toHaveCount(0);
++    expect(adminScripts(await page.coverage.stopJSCoverage()), 'Módulos enquanto se aguarda a autorização').toHaveLength(0);
++    await page.coverage.startJSCoverage({ resetOnNavigation: false });
++  } finally { release(); }
++  await expect(nav).toBeVisible();
++  await page.unroute(session);
++  await expect(page.getByRole('button', { name: 'Actualizar fila' })).toBeVisible();
++  await nav.getByRole('link', { name: 'Denúncias' }).click();
++  await expect(page.getByRole('button', { name: 'Por publicação' })).toBeVisible();
++  await nav.getByRole('link', { name: 'Auditoria' }).click();
++  await page.getByLabel('Identificador da publicação').fill(id);
++  await page.getByRole('button', { name: 'Aplicar referência' }).click();
++  const entry = page.getByTestId('admin-audit-entry').filter({ has: page.getByText(marker, { exact: true }) });
++  await expect(entry).toHaveCount(1);
++  await entry.getByText('Ver detalhes', { exact: true }).click();
++  // Manter o percurso SPA para não depender de cobertura sobrevivendo a reloads.
++  await entry.getByRole('link', { name: 'Consultar publicação' }).click();
++  await expect(page.getByTestId('admin-post-detail')).toBeVisible();
++  const evaluated = new Set(adminScripts(await page.coverage.stopJSCoverage())
++    .filter(entry => entry.ranges.some(range => range.end > range.start))
++    .map(entry => new URL(entry.url).pathname));
++  expect([...evaluated].sort(), 'Módulos executados no percurso autorizado').toEqual([...paths].sort());
++  await expect(page.getByText(marker, { exact: true })).toBeVisible();
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  const persisted = await page.evaluate(async secret => {
++    for (const name of await caches.keys()) {
++      const cache = await caches.open(name);
++      for (const request of await cache.keys()) {
++        if (/^\/(?:api\/)?admin(?:\/|$)/.test(new URL(request.url).pathname)) return true;
++        const response = await cache.match(request);
++        if (!response) continue;
++        const type = response.headers.get('content-type') ?? '';
++        if (/javascript|json|text\//i.test(type) && (await response.text()).includes(secret)) return true;
++      }
++    }
++    return false;
++  }, marker);
++  expect(persisted, 'Dados privados em Cache Storage').toBe(false);
++  await assertEmptyOutbox(page);
++});
+diff --git a/apps/web/e2e/admin-bundles.ts b/apps/web/e2e/admin-bundles.ts
+new file mode 100644
+index 0000000..608a24e
+--- /dev/null
++++ b/apps/web/e2e/admin-bundles.ts
+@@ -0,0 +1,44 @@
++import { readFileSync, statSync } from 'node:fs';
++import assert from 'node:assert/strict';
++
++type Chunk = { file: string; src?: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: string[]; dynamicImports?: string[] };
++type Manifest = Record<string, Chunk>;
++
++/** Verificar o grafo real produzido pelo Vite, não o nome presumido de um chunk. */
++export function adminBundlePaths(dist = new URL('../dist-e2e/', import.meta.url)): string[] {
++  const manifest = JSON.parse(readFileSync(new URL('.vite/manifest.json', dist), 'utf8')) as Manifest;
++  const entry = manifest['index.html'];
++  assert.equal(entry?.isEntry, true, 'Entrada HTML ausente do manifesto');
++
++  function closure(includeDynamic: boolean): Set<string> {
++    const seen = new Set<string>();
++    const pending = ['index.html'];
++    while (pending.length) {
++      const key = pending.pop()!;
++      if (seen.has(key)) continue;
++      seen.add(key);
++      const chunk = manifest[key];
++      if (!chunk) throw new Error(`Import sem chunk no manifesto: ${key}`);
++      pending.push(...(chunk.imports ?? []));
++      if (includeDynamic) pending.push(...(chunk.dynamicImports ?? []));
++    }
++    return seen;
++  }
++
++  const initial = new Set([...closure(false)].map(key => manifest[key]!.file));
++  const reachable = closure(true);
++  const modules = ['AdminLayout', 'AdminReviewPage', 'AdminPostPage', 'AdminReportsPage', 'AdminAuditPage'];
++  const files = modules.map(name => {
++    const source = `src/components/admin/${name}.tsx`;
++    const found = Object.entries(manifest).filter(([key, chunk]) => key === source || chunk.src === source);
++    assert.equal(found.length, 1, `Entrada dinâmica do módulo ${name}`);
++    const [key, chunk] = found[0]!;
++    assert.equal(chunk.isDynamicEntry, true, `${name} não é uma entrada dinâmica`);
++    assert.equal(initial.has(chunk.file), false, `${name} no fecho dos imports estáticos de index.html`);
++    assert.equal(reachable.has(key), true, `${name} não alcançável por import dinâmico`);
++    assert.ok(statSync(new URL(chunk.file, dist)).isFile(), `${name} sem ficheiro no build`);
++    return `/${chunk.file}`;
++  });
++  assert.equal(new Set(files).size, modules.length, 'Cinco entradas administrativas distintas');
++  return files;
++}
+diff --git a/apps/web/playwright.config.ts b/apps/web/playwright.config.ts
+index 3a7489a..1134844 100644
+--- a/apps/web/playwright.config.ts
++++ b/apps/web/playwright.config.ts
+@@ -42,7 +42,7 @@ export default defineConfig({
+       stderr: 'pipe',
+     },
+     {
+-      command: 'pnpm build --outDir dist-e2e && pnpm preview --outDir dist-e2e --port 4173 --strictPort',
++      command: 'pnpm build --outDir dist-e2e --manifest && pnpm preview --outDir dist-e2e --port 4173 --strictPort',
+       url: 'http://localhost:4173',
+       reuseExistingServer: false,
+       timeout: 180_000,
+diff --git a/docs/Arquitectura/adr/ADR-015.md b/docs/Arquitectura/adr/ADR-015.md
+index 49766dd..44ebd68 100644
+--- a/docs/Arquitectura/adr/ADR-015.md
++++ b/docs/Arquitectura/adr/ADR-015.md
+@@ -89,4 +89,4 @@ Regras:
+ - Não há interface para gerir admins: é intencional.
+ - O painel (`apps/web`) é desenvolvido em E11.6. Entrada online com GET `/admin/session` (204, sem conteúdo/cache), usando as mesmas verificações de autorização e limite de leitura; sem outbox administrativa nem dados administrativos persistidos. As restantes decisões deste ADR mantêm-se.
+ 
+-- Gate E11.6: a autorização de escrita é repetida dentro da transacção de decisão, sob lock da linha do administrador, antes do lock do post. Despromoção ou pedido de apagamento já confirmado implica 403 sem efeitos; uma decisão que adquiriu primeiro o lock pode terminar antes da alteração de papel. A autorização de leitura continua por pedido; não se revogam dados já entregues.
++- Gate E11.6: a autorização de escrita é repetida dentro da transacção de decisão, sob lock `FOR NO KEY UPDATE` da linha do administrador, antes do lock do post. O gate complementar restringe o lock à granularidade necessária: exclui a alteração de papel/estado e DELETE, mas permite `KEY SHARE` de uma FK (ex.: denúncia em curso), para evitar o ciclo de dois participantes previsto na revisão com `FOR UPDATE`; o teste determinístico correspondente faz parte do gate complementar. Despromoção ou pedido de apagamento já confirmado implica 403 sem efeitos; uma decisão que adquiriu primeiro o lock pode terminar antes da alteração de papel. A autorização de leitura continua por pedido; não se revogam dados já entregues.
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index 70bdd51..39ad884 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) em validação; Gate E11 pendente. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) a validar antes do fecho; Gate E11 pendente. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
+diff --git a/docs/registos/E11.6-gate-complementar.md b/docs/registos/E11.6-gate-complementar.md
+new file mode 100644
+index 0000000..60249c2
+--- /dev/null
++++ b/docs/registos/E11.6-gate-complementar.md
+@@ -0,0 +1,55 @@
++# Gate E11.6 — verificação complementar
++
++**Estado:** implementação preparada, execução local e aceitação pendentes. Baseline validada comunicada em 20/12/2026: 740/740 API, 62/62 E2E, 27/27 execuções críticas repetidas (três conjuntos de nove). Não se confundir esta intervenção com E11.6b (fila de revisão).
++
++## 1. Concorrência e granularidade de locks
++
++O primeiro gate revalidou a conta dentro da transacção de decisão, antes de bloquear a publicação. A revisão adicional encontrou um ciclo potencial: uma denúncia mantém o lock do post e a decisão mantém `FOR UPDATE` da conta do mesmo administrador, aguardando o post; a inserção da denúncia precisa de `KEY SHARE` por FK do denunciante, que conflita com `FOR UPDATE`. Não é um resultado observado em execução neste ambiente; é uma dependência prevista pela ordem e compatibilidade dos locks PostgreSQL.
++
++A decisão passa a usar `FOR NO KEY UPDATE` na **conta** (não no post). Este lock continua incompatível com alteração concorrente da role, `FOR UPDATE` da CLI/pedido de apagamento e DELETE da conta; permite `KEY SHARE` da FK. A autorização e os efeitos continuam na mesma transacção. Sem novos endpoints, retries de escrita, alterações aos limiares ou migrações.
++
++`test/services/admin-locks.test.ts`: cinco testes reais com três ligações independentes (PID confirmado), bloqueios controlados através de roster ou post e `pg_blocking_pids` como condição de avanço. O polling não define a ordem por tempo. `statement_timeout`, `lock_timeout`, prazo de observação e drenagem das promessas limitam falhas e evitam interferência com o TRUNCATE do teste seguinte. Executar exclusivamente em TEST, sem outra suite API concorrente.
++
++- Despromoção ganha primeiro: rejeição 403, sem efeitos sobre o post, denúncia, auditoria de post ou evento de post.
++- Pedido de apagamento ganha primeiro: mesma garantia.
++- Aprovação ganha primeiro: despromoção aguarda e só depois conclui.
++- Aprovação ganha primeiro: pedido de apagamento aguarda e só depois conclui.
++- Denúncia e aprovação pelo mesmo admin: preparar duas denúncias de doutrina elegíveis, executar a terceira via `reportsRepo.file` com limiares reais, observar a decisão bloqueada pelo post e concluir ambas sem ciclo FK. Confirmar as três denúncias resolvidas, uma decisão e um evento de post.
++
++Nos quatro primeiros cenários, o post é de outra conta para isolar autorização de efeitos da eliminação de conteúdos. Verificar também as suites existentes de concorrência de papéis, decisões e apagamento. Não é uma prova de ausência de todos os deadlocks, sobretudo combinações de três ou mais operações, purga física e outros caminhos de escrita. PostgreSQL pode abortar uma transacção; não repetir automaticamente uma decisão. Qualquer 40P01/timeout/falha de asserção nos cenários controlados impede fechar o gate.
++
++## 2. Benchmark da consulta agrupada
++
++Script `apps/api/scripts/benchmark-admin-report-groups.ts`. Liga-se apenas ao URL TEST fixo `127.0.0.1:5431/comunidade_test`; se `DATABASE_URL` existir com outro valor, recusa; confirma base e utilizador na ligação. Não corre migrações, não usa DEV/produção/E2E e não trunca/insere/apaga tabelas persistentes. Requer TEST já migrado. Uma ligação, transacção por cenário; `CREATE TEMP TABLE ... LIKE public... INCLUDING ALL ON COMMIT DROP`, sombra verificada por `to_regclass`, índices/colunas/checks copiados, FKs não copiadas. `ANALYZE` somente nas tabelas temporárias. Em falha, rollback e encerramento da ligação descartam os dados.
++
++| Cenário | Publicações | Denúncias | Distribuição |
++| --- | ---: | ---: | --- |
++| small | 100 | 1 000 | 10 por publicação |
++| medium | 1 000 | 10 000 | 10 por publicação |
++| large | 10 000 | 100 000 | 10 por publicação |
++| large-skewed | 10 000 | 100 000 | 10 009 numa publicação, 9 em cada uma das restantes |
++
++Cinco filtros (all/open/resolved_kept/resolved_removed/withdrawn), primeira e segunda página quando houver cursor; empates de data, grupos sem abertas, categorias variadas e estados raros. Verificação da cardinalidade, ordem, limites, contagens exactas contra oráculo JS da fixture, existência de cursor e IDs sem repetição. O logger captura o SQL e parâmetros da consulta **real** `adminRepo(tx).listReportGroupsPage`, não uma réplica manual; aquecimento e cinco EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) por combinação, mediana/mínimo/máximo e planos completos. O relatório inclui versão/configuração e SQL sintético. A saída JSON não contém credenciais ou dados reais.
++
++Executar a partir da raiz após suite API ou migrações TEST, sem outras suites em paralelo:
++
++```sh
++pnpm --filter @comunidade/api exec tsx scripts/benchmark-admin-report-groups.ts > benchmark-E11.6.json
++```
++
++Rever mediana/máximo por dimensão, filtro e página, joins, linhas removidas, estimativas, loops, sorts/hashes com spill, blocos locais/temporários e crescimento de custo. Proposta de orçamento inicial **não vinculativa** para cenário grande: mediana SQL aquecida até 250 ms e máximo observado até 500 ms; rever à luz dos recursos locais e dos planos antes de aceitar ou optimizar. Não inventar valores nem confundir cinco amostras com p95/p99. Tabelas TEMP impedem medir exactamente cache partilhada, paralelismo, contenção, bloat, FKs, consultas auxiliares de utilizadores, serialização, HTTP ou latência de produção. Se os planos forem preocupantes, investigar em clone descartável representativo antes de alterar índices. Sem benchmark executado nesta entrega.
++
++## 3. Lazy loading no build e no browser
++
++O preview E2E de produção passa a gerar `.vite/manifest.json` com `--manifest`. `admin-bundles.ts` verifica o grafo transitivo de imports estáticos e dinâmicos a partir de `index.html`: os cinco módulos (layout, revisão, detalhe, denúncias e auditoria) devem ser entradas dinâmicas alcançáveis, em cinco ficheiros distintos, ausentes do fecho estático e existentes em disco. A guarda administrativa e utilitários comuns podem permanecer no bundle inicial. Não é necessário alterar a árvore de rotas.
++
++Novo E2E `admin gate: bundles reais e execução lazy apenas após autorização`: cobertura JS real do Chromium (independente dos pedidos de precache), acesso anónimo e irmão recusados, admin no Perfil, resposta 204 real retida, confirmação de ausência dos cinco módulos antes de autorização e execução dos cinco após autorização e navegação. Cria motivo privado sintético após build, confirma leitura no detalhe, service worker activo, ausência de URL administrativa e marcador nos corpos textuais da Cache Storage, outbox vazia. A cobertura e o manifesto não são uma prova formal de ausência de todo o conteúdo privado; os testes anteriores cobrem DOM/IndexedDB/localStorage e resposta tardia. O precache de JS estático é permitido. O verificador do manifesto foi ensaiado com fixture sintética válida e quatro casos negativos (import estático transitivo, chunks fundidos, módulo inalcançável, ficheiro ausente); este ensaio não equivale a verificar o build real.
++
++## 4. Sequência e critérios de fecho
++
++1. API typecheck/lint/build; novos locks 5/5, repetidos em três execuções independentes (15/15); regressões de serviço, rotas, papéis e apagamento; API completa 745/745 (59 ficheiros).
++2. Benchmark TEST: relatório JSON completo e análise dos planos/latências; não executar em paralelo com suites. Aceitar orçamento medido ou documentar medida correctiva antes do fecho.
++3. Web typecheck/lint/build; novo E2E bundles 1/1; admin 11/11; E2E completo 63/63. Repetir o cenário de bundles e os três críticos anteriores com `--repeat-each=3 --workers=1`: 12/12. Confirmar que o preview foi realmente construído com manifesto.
++4. Registar resultados efectivos e aceitar riscos remanescentes; manter gate aberto se algum teste falhar, se os locks não forem observados, se houver regressão de isolamento ou se o desempenho exigir investigação.
++
++Pendências anteriores mantidas: ausência de snapshot de paginação, referências nulas após purga, identidade de operador CLI ausente, resultado de pedido incerto pode estar em curso, duplicação visual transitória E10 e preview remoto. Não foi executado PostgreSQL, pnpm, Docker ou Playwright no ambiente de preparação. Não confundir sintaxe e `git apply --check` com validação de runtime.
+diff --git a/docs/registos/E11.6-gate.md b/docs/registos/E11.6-gate.md
+index 719f5af..2181c43 100644
+--- a/docs/registos/E11.6-gate.md
++++ b/docs/registos/E11.6-gate.md
+@@ -1,6 +1,6 @@
+ # Gate E11.6 — Segurança e regressão administrativa
+ 
+-Estado: revisão estática e correcção preparadas; execução local pendente. Baseline comunicada em 20/12/2026: 738/738 API (58 ficheiros), 34/34 rotas admin, 61/61 E2E, 9/9 admin; auditoria isolada 1/1 em cada suite.
++Estado: regressão local da primeira correcção validada; gate aberto para verificação complementar. Baseline comunicada em 20/12/2026: 738/738 API (58 ficheiros), 34/34 rotas admin, 61/61 E2E, 9/9 admin; auditoria isolada 1/1 em cada suite.
+ 
+ ## G1/G3 — autorização e concorrência
+ 
+@@ -17,3 +17,7 @@ Reutilizar os testes de ciclo de moderação E11.6c, grupos E11.6d, auditoria E1
+ ## Pendências explícitas
+ 
+ Benchmark da agregação não executado; avaliar EXPLAIN (ANALYZE, BUFFERS) em TEST com volumes representativos, nunca DEV/produção, e documentar cardinalidades/latências antes de decidir optimizações. Sem snapshot de paginação; referências históricas nulas após purga; operador CLI não identificado; pedido incerto pode ainda estar em curso; duplicação visual transitória E10 e preview remoto continuam registados. Sem novas funcionalidades pós-MVP. Não houve execução de pnpm/Docker/Playwright no ambiente de preparação. Gate E11.6 permanece aberto até validação e revisão das pendências.
++
++## Resultados locais comunicados após a primeira correcção (20/12/2026)
++
++Backend: 2/2 novos, 21/21 serviço, 34/34 rotas, 740/740 suite (58 ficheiros). Frontend: 1/1 isolamento, 10/10 admin, 62/62 suite. Conjunto crítico de nove execuções repetido três vezes: 9/9 + 9/9 + 9/9 = 27/27, sem falha observada. São resultados reais comunicados pelo responsável local, não testes executados no ambiente de preparação. A regressão passou; o fecho do gate depende ainda da [verificação complementar](E11.6-gate-complementar.md).
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 51cbe04..350316e 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -65,4 +65,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.6c | [Aprovação e rejeição](E11.6c-decisoes-moderacao.md) | Validada |
+ | E11.6d | [Gestão administrativa das denúncias](E11.6d-gestao-denuncias.md) | Validada — 737 API / 60 E2E |
+ | E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | Validada (738 API, 61 E2E) |
+-| Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | A validar |
++| Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | Regressão validada (740 API / 62 E2E / 27 repetidos); fecho pendente |
++| Gate E11.6 complementar | [Concorrência, benchmark e bundles](E11.6-gate-complementar.md) | A validar |

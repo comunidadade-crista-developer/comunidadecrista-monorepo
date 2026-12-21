@@ -214,9 +214,11 @@ async function decide(
     // A autorização do middleware pode ter ficado desactualizada enquanto o
     // pedido aguardava. Serializar a decisão com alterações à conta (CLI e
     // apagamento), adquirindo o lock do utilizador antes do lock do post.
+    // NO KEY UPDATE continua a excluir mudanças de role/estado e DELETE, mas
+    // permite o KEY SHARE de uma FK (ex.: denúncia em curso pelo mesmo admin).
     const [actor] = await tx.select({ role: users.role, deletedAt: users.deletedAt,
       deletionRequestedAt: users.deletionRequestedAt }).from(users)
-      .where(eq(users.id, adminId)).for("update").limit(1);
+      .where(eq(users.id, adminId)).for("no key update").limit(1);
     if (!actor || actor.role !== "admin" || actor.deletedAt || actor.deletionRequestedAt) {
       return fail({ code: "forbidden", status: 403 });
     }
