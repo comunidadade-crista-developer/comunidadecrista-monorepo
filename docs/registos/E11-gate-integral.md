@@ -1,0 +1,23 @@
+# Gate E11 — validação integral
+
+**Estado:** etapa A preparada; gate integral aberto. Baseline local: 745/745 API (59 ficheiros), 63/63 E2E, 808 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+
+## Etapa A — qualidade das ferramentas
+
+O erro da cobertura JS evidenciou que o tsconfig web não inclui os testes. Novo `tsconfig.e2e.json` estende o tsconfig web, conserva strict, noUncheckedIndexedAccess e noUnused*, acrescenta tipos Node e inclui todos os testes/helpers e playwright.config.ts. Imports transitivos também são verificados. Não acrescenta dependências nem altera o runtime. Comando `pnpm --filter @comunidade/web typecheck:e2e`. Executar após shared build. Não se presume que a suite compile: o ambiente de preparação não tem pnpm nem node_modules. Corrigir os diagnósticos reais sem silenciar o compilador. Integrar na CI após validação local; não activar um gate CI ainda não validado. Não alterar a configuração normal de build.
+
+## Revisão inicial e pendências da etapa B
+
+- Autenticação: `useAuth.bootstrap` escreve os tokens após o refresh sem o compare-and-set que `api/client.ts` usa em `ensureRefreshed`; também limpa tokens incondicionalmente no catch. Investigar resposta tardia e concorrência entre separadores/sessões. `BootstrapGate` restringe o acesso durante bootstrap no mesmo separador, mas não resolve por si só a concorrência entre separadores. Não se declara exploração confirmada. Preparar testes com resposta retida e mudança de sessão antes de corrigir.
+- Sincronização: `outboxRecovery.ts` recupera operações syncing sob Web Locks por proprietário; `usePendingPosts.ts` distingue pendentes locais, `createdPostEffect.ts` deduplica por ID confirmado. O intervalo E10 entre commit remoto e reconciliação continua possível: não deduplicar por título ou conteúdo. Investigar identidade estável e custo de alteração do contrato, sem alterar o protocolo sem evidência e decisão.
+- Administração: `api/admin.ts` verifica proprietário e ligação antes/depois da consulta, no-store; as garantias de runtime foram testadas no gate anterior. Não modificar nesta etapa.
+- Rever integralmente conta, perfil, suporte, contribuição, caches, PWA, dependências e fronteiras API na etapa B. Não considerar estas áreas novamente validadas só por inspecção parcial.
+
+## Validação e fecho
+
+1. Shared build, typecheck aplicação e E2E. Corrigir erros e repetir; verificar lint/build e integrar typecheck E2E na CI após verde.
+2. Investigar e testar as corridas de sessão e sincronização; rever ADRs e privacidade, executar regressões específicas e suites integrais. Não alterar DEV/produção; TEST e E2E separados.
+3. Executar auditoria de dependências e registar resultados reais; distinguir achados de riscos aceites. Preview remoto continua pendente antes da entrega.
+4. Consolidar evidências e aceitar limitações antes de fechar E11. E12 não iniciada.
+
+Nenhum código de produção foi alterado nesta etapa A. Não foram executados typecheck integral, lint, build, PostgreSQL ou Playwright no ambiente de preparação.

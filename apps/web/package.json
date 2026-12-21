@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "typecheck:e2e": "tsc --project tsconfig.e2e.json --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "echo 'no unit tests yet' && exit 0",
     "test:ci": "echo 'no unit tests yet' && exit 0",

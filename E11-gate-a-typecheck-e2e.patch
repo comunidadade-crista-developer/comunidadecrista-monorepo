@@ -1,0 +1,114 @@
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 8c612af..819725d 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -8,6 +8,7 @@
+     "build": "tsc --noEmit && vite build",
+     "preview": "vite preview",
+     "typecheck": "tsc --noEmit",
++    "typecheck:e2e": "tsc --project tsconfig.e2e.json --noEmit",
+     "lint": "eslint src --max-warnings 0",
+     "test": "echo 'no unit tests yet' && exit 0",
+     "test:ci": "echo 'no unit tests yet' && exit 0",
+diff --git a/apps/web/tsconfig.e2e.json b/apps/web/tsconfig.e2e.json
+new file mode 100644
+index 0000000..cdafe8f
+--- /dev/null
++++ b/apps/web/tsconfig.e2e.json
+@@ -0,0 +1,7 @@
++{
++  "extends": "./tsconfig.json",
++  "compilerOptions": {
++    "types": ["node", "vite/client"]
++  },
++  "include": ["e2e/**/*.ts", "playwright.config.ts"]
++}
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index 39ad884..e80cfd4 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) a validar antes do fecho; Gate E11 pendente. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) validada (745/745 API, 63/63 E2E, 24/24 críticos complementares, 20/20 locks, benchmark aceite); [Gate E11](registos/E11-gate-integral.md) em curso. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
+diff --git a/docs/registos/E11-gate-integral.md b/docs/registos/E11-gate-integral.md
+new file mode 100644
+index 0000000..0022510
+--- /dev/null
++++ b/docs/registos/E11-gate-integral.md
+@@ -0,0 +1,23 @@
++# Gate E11 — validação integral
++
++**Estado:** etapa A preparada; gate integral aberto. Baseline local: 745/745 API (59 ficheiros), 63/63 E2E, 808 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
++
++## Etapa A — qualidade das ferramentas
++
++O erro da cobertura JS evidenciou que o tsconfig web não inclui os testes. Novo `tsconfig.e2e.json` estende o tsconfig web, conserva strict, noUncheckedIndexedAccess e noUnused*, acrescenta tipos Node e inclui todos os testes/helpers e playwright.config.ts. Imports transitivos também são verificados. Não acrescenta dependências nem altera o runtime. Comando `pnpm --filter @comunidade/web typecheck:e2e`. Executar após shared build. Não se presume que a suite compile: o ambiente de preparação não tem pnpm nem node_modules. Corrigir os diagnósticos reais sem silenciar o compilador. Integrar na CI após validação local; não activar um gate CI ainda não validado. Não alterar a configuração normal de build.
++
++## Revisão inicial e pendências da etapa B
++
++- Autenticação: `useAuth.bootstrap` escreve os tokens após o refresh sem o compare-and-set que `api/client.ts` usa em `ensureRefreshed`; também limpa tokens incondicionalmente no catch. Investigar resposta tardia e concorrência entre separadores/sessões. `BootstrapGate` restringe o acesso durante bootstrap no mesmo separador, mas não resolve por si só a concorrência entre separadores. Não se declara exploração confirmada. Preparar testes com resposta retida e mudança de sessão antes de corrigir.
++- Sincronização: `outboxRecovery.ts` recupera operações syncing sob Web Locks por proprietário; `usePendingPosts.ts` distingue pendentes locais, `createdPostEffect.ts` deduplica por ID confirmado. O intervalo E10 entre commit remoto e reconciliação continua possível: não deduplicar por título ou conteúdo. Investigar identidade estável e custo de alteração do contrato, sem alterar o protocolo sem evidência e decisão.
++- Administração: `api/admin.ts` verifica proprietário e ligação antes/depois da consulta, no-store; as garantias de runtime foram testadas no gate anterior. Não modificar nesta etapa.
++- Rever integralmente conta, perfil, suporte, contribuição, caches, PWA, dependências e fronteiras API na etapa B. Não considerar estas áreas novamente validadas só por inspecção parcial.
++
++## Validação e fecho
++
++1. Shared build, typecheck aplicação e E2E. Corrigir erros e repetir; verificar lint/build e integrar typecheck E2E na CI após verde.
++2. Investigar e testar as corridas de sessão e sincronização; rever ADRs e privacidade, executar regressões específicas e suites integrais. Não alterar DEV/produção; TEST e E2E separados.
++3. Executar auditoria de dependências e registar resultados reais; distinguir achados de riscos aceites. Preview remoto continua pendente antes da entrega.
++4. Consolidar evidências e aceitar limitações antes de fechar E11. E12 não iniciada.
++
++Nenhum código de produção foi alterado nesta etapa A. Não foram executados typecheck integral, lint, build, PostgreSQL ou Playwright no ambiente de preparação.
+diff --git a/docs/registos/E11.6-gate-complementar.md b/docs/registos/E11.6-gate-complementar.md
+index f2ede7f..ee1a0f1 100644
+--- a/docs/registos/E11.6-gate-complementar.md
++++ b/docs/registos/E11.6-gate-complementar.md
+@@ -1,6 +1,6 @@
+ # Gate E11.6 — verificação complementar
+ 
+-**Estado:** implementação preparada, execução local e aceitação pendentes. Baseline validada comunicada em 20/12/2026: 740/740 API, 62/62 E2E, 27/27 execuções críticas repetidas (três conjuntos de nove). Não se confundir esta intervenção com E11.6b (fila de revisão).
++**Estado:** validado localmente; fecho aceite no Gate E11. Baseline validada comunicada em 20/12/2026: 740/740 API, 62/62 E2E, 27/27 execuções críticas repetidas (três conjuntos de nove). Não se confundir esta intervenção com E11.6b (fila de revisão).
+ 
+ ## 1. Concorrência e granularidade de locks
+ 
+@@ -70,3 +70,9 @@ Todos os planos usam seq scan, hash join, agregação hash e sort em memória (t
+ 
+ - Frontend: o teste de bundles chegou ao detalhe após passar manifesto e asserções anteriores, mas falhou ao interpretar a cobertura JS como cobertura CSS (ranges/start/end). Corrigido para a forma V8 functions[].ranges[] (count > 0, endOffset > startOffset), inferindo o tipo da API Playwright. Mantidas todas as asserções negativas, a igualdade dos cinco caminhos executados e a verificação posterior de Cache Storage/outbox. O tsconfig web exclui e2e; typecheck do package não detectava esta incompatibilidade. Ainda não se considera validada a cobertura positiva nem as asserções posteriores. A cobertura pode reiniciar em navegações completas apesar de resetOnNavigation:false; o percurso autorizado é SPA.
+ - Pendente: repetir teste específico, admin 11/11, quatro cenários críticos repetidos 12/12 e suite 63/63. Não é necessário repetir API ou benchmark por esta correcção exclusiva de teste/documentação. Gate aberto.
++
++## 6. Fecho — validação local e aceitação
++
++Após a correcção de cobertura: 1/1 bundles, 11/11 administrativos, duas execuções de 12/12 críticos (24/24) e 63/63 E2E. Com 745/745 API, são 808 testes nas suites integrais. Somam-se 27/27 críticos do gate inicial e 20/20 locks (incluindo a execução inicial), total de 71/71 execuções críticas seleccionadas, sem somar novamente às suites integrais. Resultados comunicados pelo responsável local.
++
++Aceites para o MVP os orçamentos controlados de 250 ms de mediana e 500 ms de máximo, mantendo SQL e índices. Permanecem as limitações documentadas: carga real, concorrência não exaustiva, paginação sem snapshot, purga de referências, operador CLI, reconciliação de resultado incerto, duplicação visual transitória E10 e preview remoto. O typecheck E2E transita para o Gate E11. Não se declara capacidade de produção nem ausência absoluta de falhas.
+diff --git a/docs/registos/E11.6-gate.md b/docs/registos/E11.6-gate.md
+index 2181c43..3c265d6 100644
+--- a/docs/registos/E11.6-gate.md
++++ b/docs/registos/E11.6-gate.md
+@@ -21,3 +21,7 @@ Benchmark da agregação não executado; avaliar EXPLAIN (ANALYZE, BUFFERS) em T
+ ## Resultados locais comunicados após a primeira correcção (20/12/2026)
+ 
+ Backend: 2/2 novos, 21/21 serviço, 34/34 rotas, 740/740 suite (58 ficheiros). Frontend: 1/1 isolamento, 10/10 admin, 62/62 suite. Conjunto crítico de nove execuções repetido três vezes: 9/9 + 9/9 + 9/9 = 27/27, sem falha observada. São resultados reais comunicados pelo responsável local, não testes executados no ambiente de preparação. A regressão passou; o fecho do gate depende ainda da [verificação complementar](E11.6-gate-complementar.md).
++
++## Fecho
++
++Verificação complementar validada e riscos residuais aceites para o MVP conforme [registo complementar](E11.6-gate-complementar.md). Baseline do Gate E11: 745 API / 63 E2E. Preview remoto continua pendente antes da entrega.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 350316e..0c2dcf9 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -65,5 +65,6 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.6c | [Aprovação e rejeição](E11.6c-decisoes-moderacao.md) | Validada |
+ | E11.6d | [Gestão administrativa das denúncias](E11.6d-gestao-denuncias.md) | Validada — 737 API / 60 E2E |
+ | E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | Validada (738 API, 61 E2E) |
+-| Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | Regressão validada (740 API / 62 E2E / 27 repetidos); fecho pendente |
+-| Gate E11.6 complementar | [Concorrência, benchmark e bundles](E11.6-gate-complementar.md) | A validar |
++| Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | Validado (740 API / 62 E2E / 27 repetidos) |
++| Gate E11.6 complementar | [Concorrência, benchmark e bundles](E11.6-gate-complementar.md) | Validado (745 API / 63 E2E) |
++| Gate E11 | [Validação integral — etapa A](E11-gate-integral.md) | Em validação |
