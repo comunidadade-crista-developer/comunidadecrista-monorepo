@@ -634,7 +634,7 @@ test('admin gate: bundles reais e execução lazy apenas após autorização', a
   const nav = page.getByRole('navigation', { name: 'Navegação administrativa' });
   // Cobertura JS do Chromium, não pedidos de rede: a PWA pode precachear
   // os ficheiros estáticos sem executar os módulos administrativos.
-  const adminScripts = (entries: { url: string; ranges: { start: number; end: number }[] }[]) =>
+  const adminScripts = (entries: Awaited<ReturnType<typeof page.coverage.stopJSCoverage>>) =>
     entries.filter(entry => URL.canParse(entry.url) && paths.includes(new URL(entry.url).pathname));
   await page.coverage.startJSCoverage({ resetOnNavigation: false });
   await page.goto('/login');
@@ -695,7 +695,8 @@ test('admin gate: bundles reais e execução lazy apenas após autorização', a
   await entry.getByRole('link', { name: 'Consultar publicação' }).click();
   await expect(page.getByTestId('admin-post-detail')).toBeVisible();
   const evaluated = new Set(adminScripts(await page.coverage.stopJSCoverage())
-    .filter(entry => entry.ranges.some(range => range.end > range.start))
+    .filter(entry => entry.functions.some(fn => fn.ranges.some(range =>
+      range.count > 0 && range.endOffset > range.startOffset)))
     .map(entry => new URL(entry.url).pathname));
   expect([...evaluated].sort(), 'Módulos executados no percurso autorizado').toEqual([...paths].sort());
   await expect(page.getByText(marker, { exact: true })).toBeVisible();

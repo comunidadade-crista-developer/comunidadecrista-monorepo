@@ -1,0 +1,48 @@
+diff --git a/apps/web/e2e/admin-access.spec.ts b/apps/web/e2e/admin-access.spec.ts
+index 77a0d84..2b5b3fa 100644
+--- a/apps/web/e2e/admin-access.spec.ts
++++ b/apps/web/e2e/admin-access.spec.ts
+@@ -634,7 +634,7 @@ test('admin gate: bundles reais e execução lazy apenas após autorização', a
+   const nav = page.getByRole('navigation', { name: 'Navegação administrativa' });
+   // Cobertura JS do Chromium, não pedidos de rede: a PWA pode precachear
+   // os ficheiros estáticos sem executar os módulos administrativos.
+-  const adminScripts = (entries: { url: string; ranges: { start: number; end: number }[] }[]) =>
++  const adminScripts = (entries: Awaited<ReturnType<typeof page.coverage.stopJSCoverage>>) =>
+     entries.filter(entry => URL.canParse(entry.url) && paths.includes(new URL(entry.url).pathname));
+   await page.coverage.startJSCoverage({ resetOnNavigation: false });
+   await page.goto('/login');
+@@ -695,7 +695,8 @@ test('admin gate: bundles reais e execução lazy apenas após autorização', a
+   await entry.getByRole('link', { name: 'Consultar publicação' }).click();
+   await expect(page.getByTestId('admin-post-detail')).toBeVisible();
+   const evaluated = new Set(adminScripts(await page.coverage.stopJSCoverage())
+-    .filter(entry => entry.ranges.some(range => range.end > range.start))
++    .filter(entry => entry.functions.some(fn => fn.ranges.some(range =>
++      range.count > 0 && range.endOffset > range.startOffset)))
+     .map(entry => new URL(entry.url).pathname));
+   expect([...evaluated].sort(), 'Módulos executados no percurso autorizado').toEqual([...paths].sort());
+   await expect(page.getByText(marker, { exact: true })).toBeVisible();
+diff --git a/docs/registos/E11.6-gate-complementar.md b/docs/registos/E11.6-gate-complementar.md
+index 60249c2..f2ede7f 100644
+--- a/docs/registos/E11.6-gate-complementar.md
++++ b/docs/registos/E11.6-gate-complementar.md
+@@ -53,3 +53,20 @@ Novo E2E `admin gate: bundles reais e execução lazy apenas após autorização
+ 4. Registar resultados efectivos e aceitar riscos remanescentes; manter gate aberto se algum teste falhar, se os locks não forem observados, se houver regressão de isolamento ou se o desempenho exigir investigação.
+ 
+ Pendências anteriores mantidas: ausência de snapshot de paginação, referências nulas após purga, identidade de operador CLI ausente, resultado de pedido incerto pode estar em curso, duplicação visual transitória E10 e preview remoto. Não foi executado PostgreSQL, pnpm, Docker ou Playwright no ambiente de preparação. Não confundir sintaxe e `git apply --check` com validação de runtime.
++
++## 5. Evidência de 21/12/2026 — backend e benchmark; frontend ainda aberto
++
++- Locks: 5/5 iniciais e 15/15 em três repetições independentes (20/20); regressões específicas 94/94; suite API 745/745 em 59 ficheiros. Sem deadlock observado nos cenários testados; não constitui prova exaustiva.
++- Benchmark TEST (PostgreSQL 17.12, work_mem 4 MB, temp_buffers 8 MB, shared_buffers 128 MB): 39 combinações, 195 planos medidos após aquecimento. Os mínimos, medianas e máximos publicados coincidem com os tempos dos planos.
++
++| Cenário | Intervalo das medianas (ms) | Máximo observado (ms) |
++|---|---:|---:|
++| small | 1.033–2.577 | 2.871 |
++| medium | 7.976–10.936 | 11.147 |
++| large | 101.665–154.901 | 249.956 |
++| large-skewed | 94.026–135.759 | 163.939 |
++
++Todos os planos usam seq scan, hash join, agregação hash e sort em memória (top-N, excepto 5 quicksort no cenário pequeno). Nenhum spill para ficheiros temporários; pico da memória reportada por nó hash de 3217 kB. Nos cenários grandes há leituras de buffers locais, não equivalentes a leituras físicas do disco. O filtro open/página 1 no cenário large teve o maior máximo (249.956 ms). Os dois orçamentos preliminares (250 ms mediana e 500 ms máximo) foram respeitados em todas as combinações. Recomenda-se manter SQL e índices actuais para o MVP, sujeito a aceitação e reavaliação com dados representativos. Não é benchmark HTTP, nem de carga concorrente, nem percentis de produção. A referência é o relatório local benchmark-E11.6.json de 21/12/2026, não incluído neste patch.
++
++- Frontend: o teste de bundles chegou ao detalhe após passar manifesto e asserções anteriores, mas falhou ao interpretar a cobertura JS como cobertura CSS (ranges/start/end). Corrigido para a forma V8 functions[].ranges[] (count > 0, endOffset > startOffset), inferindo o tipo da API Playwright. Mantidas todas as asserções negativas, a igualdade dos cinco caminhos executados e a verificação posterior de Cache Storage/outbox. O tsconfig web exclui e2e; typecheck do package não detectava esta incompatibilidade. Ainda não se considera validada a cobertura positiva nem as asserções posteriores. A cobertura pode reiniciar em navegações completas apesar de resetOnNavigation:false; o percurso autorizado é SPA.
++- Pendente: repetir teste específico, admin 11/11, quatro cenários críticos repetidos 12/12 e suite 63/63. Não é necessário repetir API ou benchmark por esta correcção exclusiva de teste/documentação. Gate aberto.
