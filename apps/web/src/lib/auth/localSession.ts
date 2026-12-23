@@ -1,11 +1,13 @@
-import { authCache } from './authCache';
 import { useAuthStore } from '../stores/authStore';
 import { useComposerStore } from '../stores/composerStore';
 import { useTransientAuthStore } from '../stores/transientAuthStore';
+import { syncManager } from '../sync/syncManager';
+import { tokenStorage } from './tokenStorage';
 
-/** Limpa só a sessão e o estado transitório, nunca outbox ou progresso. */
+/** Limpa apenas este separador, nunca as credenciais de outro nem os dados offline. */
 export function clearLocalAuthState() {
-  authCache.clear();
+  tokenStorage.bind(null);
+  syncManager.stop();
   useComposerStore.getState().close();
   useTransientAuthStore.getState().setPendingRecoveryCode(null);
   useAuthStore.getState().clear();

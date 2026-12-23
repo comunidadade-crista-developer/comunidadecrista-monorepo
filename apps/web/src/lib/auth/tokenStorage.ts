@@ -1,60 +1,49 @@
-/**
- * Abstracção sobre o armazenamento de tokens.
- *
- * MVP: localStorage. Trade-off documentado em ADR (XSS-readível, mas refresh
- * rotativo + detecção de reuso do servidor são a mitigação principal).
- *
- * Pós-MVP: substituir por IndexedDB cifrado com WebCrypto, sem mudar callers.
- */
-export interface TokenStorage {
-  getAccess(): Promise<string | null>;
-  setAccess(token: string | null): Promise<void>;
-  getRefresh(): Promise<string | null>;
-  setRefresh(token: string | null): Promise<void>;
-  clear(): Promise<void>;
-  takeRefreshAndClear(): string | null;
-  commitRefresh(expected: string, access: string, refresh: string): boolean;
-  clearIfRefreshMatches(expected: string | null): boolean;
-}
+/** Credenciais partilhadas; todas as escritas cooperantes usam o mesmo Web Lock. */
+import { authCache } from './authCache';
+import type { UserPublic } from '@comunidade/shared';
 
 const ACCESS_KEY = 'cc:access';
 const REFRESH_KEY = 'cc:refresh';
+export const SESSION_KEY = 'cc:session';
+let bound: string | null = null;
 
-export const tokenStorage: TokenStorage = {
-  async getAccess() {
-    return localStorage.getItem(ACCESS_KEY);
+export function withSessionWrite<T>(work: () => T): Promise<T> {
+  if (!navigator.locks) return Promise.reject(new Error('Sessões requerem Web Locks.'));
+  return navigator.locks.request('comunidade-crista:session:write', work);
+}
+
+export const tokenStorage = {
+  bound: () => bound,
+  bind(id: string | null) { bound = id; },
+  /** Ler o par sob o lock de escrita, nunca através de duas operações assíncronas. */
+  read() { return { access: localStorage.getItem(ACCESS_KEY), refresh: localStorage.getItem(REFRESH_KEY) }; },
+  matches(id: string | null) { return localStorage.getItem(SESSION_KEY) === id; },
+  // Migração da sessão existente, dentro do lock de escrita.
+  initialise() {
+    if (!localStorage.getItem(SESSION_KEY)) localStorage.setItem(SESSION_KEY, crypto.randomUUID());
+    return localStorage.getItem(SESSION_KEY)!;
   },
-  async setAccess(token) {
-    if (token) localStorage.setItem(ACCESS_KEY, token);
-    else localStorage.removeItem(ACCESS_KEY);
-  },
-  async getRefresh() {
-    return localStorage.getItem(REFRESH_KEY);
-  },
-  async setRefresh(token) {
-    if (token) localStorage.setItem(REFRESH_KEY, token);
-    else localStorage.removeItem(REFRESH_KEY);
-  },
-  commitRefresh(expected, access, refresh) {
-    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
+  replace(access: string, refresh: string, user: UserPublic) {
+    const id = crypto.randomUUID();
+    localStorage.setItem(SESSION_KEY, id);
     localStorage.setItem(ACCESS_KEY, access);
     localStorage.setItem(REFRESH_KEY, refresh);
-    return true;
+    authCache.set(user);
+    bound = id;
+    return id;
   },
-  clearIfRefreshMatches(expected) {
-    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    return true;
+  commitRefresh(access: string, refresh: string) {
+    localStorage.setItem(ACCESS_KEY, access);
+    localStorage.setItem(REFRESH_KEY, refresh);
   },
-  takeRefreshAndClear() {
+  // A geração muda mesmo quando já não existem credenciais.
+  clear() {
     const refresh = localStorage.getItem(REFRESH_KEY);
+    localStorage.setItem(SESSION_KEY, crypto.randomUUID());
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    authCache.clear();
+    bound = null;
     return refresh;
-  },
-  async clear() {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
   },
 };

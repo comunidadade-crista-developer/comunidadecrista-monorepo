@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useOnline } from '@/lib/hooks/useOnline';
 import { accessTokenSubject, getActiveOwnerId } from '@/lib/auth/sessionOwner';
+import { tokenStorage, withSessionWrite } from '@/lib/auth/tokenStorage';
 import { authCache } from '@/lib/auth/authCache';
 import { useAuthStore } from '@/lib/stores/authStore';
 import { AdminQueryScope } from './AdminQueryScope';
@@ -18,7 +19,7 @@ export function AdminAccess({ children }: { children: ReactNode }) {
   if (status === 'unauthenticated') return <Navigate to="/login" replace />;
   if (!user || !isAdmin) return <Navigate to="/home" replace />;
   if (!online) return <AccessMessage message="Administração indisponível offline. Restabelece a ligação para continuar." />;
-  return <VerifyAccess key={user.id} ownerId={user.id}>{children}</VerifyAccess>;
+  return <VerifyAccess key={tokenStorage.bound()} ownerId={user.id} session={tokenStorage.bound()}>{children}</VerifyAccess>;
 }
 
 function AccessMessage({ message, retry }: { message: string; retry?: () => void }) {
@@ -30,23 +31,26 @@ function AccessMessage({ message, retry }: { message: string; retry?: () => void
   </main>;
 }
 
-function VerifyAccess({ ownerId, children }: { ownerId: string; children: ReactNode }) {
+function VerifyAccess({ ownerId, session, children }: { ownerId: string; session: string | null; children: ReactNode }) {
   const [access, setAccess] = useState<Access>('checking');
   const [attempt, setAttempt] = useState(0);
   const denied = useRef(false);
   const denyAccess = useCallback((error: ApiError) => {
-    if (getActiveOwnerId() !== ownerId) return;
+    if (!session || tokenStorage.bound() !== session || getActiveOwnerId() !== ownerId) return;
     denied.current = true;
     setAccess('forbidden');
     if (error.status === 403) {
-      const state = useAuthStore.getState();
-      if (state.user?.id === ownerId) {
-        const user = { ...state.user, role: 'user' as const };
-        authCache.set(user);
-        state.setAuthenticated(user, state.accessToken ?? '');
-      }
+      void withSessionWrite(() => {
+        if (tokenStorage.bound() !== session || !tokenStorage.matches(session) || getActiveOwnerId() !== ownerId) return;
+        const state = useAuthStore.getState();
+        if (state.user?.id === ownerId) {
+          const user = { ...state.user, role: 'user' as const };
+          authCache.set(user);
+          state.setAuthenticated(user, state.accessToken ?? '');
+        }
+      }).catch(() => {});
     }
-  }, [ownerId]);
+  }, [ownerId, session]);
   useEffect(() => {
     let disposed = false;
     let active: AbortController | undefined;

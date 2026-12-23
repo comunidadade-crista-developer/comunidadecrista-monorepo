@@ -1,0 +1,1209 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 77eb886..a8b6bd9 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -75,6 +75,9 @@ jobs:
+       - name: Typecheck
+         run: pnpm typecheck
+ 
++      - name: Typecheck E2E
++        run: pnpm --filter @comunidade/web typecheck:e2e
++
+       - name: Migrações em sincronia com o schema
+         run: |
+           pnpm --filter @comunidade/api exec drizzle-kit check
+diff --git a/apps/api/src/repositories/users.ts b/apps/api/src/repositories/users.ts
+index a9d93e0..e3e20ff 100644
+--- a/apps/api/src/repositories/users.ts
++++ b/apps/api/src/repositories/users.ts
+@@ -248,6 +248,24 @@ export function refreshTokensRepo(db: Database) {
+       });
+     },
+ 
++    /** Logout serializado com a rotação, incluindo credenciais já rodadas. */
++    async logoutByHash(tokenHash: string): Promise<void> {
++      await db.transaction(async (tx) => {
++        const [candidate] = await tx.select({ userId: refreshTokens.userId })
++          .from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
++        if (!candidate) return;
++        const [account] = await tx.select({ id: users.id }).from(users)
++          .where(eq(users.id, candidate.userId)).for("update").limit(1);
++        if (!account) return;
++        const [row] = await tx.select().from(refreshTokens)
++          .where(eq(refreshTokens.tokenHash, tokenHash)).for("update").limit(1);
++        const now = new Date();
++        if (!row || row.expiresAt <= now) return;
++        await tx.update(refreshTokens).set({ revokedAt: now })
++          .where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
++      });
++    },
++
+     async revoke(id: string): Promise<void> {
+       await db
+         .update(refreshTokens)
+diff --git a/apps/api/src/routes/auth.ts b/apps/api/src/routes/auth.ts
+index d70e96d..48cc7ac 100644
+--- a/apps/api/src/routes/auth.ts
++++ b/apps/api/src/routes/auth.ts
+@@ -292,10 +292,7 @@ export async function authRoutes(
+     { schema: { body: LogoutRequest } },
+     async (request, reply) => {
+       const hash = hashRefreshToken(request.body.refreshToken);
+-      const record = await tokens.findActiveByHash(hash);
+-      // Termina a sessão inteira (a família): inclui os tokens irmãos que a tolerância possa ter
+-      // criado, para um logout num separador não deixar outro token vivo.
+-      if (record) await tokens.revokeFamily(record.familyId);
++      await tokens.logoutByHash(hash);
+       return reply.code(200).send({ ok: true });
+     },
+   );
+diff --git a/apps/api/test/repositories/session-locks.test.ts b/apps/api/test/repositories/session-locks.test.ts
+new file mode 100644
+index 0000000..4df0557
+--- /dev/null
++++ b/apps/api/test/repositories/session-locks.test.ts
+@@ -0,0 +1,72 @@
++import { setTimeout as delay } from "node:timers/promises";
++import { eq, sql } from "drizzle-orm";
++import { afterAll, beforeEach, describe, expect, it } from "vitest";
++import { createDb, type DbTransaction } from "../../src/db/client.js";
++import { refreshTokens } from "../../src/db/schema.js";
++import { refreshTokensRepo } from "../../src/repositories/users.js";
++import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
++import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
++import { makeUser } from "../helpers/factories.js";
++
++beforeEach(async () => { await truncateAll(); });
++afterAll(async () => { await closeTestDb(); });
++
++async function waitBlocked(observer: DbTransaction, waiter: number, blocker: number) {
++  const deadline = performance.now() + 5_000;
++  do {
++    const result = await observer.execute<{ blockers: number[] }>(sql`SELECT pg_blocking_pids(${waiter}::int) AS blockers`);
++    if (result.rows[0]?.blockers.includes(blocker)) return;
++    await delay(20);
++  } while (performance.now() < deadline);
++  throw new Error(`PID ${waiter} não ficou bloqueado por ${blocker}`);
++}
++
++describe("Gate E11.B — logout e rotação concorrentes", () => {
++  for (const first of ["rotate", "logout"] as const) {
++    it(`${first} ganha primeiro; nenhuma credencial da família sobrevive`, async () => {
++      assertTestDatabase();
++      const repo = refreshTokensRepo(await getTestDb());
++      const user = await makeUser();
++      const expiresAt = new Date(Date.now() + 60_000);
++      await repo.create({ userId: user.id, tokenHash: "old", familyId: crypto.randomUUID(), expiresAt });
++      await repo.create({ userId: user.id, tokenHash: "independent", familyId: crypto.randomUUID(), expiresAt });
++      const connections = ["holder", "first", "second"].map(name => createDb(TEST_DATABASE_URL, { poolMax: 1, applicationName: `gate-session-${name}` }));
++      const pending: Promise<unknown>[] = [];
++      function track<T>(promise: Promise<T>): Promise<T> {
++        pending.push(promise);
++        void promise.catch(() => undefined);
++        return promise;
++      }
++      try {
++        const [holder, a, b] = await Promise.all(connections.map(async c => {
++          await c.pool.query("SET statement_timeout = '12s'");
++          await c.pool.query("SET lock_timeout = '10s'");
++          const { rows } = await c.pool.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
++          return { ...c, pid: rows[0]!.pid };
++        }));
++        expect(new Set([holder!.pid, a!.pid, b!.pid]).size).toBe(3);
++        const firstRepo = refreshTokensRepo(a!.db);
++        const secondRepo = refreshTokensRepo(b!.db);
++        const operations: { rotation?: ReturnType<typeof repo.rotate>; logout?: Promise<void> } = {};
++        await holder!.db.transaction(async tx => {
++          // A primeira operação adquire a conta, mas espera pelo token.
++          await tx.select({ id: refreshTokens.id }).from(refreshTokens).where(eq(refreshTokens.tokenHash, "old")).for("update");
++          if (first === "rotate") operations.rotation = track(firstRepo.rotate("old", "child", expiresAt, 10_000));
++          else operations.logout = track(firstRepo.logoutByHash("old"));
++          await waitBlocked(tx, a!.pid, holder!.pid);
++          if (first === "rotate") operations.logout = track(secondRepo.logoutByHash("old"));
++          else operations.rotation = track(secondRepo.rotate("old", "child", expiresAt, 10_000));
++          await waitBlocked(tx, b!.pid, a!.pid);
++        });
++        const [rotation] = await Promise.all([operations.rotation!, operations.logout!]);
++        expect(rotation.status).toBe(first === "rotate" ? "ok" : "reuse_detected");
++        expect(await repo.findActiveByHash("old")).toBeNull();
++        expect(await repo.findActiveByHash("child")).toBeNull();
++        expect(await repo.findActiveByHash("independent")).not.toBeNull();
++      } finally {
++        await Promise.allSettled(pending);
++        await Promise.all(connections.map(c => c.pool.end()));
++      }
++    }, 35_000);
++  }
++});
+diff --git a/apps/api/test/routes/auth.refresh.test.ts b/apps/api/test/routes/auth.refresh.test.ts
+index 6a031ee..413aa2c 100644
+--- a/apps/api/test/routes/auth.refresh.test.ts
++++ b/apps/api/test/routes/auth.refresh.test.ts
+@@ -178,6 +178,31 @@ describe("POST /auth/refresh — tolerância ao reenvio (REFRESH_REUSE_GRACE_S)"
+     expect(res.body.error).toBe("token_reuse");
+   });
+ 
++  it("Gate E11.B: logout com token rodado revoga descendentes mas preserva outra sessão", async () => {
++    const { plainPassword } = await makeUserWithPassword({ username: "logout-rodado" });
++    const old = await login(app, "logout-rodado", plainPassword);
++    const independent = await login(app, "logout-rodado", plainPassword);
++    const child = await refresh(old);
++    expect(child.status).toBe(200);
++    const sibling = await refresh(old);
++    expect(sibling.status).toBe(200);
++    expect((await request(app.server).post("/auth/logout").send({ refreshToken: old })).status).toBe(200);
++    expect((await refresh(child.body.refreshToken)).status).toBe(401);
++    expect((await refresh(sibling.body.refreshToken)).status).toBe(401);
++    expect((await refresh(independent)).status).toBe(200);
++  });
++
++  it("Gate E11.B: logout com credencial antiga expirada não revoga a família", async () => {
++    const { plainPassword } = await makeUserWithPassword({ username: "logout-expirado" });
++    const old = await login(app, "logout-expirado", plainPassword);
++    const child = await refresh(old);
++    expect(child.status).toBe(200);
++    await db.update(refreshTokens).set({ expiresAt: new Date(Date.now() - 60_000) })
++      .where(eq(refreshTokens.tokenHash, hashRefreshToken(old)));
++    expect((await request(app.server).post("/auth/logout").send({ refreshToken: old })).status).toBe(200);
++    expect((await refresh(child.body.refreshToken)).status).toBe(200);
++  });
++
+   it("a rotação regista rotated_at; tokens novos ficam sem ele", async () => {
+     const { plainPassword } = await makeUserWithPassword({ username: "col" });
+     const t0 = await login(app, "col", plainPassword);
+diff --git a/apps/web/e2e/session-races.spec.ts b/apps/web/e2e/session-races.spec.ts
+new file mode 100644
+index 0000000..4145a47
+--- /dev/null
++++ b/apps/web/e2e/session-races.spec.ts
+@@ -0,0 +1,191 @@
++import { expect, test, type Page } from '@playwright/test';
++import { createTestUser, type TestUser } from './helpers';
++import { openProfile, signIn, signOut } from './session-helpers';
++import { E2E_API_URL } from './environment';
++
++test.use({ baseURL: 'http://localhost:4173', serviceWorkers: 'block' });
++test.describe.configure({ timeout: 120_000 });
++
++function gate() {
++  let release!: () => void;
++  const wait = new Promise<void>(resolve => { release = resolve; });
++  return { wait, release };
++}
++
++// Comparar snapshots sem imprimir credenciais em mensagens de erro.
++async function snapshot(page: Page) {
++  return page.evaluate(() => JSON.stringify(['cc:session', 'cc:access', 'cc:refresh', 'cc:user'].map(key => localStorage.getItem(key))));
++}
++
++async function generation(page: Page) {
++  return page.evaluate(() => localStorage.getItem('cc:session'));
++}
++
++async function submitLogin(page: Page, user: TestUser) {
++  await page.getByLabel('Nome de utilizador').fill(user.username);
++  await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
++  await page.getByRole('button', { name: 'Entrar' }).click();
++}
++
++for (const scenario of ['200 outra conta', '401 outra conta', '200 mesma conta'] as const) {
++  test(`Gate E11.B: bootstrap tardio ${scenario} não modifica a sessão nova`, async ({ page, context, request }) => {
++    const a = await createTestUser();
++    const b = scenario.endsWith('mesma conta') ? a : await createTestUser();
++    await signIn(page, a);
++    const oldGeneration = await generation(page);
++    expect(oldGeneration).toBeTruthy();
++    if (scenario.startsWith('401')) {
++      const refresh = await page.evaluate(() => localStorage.getItem('cc:refresh'));
++      expect((await request.post(`${E2E_API_URL}/auth/logout`, { data: { refreshToken: refresh } })).ok()).toBeTruthy();
++    }
++    const stale = await context.newPage();
++    const barrier = gate();
++    let status: number | undefined;
++    await stale.route('**/auth/refresh', async route => {
++      if (route.request().method() !== 'POST') return route.continue();
++      const response = await route.fetch();
++      status = response.status();
++      await barrier.wait;
++      await route.fulfill({ response });
++    });
++    try {
++      await stale.goto('/profile');
++      await expect.poll(() => status).toBe(scenario.startsWith('401') ? 401 : 200);
++      await signOut(page);
++      await signIn(page, b);
++      await openProfile(page);
++      const confirmed = await snapshot(page);
++      expect(await generation(page)).not.toBe(oldGeneration);
++      barrier.release();
++      await expect(stale).toHaveURL(/\/login/, { timeout: 20_000 });
++      await expect(page.getByRole('heading', { name: b.username, exact: true })).toBeVisible();
++      expect((await snapshot(page)) === confirmed).toBe(true);
++      await expect(stale.getByRole('heading', { name: a.username, exact: true })).toHaveCount(0);
++    } finally { barrier.release(); }
++  });
++}
++
++test('Gate E11.B: bootstraps simultâneos partilham uma única rotação', async ({ page, context }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  const id = await generation(page);
++  const before = await snapshot(page);
++  const barrier = gate();
++  let requests = 0;
++  let status: number | undefined;
++  await context.route('**/auth/refresh', async route => {
++    if (route.request().method() !== 'POST') return route.continue();
++    requests++;
++    const response = await route.fetch();
++    status = response.status();
++    await barrier.wait;
++    await route.fulfill({ response });
++  });
++  const a = await context.newPage();
++  const b = await context.newPage();
++  try {
++    await a.goto('/profile');
++    await expect.poll(() => status).toBe(200);
++    await b.goto('/profile');
++    await expect.poll(async () => page.evaluate(async name => {
++      const locks = await navigator.locks.query();
++      return locks.pending?.some(lock => lock.name === name) ?? false;
++    }, `comunidade-crista:session:refresh:${id}`)).toBe(true);
++    expect(requests).toBe(1);
++    barrier.release();
++    for (const tab of [a, b]) {
++      await expect(tab.getByRole('heading', { name: user.username, exact: true })).toBeVisible({ timeout: 20_000 });
++      expect(await generation(tab)).toBe(id);
++    }
++    expect(requests).toBe(1);
++    expect((await snapshot(page)) !== before).toBe(true);
++  } finally { barrier.release(); }
++});
++
++test('Gate E11.B: 401 tardio de uma mutação não renova nem repete com a conta nova', async ({ page, context }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  // Atrasar a notificação local neste cenário: o interceptor deve proteger-se
++  // independentemente da entrega do evento storage ou do regresso do foco.
++  await page.addInitScript(() => {
++    for (const event of ['storage', 'focus']) {
++      window.addEventListener(event, e => {
++        if (sessionStorage.getItem('e2e:delay-session-events')) e.stopImmediatePropagation();
++      }, true);
++    }
++  });
++  await signIn(page, a);
++  await openProfile(page);
++  const other = await context.newPage();
++  await other.goto('/profile');
++  await expect(other.getByRole('heading', { name: a.username, exact: true })).toBeVisible();
++  await page.evaluate(() => sessionStorage.setItem('e2e:delay-session-events', '1'));
++  const barrier = gate();
++  let writes = 0;
++  let refreshes = 0;
++  let status: number | undefined;
++  await page.route('**/auth/refresh', route => {
++    if (route.request().method() === 'POST') refreshes++;
++    return route.continue();
++  });
++  await page.route('**/users/me/username', async route => {
++    if (route.request().method() !== 'PATCH') return route.continue();
++    writes++;
++    // A resposta 401 é da API real, com assinatura deliberadamente inválida.
++    const response = await route.fetch({ headers: { ...route.request().headers(), authorization: 'Bearer invalid' } });
++    status = response.status();
++    await barrier.wait;
++    await route.fulfill({ response });
++  });
++  try {
++    await page.getByRole('button', { name: 'Alterar nome de utilizador' }).click();
++    const dialog = page.getByRole('dialog', { name: 'Alterar nome de utilizador' });
++    await dialog.getByLabel('Novo nome de utilizador').fill(`novo-${crypto.randomUUID().slice(0, 12)}`);
++    await dialog.getByLabel('Palavra-passe actual').fill(a.password);
++    await dialog.getByRole('button', { name: 'Guardar alteração' }).click();
++    await expect.poll(() => status).toBe(401);
++    await signOut(other);
++    await signIn(other, b);
++    const confirmed = await snapshot(other);
++    barrier.release();
++    await expect(dialog.getByRole('alert')).toHaveText('A conta mudou. Volta a abrir o formulário.');
++    expect(writes).toBe(1);
++    expect(refreshes).toBe(0);
++    expect((await snapshot(other)) === confirmed).toBe(true);
++    await page.evaluate(() => {
++      sessionStorage.removeItem('e2e:delay-session-events');
++      window.dispatchEvent(new Event('focus'));
++    });
++    await expect(page).toHaveURL(/\/login/);
++  } finally { barrier.release(); }
++});
++
++test('Gate E11.B: login tardio não substitui o login entretanto confirmado', async ({ page, context }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  await page.goto('/login');
++  const other = await context.newPage();
++  await other.goto('/login');
++  await expect(other.getByRole('button', { name: 'Entrar' })).toBeVisible();
++  const barrier = gate();
++  let status: number | undefined;
++  await page.route('**/auth/login', async route => {
++    if (route.request().method() !== 'POST') return route.continue();
++    const response = await route.fetch();
++    status = response.status();
++    await barrier.wait;
++    await route.fulfill({ response });
++  });
++  try {
++    await submitLogin(page, a);
++    await expect.poll(() => status).toBe(200);
++    await signIn(other, b);
++    const confirmed = await snapshot(other);
++    barrier.release();
++    await expect(page.getByRole('alert')).toHaveText('Não foi possível iniciar sessão.');
++    await expect(page).toHaveURL(/\/login/);
++    expect((await snapshot(other)) === confirmed).toBe(true);
++    await openProfile(other);
++    await expect(other.getByRole('heading', { name: b.username, exact: true })).toBeVisible();
++  } finally { barrier.release(); }
++});
+diff --git a/apps/web/src/app/providers.tsx b/apps/web/src/app/providers.tsx
+index a5bd47a..18e12ea 100644
+--- a/apps/web/src/app/providers.tsx
++++ b/apps/web/src/app/providers.tsx
+@@ -20,7 +20,7 @@ export function Providers({ children }: { children: ReactNode }) {
+             staleTime: 30_000,
+             refetchOnWindowFocus: false,
+             retry: (count, err) => {
+-              if (err instanceof ApiError && err.status === 401) return false;
++              if (err instanceof ApiError && (err.status === 401 || err.code === 'account_changed')) return false;
+               return count < 1;
+             },
+           },
+diff --git a/apps/web/src/components/BootstrapGate.tsx b/apps/web/src/components/BootstrapGate.tsx
+index 1b04d8f..13860a4 100644
+--- a/apps/web/src/components/BootstrapGate.tsx
++++ b/apps/web/src/components/BootstrapGate.tsx
+@@ -1,6 +1,8 @@
+ import { useEffect, useState, type ReactNode } from 'react';
+ import { useAuth } from '@/lib/hooks/useAuth';
+ import { Spinner } from './Spinner';
++import { tokenStorage, SESSION_KEY } from '@/lib/auth/tokenStorage';
++import { clearLocalAuthState } from '@/lib/auth/localSession';
+ import { APP_NAME } from '@/lib/constants';
+ 
+ export function BootstrapGate({ children }: { children: ReactNode }) {
+@@ -9,11 +11,22 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
+ 
+   useEffect(() => {
+     let cancelled = false;
++    const check = () => {
++      const id = tokenStorage.bound();
++      if (id && !tokenStorage.matches(id)) clearLocalAuthState();
++    };
++    const onStorage = (event: StorageEvent) => {
++      if (event.key === SESSION_KEY || event.key === null) check();
++    };
++    window.addEventListener('storage', onStorage);
++    window.addEventListener('focus', check);
+     bootstrap().finally(() => {
+       if (!cancelled) setDone(true);
+     });
+     return () => {
+       cancelled = true;
++      window.removeEventListener('storage', onStorage);
++      window.removeEventListener('focus', check);
+     };
+   }, [bootstrap]);
+ 
+diff --git a/apps/web/src/components/admin/AdminAccess.tsx b/apps/web/src/components/admin/AdminAccess.tsx
+index fb1df1f..6b5ee13 100644
+--- a/apps/web/src/components/admin/AdminAccess.tsx
++++ b/apps/web/src/components/admin/AdminAccess.tsx
+@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api/client';
+ import { useAuth } from '@/lib/hooks/useAuth';
+ import { useOnline } from '@/lib/hooks/useOnline';
+ import { accessTokenSubject, getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { tokenStorage, withSessionWrite } from '@/lib/auth/tokenStorage';
+ import { authCache } from '@/lib/auth/authCache';
+ import { useAuthStore } from '@/lib/stores/authStore';
+ import { AdminQueryScope } from './AdminQueryScope';
+@@ -18,7 +19,7 @@ export function AdminAccess({ children }: { children: ReactNode }) {
+   if (status === 'unauthenticated') return <Navigate to="/login" replace />;
+   if (!user || !isAdmin) return <Navigate to="/home" replace />;
+   if (!online) return <AccessMessage message="Administração indisponível offline. Restabelece a ligação para continuar." />;
+-  return <VerifyAccess key={user.id} ownerId={user.id}>{children}</VerifyAccess>;
++  return <VerifyAccess key={tokenStorage.bound()} ownerId={user.id} session={tokenStorage.bound()}>{children}</VerifyAccess>;
+ }
+ 
+ function AccessMessage({ message, retry }: { message: string; retry?: () => void }) {
+@@ -30,23 +31,26 @@ function AccessMessage({ message, retry }: { message: string; retry?: () => void
+   </main>;
+ }
+ 
+-function VerifyAccess({ ownerId, children }: { ownerId: string; children: ReactNode }) {
++function VerifyAccess({ ownerId, session, children }: { ownerId: string; session: string | null; children: ReactNode }) {
+   const [access, setAccess] = useState<Access>('checking');
+   const [attempt, setAttempt] = useState(0);
+   const denied = useRef(false);
+   const denyAccess = useCallback((error: ApiError) => {
+-    if (getActiveOwnerId() !== ownerId) return;
++    if (!session || tokenStorage.bound() !== session || getActiveOwnerId() !== ownerId) return;
+     denied.current = true;
+     setAccess('forbidden');
+     if (error.status === 403) {
+-      const state = useAuthStore.getState();
+-      if (state.user?.id === ownerId) {
+-        const user = { ...state.user, role: 'user' as const };
+-        authCache.set(user);
+-        state.setAuthenticated(user, state.accessToken ?? '');
+-      }
++      void withSessionWrite(() => {
++        if (tokenStorage.bound() !== session || !tokenStorage.matches(session) || getActiveOwnerId() !== ownerId) return;
++        const state = useAuthStore.getState();
++        if (state.user?.id === ownerId) {
++          const user = { ...state.user, role: 'user' as const };
++          authCache.set(user);
++          state.setAuthenticated(user, state.accessToken ?? '');
++        }
++      }).catch(() => {});
+     }
+-  }, [ownerId]);
++  }, [ownerId, session]);
+   useEffect(() => {
+     let disposed = false;
+     let active: AbortController | undefined;
+diff --git a/apps/web/src/lib/api/auth.ts b/apps/web/src/lib/api/auth.ts
+index 88ddb6c..293e3a8 100644
+--- a/apps/web/src/lib/api/auth.ts
++++ b/apps/web/src/lib/api/auth.ts
+@@ -74,20 +74,24 @@ export async function recoverReset(
+   });
+ }
+ 
+-export async function refreshAccessToken(expectedRefresh?: string): Promise<{
++export async function refreshAccessToken(refreshToken: string): Promise<{
+   accessToken: string;
+   refreshToken: string;
+ }> {
+-  const { tokenStorage } = await import('../auth/tokenStorage');
+-  const refreshToken = expectedRefresh ?? (await tokenStorage.getRefresh());
+-  if (!refreshToken) throw new Error('no_refresh_token');
+-
+   const API_URL = import.meta.env.VITE_API_URL ?? '';
+-  const res = await fetch(`${API_URL}/auth/refresh`, {
+-    method: 'POST',
+-    headers: { 'Content-Type': 'application/json' },
+-    body: JSON.stringify({ refreshToken }),
+-  });
+-  if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
+-  return RefreshResponse.parse(await res.json());
+-}
+\ No newline at end of file
++  const signal = AbortSignal.timeout(60_000);
++  try {
++    const res = await fetch(`${API_URL}/auth/refresh`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify({ refreshToken }),
++      signal,
++    });
++    if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
++    return RefreshResponse.parse(await res.json());
++  } catch (err) {
++    // Preservar credenciais perante timeout, tal como perante falha de rede.
++    if (signal.aborted) throw new TypeError('Tempo limite de renovação da sessão.');
++    throw err;
++  }
++}
+diff --git a/apps/web/src/lib/api/client.ts b/apps/web/src/lib/api/client.ts
+index a591cd3..374b984 100644
+--- a/apps/web/src/lib/api/client.ts
++++ b/apps/web/src/lib/api/client.ts
+@@ -1,5 +1,5 @@
+ import type { z } from 'zod';
+-import { tokenStorage } from '../auth/tokenStorage';
++import { tokenStorage, withSessionWrite } from '../auth/tokenStorage';
+ import { refreshAccessToken } from './auth';
+ import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
+ import { clearLocalAuthState } from '../auth/localSession';
+@@ -33,70 +33,66 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
+   expectedOwnerId?: string;
+ }
+ 
+-// Coalescer refresh apenas para o mesmo token, nunca entre sessões diferentes.
+-const refreshes = new Map<string, Promise<string>>();
+-
+-async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
+-  const refresh = await tokenStorage.getRefresh();
+-  const access = await tokenStorage.getAccess();
+-  if (expectedOwnerId && (
+-    getActiveOwnerId() !== expectedOwnerId ||
+-    accessTokenSubject(access) !== expectedOwnerId
+-  )) {
+-    throw new ApiError(0, 'account_changed');
+-  }
+-  const ownerAtStart = getActiveOwnerId();
+-  if (!refresh) {
+-    // A sessão não tem credencial de renovação. Não apagar dados offline.
+-    if (ownerAtStart && (!access || accessTokenSubject(access) === ownerAtStart) && tokenStorage.clearIfRefreshMatches(null)) clearLocalAuthState();
+-    throw new ApiError(401, 'session_expired');
+-  }
+-
+-  const existing = refreshes.get(refresh);
+-  if (existing) return existing;
+-
+-  const promise = (async () => {
++/** Serializa refreshes da mesma geração, incluindo entre separadores. */
++export async function ensureRefreshed(session: string, previousRefresh: string): Promise<string> {
++  return navigator.locks.request(`comunidade-crista:session:refresh:${session}`, async () => {
++    const snapshot = await withSessionWrite(() => {
++      assertSession(session);
++      return tokenStorage.read();
++    });
++    if (snapshot.refresh !== previousRefresh && snapshot.access && snapshot.refresh) return snapshot.access;
+     try {
+-      const { accessToken, refreshToken } = await refreshAccessToken(refresh);
+-      if (expectedOwnerId && (
+-        getActiveOwnerId() !== expectedOwnerId ||
+-        accessTokenSubject(accessToken) !== expectedOwnerId
+-      )) {
+-        throw new ApiError(0, 'account_changed');
+-      }
+-      if (!tokenStorage.commitRefresh(refresh, accessToken, refreshToken)) {
+-        throw new ApiError(0, 'account_changed');
+-      }
+-      return accessToken;
++      if (!snapshot.refresh) throw new ApiError(401, 'session_expired');
++      const { accessToken, refreshToken } = await refreshAccessToken(snapshot.refresh);
++      return await withSessionWrite(() => {
++        assertSession(session);
++        if (tokenStorage.read().refresh !== snapshot.refresh) throw new ApiError(0, 'account_changed');
++        if (snapshot.access && accessTokenSubject(snapshot.access) !== accessTokenSubject(accessToken)) throw new ApiError(0, 'account_changed');
++        tokenStorage.commitRefresh(accessToken, refreshToken);
++        return accessToken;
++      });
+     } catch (err) {
+-      if (!(err instanceof ApiError) || err.status !== 401) throw err;
+-      // Só uma recusa explícita do refresh termina a sessão. Rede/5xx/429 não.
+-      if (!tokenStorage.clearIfRefreshMatches(refresh)) {
+-        throw new ApiError(0, 'account_changed');
++      if (!(err instanceof ApiError) || err.status !== 401) {
++        assertSession(session);
++        throw err;
+       }
+-      if (ownerAtStart && accessTokenSubject(access) === ownerAtStart && getActiveOwnerId() === ownerAtStart) clearLocalAuthState();
++      await withSessionWrite(() => {
++        assertSession(session);
++        if (tokenStorage.read().refresh !== snapshot.refresh) throw new ApiError(0, 'account_changed');
++        tokenStorage.clear();
++        clearLocalAuthState();
++      });
+       throw new ApiError(401, 'session_expired');
+-    } finally {
+-      refreshes.delete(refresh);
+     }
+-  })();
++  });
++}
+ 
+-  refreshes.set(refresh, promise);
+-  return promise;
++function assertSession(session: string | null) {
++  if (tokenStorage.bound() !== session || (session !== null && !tokenStorage.matches(session))) {
++    throw new ApiError(0, 'account_changed');
++  }
+ }
+ 
+ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+   path: string,
+   opts: RequestOptions<TSchema> = {},
+ ): Promise<z.infer<TSchema>> {
+-  const doFetch = async (overrideAccess?: string): Promise<Response> => {
++  const session = tokenStorage.bound();
++  let sentRefresh: string | null = null;
++  const doFetch = async (): Promise<Response> => {
+     const headers: Record<string, string> = {
+       'Content-Type': 'application/json',
+       ...(opts.headers ?? {}),
+     };
+ 
+     if (!opts.skipAuth) {
+-      const access = overrideAccess ?? (await tokenStorage.getAccess());
++      const access = await withSessionWrite(() => {
++        assertSession(session);
++        const snapshot = tokenStorage.read();
++        sentRefresh = session ? snapshot.refresh : null;
++        return session ? snapshot.access : null;
++      });
++      assertSession(session);
+       if (opts.expectedOwnerId && (
+         getActiveOwnerId() !== opts.expectedOwnerId ||
+         accessTokenSubject(access) !== opts.expectedOwnerId
+@@ -106,23 +102,33 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+       if (access) headers.Authorization = `Bearer ${access}`;
+     }
+ 
+-    return fetch(`${API_URL}${path}`, {
+-      method: opts.method ?? 'GET',
+-      headers,
+-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+-      signal: opts.signal,
+-      keepalive: opts.keepalive,
+-      cache: opts.cache,
+-    });
++    try {
++      return await fetch(`${API_URL}${path}`, {
++        method: opts.method ?? 'GET',
++        headers,
++        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
++        signal: opts.signal,
++        keepalive: opts.keepalive,
++        cache: opts.cache,
++      });
++    } catch (err) {
++      if (!opts.skipAuth) assertSession(session);
++      throw err;
++    }
+   };
+ 
+   let res = await doFetch();
+ 
++  if (!opts.skipAuth) assertSession(session);
++
+   if (res.status === 401 && !opts.skipAuth && !opts.skipAuthRetry) {
+     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
+ 
+-    const newAccess = await ensureRefreshed(opts.expectedOwnerId);
+-    res = await doFetch(newAccess);
++    if (!session || !sentRefresh) throw new ApiError(401, 'session_expired');
++    await ensureRefreshed(session, sentRefresh);
++    if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
++    res = await doFetch();
++    assertSession(session);
+   }
+ 
+   if (!res.ok) {
+@@ -133,6 +139,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+     } catch {
+       /* resposta sem body JSON */
+     }
++    if (!opts.skipAuth) assertSession(session);
+     throw new ApiError(res.status, code);
+   }
+ 
+@@ -140,7 +147,9 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
+     return undefined as z.infer<TSchema>;
+   }
+ 
+-  const data = (await res.json()) as unknown;
++  const data = await res.json().finally(() => {
++    if (!opts.skipAuth) assertSession(session);
++  }) as unknown;
+   if (opts.schema) return opts.schema.parse(data) as z.infer<TSchema>;
+   return data as z.infer<TSchema>;
+ }
+\ No newline at end of file
+diff --git a/apps/web/src/lib/auth/localSession.ts b/apps/web/src/lib/auth/localSession.ts
+index 5e19410..c3f2481 100644
+--- a/apps/web/src/lib/auth/localSession.ts
++++ b/apps/web/src/lib/auth/localSession.ts
+@@ -1,11 +1,13 @@
+-import { authCache } from './authCache';
+ import { useAuthStore } from '../stores/authStore';
+ import { useComposerStore } from '../stores/composerStore';
+ import { useTransientAuthStore } from '../stores/transientAuthStore';
++import { syncManager } from '../sync/syncManager';
++import { tokenStorage } from './tokenStorage';
+ 
+-/** Limpa só a sessão e o estado transitório, nunca outbox ou progresso. */
++/** Limpa apenas este separador, nunca as credenciais de outro nem os dados offline. */
+ export function clearLocalAuthState() {
+-  authCache.clear();
++  tokenStorage.bind(null);
++  syncManager.stop();
+   useComposerStore.getState().close();
+   useTransientAuthStore.getState().setPendingRecoveryCode(null);
+   useAuthStore.getState().clear();
+diff --git a/apps/web/src/lib/auth/sessionOwner.ts b/apps/web/src/lib/auth/sessionOwner.ts
+index 44654df..1d56278 100644
+--- a/apps/web/src/lib/auth/sessionOwner.ts
++++ b/apps/web/src/lib/auth/sessionOwner.ts
+@@ -1,10 +1,11 @@
++import { tokenStorage } from './tokenStorage';
+ import { authCache } from './authCache';
+ import { useAuthStore } from '../stores/authStore';
+ 
+ /** Não autoriza no servidor; impede misturar a sessão local de duas contas. */
+ export function getActiveOwnerId(): string | null {
+   const { status, user } = useAuthStore.getState();
+-  if (status !== 'authenticated' || !user) return null;
++  if (!tokenStorage.bound() || !tokenStorage.matches(tokenStorage.bound()) || status !== 'authenticated' || !user) return null;
+   return authCache.get()?.id === user.id ? user.id : null;
+ }
+ 
+diff --git a/apps/web/src/lib/auth/tokenStorage.ts b/apps/web/src/lib/auth/tokenStorage.ts
+index 61f0fa2..ed47a2c 100644
+--- a/apps/web/src/lib/auth/tokenStorage.ts
++++ b/apps/web/src/lib/auth/tokenStorage.ts
+@@ -1,60 +1,49 @@
+-/**
+- * Abstracção sobre o armazenamento de tokens.
+- *
+- * MVP: localStorage. Trade-off documentado em ADR (XSS-readível, mas refresh
+- * rotativo + detecção de reuso do servidor são a mitigação principal).
+- *
+- * Pós-MVP: substituir por IndexedDB cifrado com WebCrypto, sem mudar callers.
+- */
+-export interface TokenStorage {
+-  getAccess(): Promise<string | null>;
+-  setAccess(token: string | null): Promise<void>;
+-  getRefresh(): Promise<string | null>;
+-  setRefresh(token: string | null): Promise<void>;
+-  clear(): Promise<void>;
+-  takeRefreshAndClear(): string | null;
+-  commitRefresh(expected: string, access: string, refresh: string): boolean;
+-  clearIfRefreshMatches(expected: string | null): boolean;
+-}
++/** Credenciais partilhadas; todas as escritas cooperantes usam o mesmo Web Lock. */
++import { authCache } from './authCache';
++import type { UserPublic } from '@comunidade/shared';
+ 
+ const ACCESS_KEY = 'cc:access';
+ const REFRESH_KEY = 'cc:refresh';
++export const SESSION_KEY = 'cc:session';
++let bound: string | null = null;
+ 
+-export const tokenStorage: TokenStorage = {
+-  async getAccess() {
+-    return localStorage.getItem(ACCESS_KEY);
+-  },
+-  async setAccess(token) {
+-    if (token) localStorage.setItem(ACCESS_KEY, token);
+-    else localStorage.removeItem(ACCESS_KEY);
+-  },
+-  async getRefresh() {
+-    return localStorage.getItem(REFRESH_KEY);
+-  },
+-  async setRefresh(token) {
+-    if (token) localStorage.setItem(REFRESH_KEY, token);
+-    else localStorage.removeItem(REFRESH_KEY);
+-  },
+-  commitRefresh(expected, access, refresh) {
+-    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
++export function withSessionWrite<T>(work: () => T): Promise<T> {
++  if (!navigator.locks) return Promise.reject(new Error('Sessões requerem Web Locks.'));
++  return navigator.locks.request('comunidade-crista:session:write', work);
++}
++
++export const tokenStorage = {
++  bound: () => bound,
++  bind(id: string | null) { bound = id; },
++  /** Ler o par sob o lock de escrita, nunca através de duas operações assíncronas. */
++  read() { return { access: localStorage.getItem(ACCESS_KEY), refresh: localStorage.getItem(REFRESH_KEY) }; },
++  matches(id: string | null) { return localStorage.getItem(SESSION_KEY) === id; },
++  // Migração da sessão existente, dentro do lock de escrita.
++  initialise() {
++    if (!localStorage.getItem(SESSION_KEY)) localStorage.setItem(SESSION_KEY, crypto.randomUUID());
++    return localStorage.getItem(SESSION_KEY)!;
++  },
++  replace(access: string, refresh: string, user: UserPublic) {
++    const id = crypto.randomUUID();
++    localStorage.setItem(SESSION_KEY, id);
+     localStorage.setItem(ACCESS_KEY, access);
+     localStorage.setItem(REFRESH_KEY, refresh);
+-    return true;
++    authCache.set(user);
++    bound = id;
++    return id;
+   },
+-  clearIfRefreshMatches(expected) {
+-    if (localStorage.getItem(REFRESH_KEY) !== expected) return false;
+-    localStorage.removeItem(ACCESS_KEY);
+-    localStorage.removeItem(REFRESH_KEY);
+-    return true;
++  commitRefresh(access: string, refresh: string) {
++    localStorage.setItem(ACCESS_KEY, access);
++    localStorage.setItem(REFRESH_KEY, refresh);
+   },
+-  takeRefreshAndClear() {
++  // A geração muda mesmo quando já não existem credenciais.
++  clear() {
+     const refresh = localStorage.getItem(REFRESH_KEY);
++    localStorage.setItem(SESSION_KEY, crypto.randomUUID());
+     localStorage.removeItem(ACCESS_KEY);
+     localStorage.removeItem(REFRESH_KEY);
++    authCache.clear();
++    bound = null;
+     return refresh;
+   },
+-  async clear() {
+-    localStorage.removeItem(ACCESS_KEY);
+-    localStorage.removeItem(REFRESH_KEY);
+-  },
+-};
+\ No newline at end of file
++};
+diff --git a/apps/web/src/lib/hooks/mutations/useChangePassword.ts b/apps/web/src/lib/hooks/mutations/useChangePassword.ts
+index 10a3855..6118722 100644
+--- a/apps/web/src/lib/hooks/mutations/useChangePassword.ts
++++ b/apps/web/src/lib/hooks/mutations/useChangePassword.ts
+@@ -2,14 +2,16 @@ import type { ChangePasswordRequest } from '@comunidade/shared';
+ import { changePassword } from '@/lib/api/account';
+ import { ApiError } from '@/lib/api/client';
+ import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
++import { tokenStorage } from '@/lib/auth/tokenStorage';
+ import { useAuth } from '@/lib/hooks/useAuth';
+ 
+ export function useChangePassword() {
+   const { logout } = useAuth();
+   return async (ownerId: string, body: ChangePasswordRequest) => {
+     if (!navigator.onLine || getActiveOwnerId() !== ownerId) throw new ApiError(0, 'account_changed');
++    const session = tokenStorage.bound();
+     await changePassword(ownerId, body);
+     // A API já revogou os refresh tokens. Não terminar a sessão de outra conta.
+-    if (getActiveOwnerId() === ownerId) await logout();
++    if (session && tokenStorage.bound() === session && getActiveOwnerId() === ownerId) await logout();
+   };
+ }
+diff --git a/apps/web/src/lib/hooks/mutations/useChangeUsername.ts b/apps/web/src/lib/hooks/mutations/useChangeUsername.ts
+index 8246014..5a054d2 100644
+--- a/apps/web/src/lib/hooks/mutations/useChangeUsername.ts
++++ b/apps/web/src/lib/hooks/mutations/useChangeUsername.ts
+@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
+ import type { ChangeUsernameRequest } from '@comunidade/shared';
+ import { changeUsername } from '@/lib/api/account';
+ import { ApiError } from '@/lib/api/client';
++import { tokenStorage, withSessionWrite } from '@/lib/auth/tokenStorage';
+ import { authCache } from '@/lib/auth/authCache';
+ import { getActiveOwnerId } from '@/lib/auth/sessionOwner';
+ import { useAuthStore } from '@/lib/stores/authStore';
+@@ -11,14 +12,16 @@ export function useChangeUsername() {
+   const client = useQueryClient();
+   return async (ownerId: string, body: ChangeUsernameRequest) => {
+     if (!navigator.onLine || getActiveOwnerId() !== ownerId) throw new ApiError(0, 'account_changed');
++    const session = tokenStorage.bound();
+     const { user } = await changeUsername(ownerId, body);
+-    if (user.id !== ownerId || getActiveOwnerId() !== ownerId) throw new ApiError(0, 'account_changed');
+-    // Preservar a sessão e os tokens actuais; o identificador da conta não muda.
+-    authCache.set(user);
+-    useAuthStore.setState({ user });
++    await withSessionWrite(() => {
++      if (!session || tokenStorage.bound() !== session || !tokenStorage.matches(session) || user.id !== ownerId || getActiveOwnerId() !== ownerId) throw new ApiError(0, 'account_changed');
++      authCache.set(user);
++      useAuthStore.setState({ user });
++    });
+     const queryKey = postsOwnerKey(ownerId);
+     void client.cancelQueries({ queryKey }).then(() => {
+-      if (getActiveOwnerId() === ownerId) return client.invalidateQueries({ queryKey });
++      if (tokenStorage.bound() === session && getActiveOwnerId() === ownerId) return client.invalidateQueries({ queryKey });
+     }).catch(() => {});
+   };
+ }
+diff --git a/apps/web/src/lib/hooks/useAuth.ts b/apps/web/src/lib/hooks/useAuth.ts
+index 680ece1..476989a 100644
+--- a/apps/web/src/lib/hooks/useAuth.ts
++++ b/apps/web/src/lib/hooks/useAuth.ts
+@@ -1,15 +1,14 @@
+-import type { UserPublic as UserPublicSchema, RegisterRequest } from '@comunidade/shared';
++import type { UserPublic, RegisterRequest } from '@comunidade/shared';
+ import { useCallback } from 'react';
+ import * as authApi from '../api/auth';
+-import { ApiError } from '../api/client';
++import { ApiError, ensureRefreshed } from '../api/client';
+ import { authCache } from '../auth/authCache';
+-import { tokenStorage } from '../auth/tokenStorage';
++import { tokenStorage, withSessionWrite } from '../auth/tokenStorage';
++import { accessTokenSubject } from '../auth/sessionOwner';
+ import { useAuthStore } from '../stores/authStore';
+ import { clearLocalAuthState } from '../auth/localSession';
+ import { syncManager } from '../sync/syncManager';
+ 
+-type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
+-
+ export interface RegisterResult {
+   recoveryCode: string;
+   recoveryCodeWarning: string;
+@@ -20,98 +19,104 @@ function isTransientAuthError(err: unknown): boolean {
+   return err instanceof TypeError || (err instanceof ApiError && (err.status === 429 || err.status >= 500));
+ }
+ 
+-export function useAuth() {
+-  const store = useAuthStore();
++function current(id: string) {
++  return tokenStorage.bound() === id && tokenStorage.matches(id);
++}
+ 
+-  const bootstrap = useCallback(async () => {
+-    useAuthStore.getState().setLoading();
+-    const refreshToken = await tokenStorage.getRefresh();
+-    if (!refreshToken) {
+-      useAuthStore.getState().setUnauthenticated();
++let boot: Promise<void> | undefined;
++async function recoverSession() {
++  useAuthStore.getState().setLoading();
++  const { id, refresh } = await withSessionWrite(() => {
++    const id = tokenStorage.initialise();
++    tokenStorage.bind(id);
++    return { id, refresh: tokenStorage.read().refresh };
++  });
++  try {
++    if (!refresh) {
++      await withSessionWrite(() => {
++        if (current(id)) clearLocalAuthState();
++      });
+       return;
+     }
+-
+-    try {
+-      const { accessToken, refreshToken: newRefresh } = await authApi.refreshAccessToken();
+-      await tokenStorage.setAccess(accessToken);
+-      await tokenStorage.setRefresh(newRefresh);
+-
+-      const { user } = await authApi.me();
+-      const publicUser: UserPublic = {
+-        id: user.id,
+-        username: user.username,
+-        role: user.role,
+-      };
++    const access = await ensureRefreshed(id, refresh);
++    if (!current(id)) return;
++    const { user } = await authApi.me();
++    await withSessionWrite(() => {
++      if (!current(id)) return;
++      if (accessTokenSubject(access) !== user.id) throw new ApiError(0, 'account_changed');
++      const publicUser = { id: user.id, username: user.username, role: user.role };
+       authCache.set(publicUser);
+-      useAuthStore.getState().setAuthenticated(publicUser, accessToken);
+-      syncManager.start()
+-    
+-    } catch (err) {
+-      if (isTransientAuthError(err)) {
+-        const cached = authCache.get();
+-
+-        if (cached) {
+-          useAuthStore.getState().setAuthenticated(cached, '');
+-          syncManager.start();
+-          return;
+-        }
++      useAuthStore.getState().setAuthenticated(publicUser, access);
++      syncManager.start();
++    });
++  } catch (err) {
++    await withSessionWrite(() => {
++      if (!current(id)) return;
++      const cached = authCache.get();
++      if (isTransientAuthError(err) && cached && accessTokenSubject(tokenStorage.read().access) === cached.id) {
++        useAuthStore.getState().setAuthenticated(cached, '');
++        syncManager.start();
++        return;
+       }
++      tokenStorage.clear();
++      clearLocalAuthState();
++    });
++  } finally {
++    // Não depender da entrega imediata do evento storage durante o bootstrap.
++    if (tokenStorage.bound() === id && !tokenStorage.matches(id)) clearLocalAuthState();
++  }
++}
+ 
+-      await tokenStorage.clear();
+-      authCache.clear();
+-      useAuthStore.getState().setUnauthenticated();
+-    }
+-
+-  }, []);
+-
+-  const login = useCallback(async (username: string, password: string) => {
+-    const res = await authApi.login(username, password);
+-    syncManager.stop();
+-    await tokenStorage.setAccess(res.accessToken);
+-    await tokenStorage.setRefresh(res.refreshToken);
+-    authCache.set(res.user);
++async function establish<T extends { accessToken: string; refreshToken: string; user: UserPublic }>(request: () => Promise<T>): Promise<T> {
++  const before = await withSessionWrite(() => tokenStorage.initialise());
++  const res = await request();
++  const accepted = await withSessionWrite(() => {
++    if (!tokenStorage.matches(before)) return null;
++    const replaced = tokenStorage.read().refresh;
++    clearLocalAuthState();
++    tokenStorage.replace(res.accessToken, res.refreshToken, res.user);
+     useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
+     syncManager.start();
+-    return res;
+-  }, []);
+-
+-  const register = useCallback(
+-    async (payload: RegisterRequest): Promise<RegisterResult> => {
+-      const res = await authApi.register(payload);
+-      syncManager.stop();
+-      await tokenStorage.setAccess(res.accessToken);
+-      await tokenStorage.setRefresh(res.refreshToken);
+-      authCache.set(res.user);
+-      useAuthStore.getState().setAuthenticated(res.user, res.accessToken);
+-      syncManager.start();
+-      return {
+-        recoveryCode: res.recoveryCode,
+-        recoveryCodeWarning: res.recoveryCodeWarning,
+-        user: res.user,
+-      };
+-    },
+-    [],
+-  );
++    return { replaced };
++  });
++  if (!accepted) {
++    // Revogar apenas a família criada por este pedido rejeitado localmente.
++    void authApi.logout(res.refreshToken).catch(() => {});
++    throw new ApiError(0, 'account_changed');
++  }
++  if (accepted.replaced && accepted.replaced !== res.refreshToken) {
++    void authApi.logout(accepted.replaced).catch(() => {});
++  }
++  return res;
++}
+ 
++export function useAuth() {
++  const store = useAuthStore();
++  const bootstrap = useCallback(() => {
++    if (!boot) boot = recoverSession().catch(() => {
++      if (useAuthStore.getState().status === 'loading') clearLocalAuthState();
++    }).finally(() => { boot = undefined; });
++    return boot;
++  }, []);
++  const login = useCallback((username: string, password: string) => establish(() => authApi.login(username, password)), []);
++  const register = useCallback(async (payload: RegisterRequest): Promise<RegisterResult> => {
++    const res = await establish(() => authApi.register(payload));
++    return { recoveryCode: res.recoveryCode, recoveryCodeWarning: res.recoveryCodeWarning, user: res.user };
++  }, []);
+   const logout = useCallback(async () => {
+-    syncManager.stop();
+-    const refreshToken = tokenStorage.takeRefreshAndClear();
+-    clearLocalAuthState();
+-    // O logout local não depende da rede. Não guardar tokens para revogação futura.
+-    if (refreshToken && navigator.onLine) {
+-      void authApi.logout(refreshToken).catch(() => { /* revogação remota best effort */ });
+-    }
++    const id = tokenStorage.bound();
++    const refreshToken = await withSessionWrite(() => {
++      if (!id || !current(id)) return null;
++      const refresh = tokenStorage.clear();
++      clearLocalAuthState();
++      return refresh;
++    });
++    if (id && tokenStorage.bound() === id && !current(id)) clearLocalAuthState();
++    if (refreshToken && navigator.onLine) void authApi.logout(refreshToken).catch(() => {});
+   }, []);
+-
+   return {
+-    status: store.status,
+-    user: store.user,
+-    accessToken: store.accessToken,
+-    isAuthenticated: store.status === 'authenticated',
+-    isAdmin: store.user?.role === 'admin',
+-    bootstrap,
+-    login,
+-    register,
+-    logout,
++    status: store.status, user: store.user, accessToken: store.accessToken,
++    isAuthenticated: store.status === 'authenticated', isAdmin: store.user?.role === 'admin',
++    bootstrap, login, register, logout,
+   };
+-}
+\ No newline at end of file
++}
+diff --git a/docs/Arquitectura/adr/ADR-006.md b/docs/Arquitectura/adr/ADR-006.md
+index e941b03..b0117b4 100644
+--- a/docs/Arquitectura/adr/ADR-006.md
++++ b/docs/Arquitectura/adr/ADR-006.md
+@@ -33,3 +33,12 @@ nem invalida JWTs de recuperação já emitidos; mantém o prazo de 5 min e as
+ regras de consumo existentes. A UI distingue falha transitória de uma recusa
+ 401 de refresh, e a recusa limpa a sessão local só se a credencial ainda
+ corresponder à sessão que iniciou a renovação.
++
++
++**Actualização (Gate E11.B, a validar)**: geração local de sessão distinta por
++login/registo/logout; Web Locks de escrita e refresh por geração para coordenar
++separadores cooperantes. O bootstrap e interceptor rejeitam respostas de outra
++geração e não repetem pedidos antigos com novas credenciais. Logout serializado
++com a rotação (conta antes do token), revogando a família de uma credencial
++ainda não expirada mesmo se já rodada. Não revoga outras famílias; JWT emitidos
++e logout offline mantêm as limitações anteriores. Ver [registo](../../registos/E11-gate-b-sessoes.md).
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index e80cfd4..d171d8a 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -16,7 +16,7 @@
+ | RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+ | E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md) |
+ 
+-**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) validada (745/745 API, 63/63 E2E, 24/24 críticos complementares, 20/20 locks, benchmark aceite); [Gate E11](registos/E11-gate-integral.md) em curso. E12 permanece por fazer.
++**E11 em curso.** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) validada (745/745 API, 63/63 E2E, 24/24 críticos complementares, 20/20 locks, benchmark aceite); [Gate E11](registos/E11-gate-integral.md) em curso: A validada (63/63 E2E); [B — sessões concorrentes](registos/E11-gate-b-sessoes.md) preparada para validação. E12 permanece por fazer.
+ 
+ **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
+ como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
+diff --git a/docs/registos/E11-gate-b-sessoes.md b/docs/registos/E11-gate-b-sessoes.md
+new file mode 100644
+index 0000000..18f0f78
+--- /dev/null
++++ b/docs/registos/E11-gate-b-sessoes.md
+@@ -0,0 +1,26 @@
++# Gate E11.B — sessões concorrentes
++
++**Estado:** implementação preparada; validação real pendente. Baseline E11.A confirmada pelo utilizador: typecheck E2E sem erros e 63/63 E2E; 745/745 API da E11.6. Integração do typecheck E2E na CI nesta intervenção.
++
++## Decisões
++
++- Uma geração local `cc:session` distingue logins, mesmo do mesmo UUID. Migração lazy da sessão legada sob lock; logout altera a geração. A geração não é um segredo, não é enviada à API e não altera a autorização do servidor. Continuam a existir `cc:access`, `cc:refresh` e `cc:user`.
++- `comunidade-crista:session:write`: exclusão mútua para snapshots e alterações locais cooperantes. Não manter o lock durante pedidos de rede. `comunidade-crista:session:refresh:<geração>`: serializa refreshes dessa geração, reutilizando a rotação confirmada por outro separador. A geração não muda ao renovar. Refresh recebe explicitamente a credencial capturada; timeout de 60s de tempo activo, sem retry automático do próprio refresh. Timeout e falhas transitórias preservam credenciais.
++- Bootstrap e interceptor partilham o mecanismo. Cada pedido autenticado captura a geração e o refresh que acompanhou o access enviado. Antes de enviar/repetir e depois de receber resposta (incluindo erro e parsing), confirmar a geração. Um refresh 401 só termina a sessão se continuar a corresponder à credencial que o iniciou. Uma resposta antiga não pode usar os tokens de outra sessão. Pedidos administrativos de escrita continuam com `skipAuthRetry`.
++- Login/registo: a primeira confirmação que substitui a geração vence; uma resposta posterior da geração anterior é recusada. Revogação best effort da família rejeitada ou substituída. Logout local só limpa credenciais se o separador ainda estiver vinculado à geração corrente. Outros separadores invalidam memória, composer, recuperação transitória, SyncManager e caches React Query via store de autenticação, sem apagar outbox/progresso Dexie. Não adoptar automaticamente outra conta num separador que perdeu a sessão: requer login explícito ou reabertura/recarga que faça bootstrap da sessão partilhada.
++- `getActiveOwnerId` exige a geração vinculada, mesmo para o mesmo UUID. Alteração de username e perda de papel admin actualizam cache partilhada sob o mesmo lock e com a geração capturada. Alteração de password só faz logout da sessão que iniciou a operação. A administração é remontada por geração. Repetições automáticas de consultas não devem insistir após `account_changed`.
++- No backend `logoutByHash` bloqueia a conta e depois o token, tal como `rotate`, e revoga a família mesmo se a credencial apresentada já foi rodada (desde que não expirada). Credencial desconhecida/expirada: no-op, resposta 200. A família de outro login permanece intacta. Não altera a janela de tolerância nem o contrato HTTP. Não há migrações ou dependências novas.
++
++## Cenários e critérios de aceitação
++
++API: dois testes HTTP (logout de token rodado com descendentes, preservação de família independente; credencial antiga expirada) e dois testes determinísticos de repositório (rotação primeiro, logout primeiro). Os testes de bloqueio usam três ligações independentes e `pg_blocking_pids` antes de libertar a transacção, com timeouts e drenagem das operações. Só TEST. Esperado: 4 novos testes, 749/749 API em 60 ficheiros.
++
++E2E: seis cenários em `session-races.spec.ts`: bootstrap 200 tardio com conta diferente, bootstrap 401 tardio real com conta diferente, 200 tardio com novo login da mesma conta, dois bootstraps com lock pendente observado, mutação PATCH com 401 real retido e notificação storage/foco atrasada, login 200 tardio. Contexto partilhado Chromium, preview, SW bloqueado para intercepção determinística; não imprimir credenciais nas asserções de snapshots. Esperado 6/6 específicos, 18/18 em três repetições, 69/69 integral. Repetir igualmente regressões de password, nome, isolamento, sincronização interrompida e administração, incluindo cenários PWA com SW activo.
++
++Executar shared build, typecheck e lint/build API/web, typecheck:e2e, suites específicas e integrais. Não executar suites DB em paralelo. Não considerar o gate validado sem resultados reais.
++
++## Limites e riscos
++
++Web Locks e contexto seguro são requisitos (já usados na outbox); sem lock não se autoriza uma nova sessão. A coordenação é entre versões cooperantes da mesma origem/perfil de navegador, não entre dispositivos ou versões antigas ainda abertas. As chaves localStorage não constituem uma transacção atómica perante crash/quota/alterações manuais; as leituras/escritas cooperantes são protegidas e a geração invalida os pedidos antigos. A UI pode manter estado antigo até receber storage/foco; as verificações de geração no cliente HTTP e proprietário não dependem dessa notificação. O bootstrap espera a conclusão do refresh ou timeout, sem bloquear login de outra geração. O timeout não é garantia de limite de relógio de parede num separador suspenso. XSS continua fora desta mitigação; JWT emitido conserva validade até expirar. Operações já aceites pelo servidor não são desfeitas; a revogação remota é best effort e não é garantida offline. Uma resposta de refresh perdida após commit pode ainda provocar nova autenticação se o reenvio ocorrer fora da tolerância. Não alterámos as garantias do servidor relativas a idempotência, nem os caches Dexie por proprietário.
++
++A identidade estável de criação das publicações (E11.C) está aprovada e fica separada. A revisão integral da conta e restantes fronteiras da E11 permanece aberta.
+diff --git a/docs/registos/E11-gate-integral.md b/docs/registos/E11-gate-integral.md
+index 0022510..644f7e3 100644
+--- a/docs/registos/E11-gate-integral.md
++++ b/docs/registos/E11-gate-integral.md
+@@ -1,12 +1,14 @@
+ # Gate E11 — validação integral
+ 
+-**Estado:** etapa A preparada; gate integral aberto. Baseline local: 745/745 API (59 ficheiros), 63/63 E2E, 808 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
++**Estado:** etapa A validada; [etapa B](E11-gate-b-sessoes.md) preparada; gate integral aberto. Baseline local: 745/745 API (59 ficheiros), 63/63 E2E, 808 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+ 
+ ## Etapa A — qualidade das ferramentas
+ 
+ O erro da cobertura JS evidenciou que o tsconfig web não inclui os testes. Novo `tsconfig.e2e.json` estende o tsconfig web, conserva strict, noUncheckedIndexedAccess e noUnused*, acrescenta tipos Node e inclui todos os testes/helpers e playwright.config.ts. Imports transitivos também são verificados. Não acrescenta dependências nem altera o runtime. Comando `pnpm --filter @comunidade/web typecheck:e2e`. Executar após shared build. Não se presume que a suite compile: o ambiente de preparação não tem pnpm nem node_modules. Corrigir os diagnósticos reais sem silenciar o compilador. Integrar na CI após validação local; não activar um gate CI ainda não validado. Não alterar a configuração normal de build.
+ 
+-## Revisão inicial e pendências da etapa B
++A etapa A passou localmente sem diagnósticos e com 63/63 E2E. O comando E2E passou a integrar a CI na etapa B.
++
++## Revisão inicial (histórico) e pendências
+ 
+ - Autenticação: `useAuth.bootstrap` escreve os tokens após o refresh sem o compare-and-set que `api/client.ts` usa em `ensureRefreshed`; também limpa tokens incondicionalmente no catch. Investigar resposta tardia e concorrência entre separadores/sessões. `BootstrapGate` restringe o acesso durante bootstrap no mesmo separador, mas não resolve por si só a concorrência entre separadores. Não se declara exploração confirmada. Preparar testes com resposta retida e mudança de sessão antes de corrigir.
+ - Sincronização: `outboxRecovery.ts` recupera operações syncing sob Web Locks por proprietário; `usePendingPosts.ts` distingue pendentes locais, `createdPostEffect.ts` deduplica por ID confirmado. O intervalo E10 entre commit remoto e reconciliação continua possível: não deduplicar por título ou conteúdo. Investigar identidade estável e custo de alteração do contrato, sem alterar o protocolo sem evidência e decisão.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index 0c2dcf9..f9be7ec 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -67,4 +67,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | Validada (738 API, 61 E2E) |
+ | Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | Validado (740 API / 62 E2E / 27 repetidos) |
+ | Gate E11.6 complementar | [Concorrência, benchmark e bundles](E11.6-gate-complementar.md) | Validado (745 API / 63 E2E) |
+-| Gate E11 | [Validação integral — etapa A](E11-gate-integral.md) | Em validação |
++| Gate E11.A | [Ferramentas e validação integral](E11-gate-integral.md) | Validado (typecheck E2E, 63/63 E2E) |
++| Gate E11.B | [Sessões concorrentes](E11-gate-b-sessoes.md) | Preparado; a validar |

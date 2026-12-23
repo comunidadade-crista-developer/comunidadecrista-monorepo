@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { tokenStorage } from '../auth/tokenStorage';
+import { tokenStorage, withSessionWrite } from '../auth/tokenStorage';
 import { refreshAccessToken } from './auth';
 import { accessTokenSubject, getActiveOwnerId } from '../auth/sessionOwner';
 import { clearLocalAuthState } from '../auth/localSession';
@@ -33,70 +33,66 @@ export interface RequestOptions<TSchema extends z.ZodTypeAny> {
   expectedOwnerId?: string;
 }
 
-// Coalescer refresh apenas para o mesmo token, nunca entre sessões diferentes.
-const refreshes = new Map<string, Promise<string>>();
+/** Serializa refreshes da mesma geração, incluindo entre separadores. */
+export async function ensureRefreshed(session: string, previousRefresh: string): Promise<string> {
+  return navigator.locks.request(`comunidade-crista:session:refresh:${session}`, async () => {
+    const snapshot = await withSessionWrite(() => {
+      assertSession(session);
+      return tokenStorage.read();
+    });
+    if (snapshot.refresh !== previousRefresh && snapshot.access && snapshot.refresh) return snapshot.access;
+    try {
+      if (!snapshot.refresh) throw new ApiError(401, 'session_expired');
+      const { accessToken, refreshToken } = await refreshAccessToken(snapshot.refresh);
+      return await withSessionWrite(() => {
+        assertSession(session);
+        if (tokenStorage.read().refresh !== snapshot.refresh) throw new ApiError(0, 'account_changed');
+        if (snapshot.access && accessTokenSubject(snapshot.access) !== accessTokenSubject(accessToken)) throw new ApiError(0, 'account_changed');
+        tokenStorage.commitRefresh(accessToken, refreshToken);
+        return accessToken;
+      });
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 401) {
+        assertSession(session);
+        throw err;
+      }
+      await withSessionWrite(() => {
+        assertSession(session);
+        if (tokenStorage.read().refresh !== snapshot.refresh) throw new ApiError(0, 'account_changed');
+        tokenStorage.clear();
+        clearLocalAuthState();
+      });
+      throw new ApiError(401, 'session_expired');
+    }
+  });
+}
 
-async function ensureRefreshed(expectedOwnerId?: string): Promise<string> {
-  const refresh = await tokenStorage.getRefresh();
-  const access = await tokenStorage.getAccess();
-  if (expectedOwnerId && (
-    getActiveOwnerId() !== expectedOwnerId ||
-    accessTokenSubject(access) !== expectedOwnerId
-  )) {
+function assertSession(session: string | null) {
+  if (tokenStorage.bound() !== session || (session !== null && !tokenStorage.matches(session))) {
     throw new ApiError(0, 'account_changed');
   }
-  const ownerAtStart = getActiveOwnerId();
-  if (!refresh) {
-    // A sessão não tem credencial de renovação. Não apagar dados offline.
-    if (ownerAtStart && (!access || accessTokenSubject(access) === ownerAtStart) && tokenStorage.clearIfRefreshMatches(null)) clearLocalAuthState();
-    throw new ApiError(401, 'session_expired');
-  }
-
-  const existing = refreshes.get(refresh);
-  if (existing) return existing;
-
-  const promise = (async () => {
-    try {
-      const { accessToken, refreshToken } = await refreshAccessToken(refresh);
-      if (expectedOwnerId && (
-        getActiveOwnerId() !== expectedOwnerId ||
-        accessTokenSubject(accessToken) !== expectedOwnerId
-      )) {
-        throw new ApiError(0, 'account_changed');
-      }
-      if (!tokenStorage.commitRefresh(refresh, accessToken, refreshToken)) {
-        throw new ApiError(0, 'account_changed');
-      }
-      return accessToken;
-    } catch (err) {
-      if (!(err instanceof ApiError) || err.status !== 401) throw err;
-      // Só uma recusa explícita do refresh termina a sessão. Rede/5xx/429 não.
-      if (!tokenStorage.clearIfRefreshMatches(refresh)) {
-        throw new ApiError(0, 'account_changed');
-      }
-      if (ownerAtStart && accessTokenSubject(access) === ownerAtStart && getActiveOwnerId() === ownerAtStart) clearLocalAuthState();
-      throw new ApiError(401, 'session_expired');
-    } finally {
-      refreshes.delete(refresh);
-    }
-  })();
-
-  refreshes.set(refresh, promise);
-  return promise;
 }
 
 export async function apiRequest<TSchema extends z.ZodTypeAny>(
   path: string,
   opts: RequestOptions<TSchema> = {},
 ): Promise<z.infer<TSchema>> {
-  const doFetch = async (overrideAccess?: string): Promise<Response> => {
+  const session = tokenStorage.bound();
+  let sentRefresh: string | null = null;
+  const doFetch = async (): Promise<Response> => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(opts.headers ?? {}),
     };
 
     if (!opts.skipAuth) {
-      const access = overrideAccess ?? (await tokenStorage.getAccess());
+      const access = await withSessionWrite(() => {
+        assertSession(session);
+        const snapshot = tokenStorage.read();
+        sentRefresh = session ? snapshot.refresh : null;
+        return session ? snapshot.access : null;
+      });
+      assertSession(session);
       if (opts.expectedOwnerId && (
         getActiveOwnerId() !== opts.expectedOwnerId ||
         accessTokenSubject(access) !== opts.expectedOwnerId
@@ -106,23 +102,33 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
       if (access) headers.Authorization = `Bearer ${access}`;
     }
 
-    return fetch(`${API_URL}${path}`, {
-      method: opts.method ?? 'GET',
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      signal: opts.signal,
-      keepalive: opts.keepalive,
-      cache: opts.cache,
-    });
+    try {
+      return await fetch(`${API_URL}${path}`, {
+        method: opts.method ?? 'GET',
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        signal: opts.signal,
+        keepalive: opts.keepalive,
+        cache: opts.cache,
+      });
+    } catch (err) {
+      if (!opts.skipAuth) assertSession(session);
+      throw err;
+    }
   };
 
   let res = await doFetch();
 
+  if (!opts.skipAuth) assertSession(session);
+
   if (res.status === 401 && !opts.skipAuth && !opts.skipAuthRetry) {
     if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
 
-    const newAccess = await ensureRefreshed(opts.expectedOwnerId);
-    res = await doFetch(newAccess);
+    if (!session || !sentRefresh) throw new ApiError(401, 'session_expired');
+    await ensureRefreshed(session, sentRefresh);
+    if (opts.signal?.aborted) throw new ApiError(0, 'aborted');
+    res = await doFetch();
+    assertSession(session);
   }
 
   if (!res.ok) {
@@ -133,6 +139,7 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
     } catch {
       /* resposta sem body JSON */
     }
+    if (!opts.skipAuth) assertSession(session);
     throw new ApiError(res.status, code);
   }
 
@@ -140,7 +147,9 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
     return undefined as z.infer<TSchema>;
   }
 
-  const data = (await res.json()) as unknown;
+  const data = await res.json().finally(() => {
+    if (!opts.skipAuth) assertSession(session);
+  }) as unknown;
   if (opts.schema) return opts.schema.parse(data) as z.infer<TSchema>;
   return data as z.infer<TSchema>;
 }

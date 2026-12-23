@@ -292,10 +292,7 @@ export async function authRoutes(
     { schema: { body: LogoutRequest } },
     async (request, reply) => {
       const hash = hashRefreshToken(request.body.refreshToken);
-      const record = await tokens.findActiveByHash(hash);
-      // Termina a sessão inteira (a família): inclui os tokens irmãos que a tolerância possa ter
-      // criado, para um logout num separador não deixar outro token vivo.
-      if (record) await tokens.revokeFamily(record.familyId);
+      await tokens.logoutByHash(hash);
       return reply.code(200).send({ ok: true });
     },
   );

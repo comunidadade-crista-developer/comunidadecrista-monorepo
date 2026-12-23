@@ -248,6 +248,24 @@ export function refreshTokensRepo(db: Database) {
       });
     },
 
+    /** Logout serializado com a rotação, incluindo credenciais já rodadas. */
+    async logoutByHash(tokenHash: string): Promise<void> {
+      await db.transaction(async (tx) => {
+        const [candidate] = await tx.select({ userId: refreshTokens.userId })
+          .from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
+        if (!candidate) return;
+        const [account] = await tx.select({ id: users.id }).from(users)
+          .where(eq(users.id, candidate.userId)).for("update").limit(1);
+        if (!account) return;
+        const [row] = await tx.select().from(refreshTokens)
+          .where(eq(refreshTokens.tokenHash, tokenHash)).for("update").limit(1);
+        const now = new Date();
+        if (!row || row.expiresAt <= now) return;
+        await tx.update(refreshTokens).set({ revokedAt: now })
+          .where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
+      });
+    },
+
     async revoke(id: string): Promise<void> {
       await db
         .update(refreshTokens)

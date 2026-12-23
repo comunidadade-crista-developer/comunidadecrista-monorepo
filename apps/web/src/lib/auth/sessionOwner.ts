@@ -1,10 +1,11 @@
+import { tokenStorage } from './tokenStorage';
 import { authCache } from './authCache';
 import { useAuthStore } from '../stores/authStore';
 
 /** Não autoriza no servidor; impede misturar a sessão local de duas contas. */
 export function getActiveOwnerId(): string | null {
   const { status, user } = useAuthStore.getState();
-  if (status !== 'authenticated' || !user) return null;
+  if (!tokenStorage.bound() || !tokenStorage.matches(tokenStorage.bound()) || status !== 'authenticated' || !user) return null;
   return authCache.get()?.id === user.id ? user.id : null;
 }
 

@@ -20,7 +20,7 @@ export function Providers({ children }: { children: ReactNode }) {
             staleTime: 30_000,
             refetchOnWindowFocus: false,
             retry: (count, err) => {
-              if (err instanceof ApiError && err.status === 401) return false;
+              if (err instanceof ApiError && (err.status === 401 || err.code === 'account_changed')) return false;
               return count < 1;
             },
           },

@@ -75,6 +75,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Typecheck E2E
+        run: pnpm --filter @comunidade/web typecheck:e2e
+
       - name: Migrações em sincronia com o schema
         run: |
           pnpm --filter @comunidade/api exec drizzle-kit check

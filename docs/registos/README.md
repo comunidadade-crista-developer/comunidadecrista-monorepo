@@ -67,4 +67,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | E11.6e | [Auditoria administrativa](E11.6e-auditoria.md) | Validada (738 API, 61 E2E) |
 | Gate E11.6 | [Segurança e regressão administrativa](E11.6-gate.md) | Validado (740 API / 62 E2E / 27 repetidos) |
 | Gate E11.6 complementar | [Concorrência, benchmark e bundles](E11.6-gate-complementar.md) | Validado (745 API / 63 E2E) |
-| Gate E11 | [Validação integral — etapa A](E11-gate-integral.md) | Em validação |
+| Gate E11.A | [Ferramentas e validação integral](E11-gate-integral.md) | Validado (typecheck E2E, 63/63 E2E) |
+| Gate E11.B | [Sessões concorrentes](E11-gate-b-sessoes.md) | Preparado; a validar |

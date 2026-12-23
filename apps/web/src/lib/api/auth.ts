@@ -74,20 +74,24 @@ export async function recoverReset(
   });
 }
 
-export async function refreshAccessToken(expectedRefresh?: string): Promise<{
+export async function refreshAccessToken(refreshToken: string): Promise<{
   accessToken: string;
   refreshToken: string;
 }> {
-  const { tokenStorage } = await import('../auth/tokenStorage');
-  const refreshToken = expectedRefresh ?? (await tokenStorage.getRefresh());
-  if (!refreshToken) throw new Error('no_refresh_token');
-
   const API_URL = import.meta.env.VITE_API_URL ?? '';
-  const res = await fetch(`${API_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-  });
-  if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
-  return RefreshResponse.parse(await res.json());
+  const signal = AbortSignal.timeout(60_000);
+  try {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      signal,
+    });
+    if (!res.ok) throw new ApiError(res.status, 'refresh_failed');
+    return RefreshResponse.parse(await res.json());
+  } catch (err) {
+    // Preservar credenciais perante timeout, tal como perante falha de rede.
+    if (signal.aborted) throw new TypeError('Tempo limite de renovação da sessão.');
+    throw err;
+  }
 }
