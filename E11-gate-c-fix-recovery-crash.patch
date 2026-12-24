@@ -1,0 +1,91 @@
+diff --git a/apps/web/e2e/sync-recovery.spec.ts b/apps/web/e2e/sync-recovery.spec.ts
+index 18fe9b9..1c9ef5e 100644
+--- a/apps/web/e2e/sync-recovery.spec.ts
++++ b/apps/web/e2e/sync-recovery.spec.ts
+@@ -80,8 +80,8 @@ for (const accepted of [false, true]) {
+         firstPostId = result?.result?.post?.id;
+       }
+       interceptedRoute = route;
+-      // Manter a intercepção até o teste fechar o documento. Na variante
+-      // sem aceitação, o teste aborta explicitamente antes do fecho.
++      // Manter a intercepção até o teste terminar o documento. Na variante
++      // sem aceitação, abortar só depois de confirmar a pausa do JavaScript.
+       await gate;
+     });
+ 
+@@ -101,19 +101,41 @@ for (const accepted of [false, true]) {
+       expect(accessBefore).toBeTruthy();
+       if (!interceptedRoute) throw new Error('Pedido não interceptado');
+ 
+-      // Chromium: congelar o documento antes de resolver a intercepção.
+       const cdp = await context.newCDPSession(page);
+-      await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+       if (!accepted) {
+-        // Sem route.fetch(): o pedido não pode chegar à API. Não deixar a
+-        // intercepção sem resolução durante o fecho (pode libertar o pedido).
++        // Page.setWebLifecycleState(frozen) não é uma barreira de execução JS:
++        // o catch do fetch pode correr após abort() e gravar pending/backoff.
++        // Confirmar a pausa do debugger antes de abortar, e terminar o renderer
++        // sem o retomar. Não desligar o debugger nem fazer resume antes do crash.
++        await cdp.send('Debugger.enable');
++        let paused = false;
++        let resumed = false;
++        cdp.once('Debugger.paused', () => { paused = true; });
++        cdp.on('Debugger.resumed', () => { resumed = true; });
++        // Runtime.evaluate fica pendente enquanto o renderer está pausado e
++        // pode rejeitar quando este termina. Instalar o handler imediatamente.
++        const evaluation = cdp.send('Runtime.evaluate', {
++          expression: 'debugger; void 0',
++        }).catch(() => undefined);
++        await expect.poll(() => paused, {
++          timeout: 10_000, message: 'O debugger deve confirmar a pausa do JavaScript',
++        }).toBe(true);
+         expect(readE2ePosts(title), 'Antes do aborto, a API não deve ter criado o post').toEqual([]);
+         await interceptedRoute.abort('aborted');
++        expect(resumed, 'O JavaScript não deve retomar após o aborto').toBe(false);
++        // O comando CDP pode rejeitar por terminar o próprio target. O evento
++        // crash, e não a resolução do comando, é a confirmação da interrupção.
++        const crashed = page.waitForEvent('crash', { timeout: 10_000 });
++        const crashCommand = cdp.send('Page.crash').catch(() => undefined);
++        await crashed;
++        await page.close();
++        await Promise.all([evaluation, crashCommand]);
++      } else {
++        // Preservar a sequência após aceitação já validada: resposta real
++        // retida, congelamento e fecho sem resolver a intercepção.
++        await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
++        await page.close();
+       }
+-      // Com commit anterior, conservar a resposta retida até fechar, como
+-      // validado no cenário após aceitação. Em ambos os casos, só libertar
+-      // o handler depois do fecho e verificar syncing na página inerte.
+-      await page.close();
+       release();
+       if (!accepted) {
+         expect(readE2ePosts(title), 'O fecho não deve encaminhar a criação abortada').toEqual([]);
+@@ -238,6 +260,9 @@ for (const accepted of [false, true]) {
+         { id: serverId, status: 'published', deleted: false, username: user.username },
+       ]);
+     } finally {
++      // Se uma asserção falhar enquanto o debugger está pausado, não deixar
++      // a página original nem o handler de rota pendentes no teardown.
++      if (!page.isClosed()) await page.close().catch(() => {});
+       release();
+     }
+   });
+diff --git a/docs/registos/E11-gate-c-identidade.md b/docs/registos/E11-gate-c-identidade.md
+index dc876ee..0cbb6b2 100644
+--- a/docs/registos/E11-gate-c-identidade.md
++++ b/docs/registos/E11-gate-c-identidade.md
+@@ -36,3 +36,11 @@ Correcção de teste: fechar documento congelado com pedido ainda retido (sem ab
+ Após a primeira correcção: cenário após aceitação 1/1 (58,8 s) e 3/3 repetido (1,1 min); recovery 4/5 (2,1 min). O cenário antes de aceitação falhou na leitura directa PostgreSQL antes de reabrir: esperava zero posts, encontrou um publicado. A consulta anterior a `/sync/bootstrap` já tinha passado. Isto é compatível com o pedido ter sido libertado durante o fecho, mas não prova o mecanismo interno do Chromium/Playwright.
+ 
+ Segunda correcção exclusivamente E2E: na variante antes de aceitação, congelar o documento, confirmar ausência do post no PostgreSQL, abortar explicitamente a rota sem `route.fetch()`, fechar o documento e só então libertar o handler. Confirmar novamente ausência do post antes da consulta bootstrap. Na variante após aceitação, preservar o fecho com resposta retida que passou nos quatro ensaios. Ambas continuam a exigir a libertação do Web Lock, persistência da operação original em syncing/attempts=1 sem editar IndexedDB, retry real com a mesma chave e ID, applied/duplicate conforme a variante, e conclusão com um único post. Se o aborto acordar o tratamento de erro antes do fecho, a asserção de syncing deve falhar: não aceitar pending como substituto. Não alterar código de produção, timeouts ou backoff. Repetir isoladamente ambas as variantes, depois recovery 5/5, grupo crítico 9/9, regressões e integral 71/71. Backend 757/757 mantém-se; execução real desta segunda correcção pendente.
++
++## Terceira correcção do cenário antes de aceitação (24/12/2026)
++
++A segunda correcção passou inicialmente segundo o relato, mas voltou a falhar: mesma operação, proprietário e chave, attempts=1, estado pending em vez de syncing na página inerte. As verificações anteriores de ausência de posts e libertação do lock passaram nessa execução. O estado é compatível com o caminho normal de markFailed (status pending, attempts=1, nextAttemptAt com backoff) ter executado após o abort explícito; os logs não incluem lastError/nextAttemptAt, pelo que a origem exacta não está provada. Congelar o documento por Page.setWebLifecycleState não demonstrou ser uma barreira suficiente para o tratamento de erro.
++
++Terceira correcção apenas de teste: para a variante antes de aceitação, confirmar Debugger.paused após Runtime.evaluate com debugger, abortar sem route.fetch, confirmar ausência de Debugger.resumed até esse ponto, terminar o renderer por Page.crash e aguardar o evento crash antes de fechar a página/libertar o handler. O comando pode rejeitar quando o target termina; a confirmação é o evento, não a resolução do comando. Preservar a variante após aceitação já validada. Continuar a exigir zero posts antes da recuperação, estado syncing, identidade original, attempts=1, lock libertado, retry real applied (duplicate após aceitação), attempts=2 e um único post final. Não alterar a outbox nem aceitar pending como equivalente a uma interrupção. Um crash simulado do renderer é distinto do fecho normal de um separador.
++
++Verificação auxiliar neste ambiente: Python Playwright + Chromium 144, três ensaios isolados numa página inerte confirmaram Debugger.paused e evento crash, seguidos de fecho. Um ensaio auxiliar com servidor HTTP local foi impedido por ERR_BLOCKED_BY_ADMINISTRATOR; não foi validado o aborto da rota, a persistência IndexedDB ou o Web Lock no ensaio auxiliar. Não equivale a executar Playwright do monorepo. Typecheck real e suites continuam pendentes. Backend inalterado, 757/757. Repetir primeiro antes de aceitação, depois ambas variantes e regressão integral; se falhar, distinguir pausa, crash, estado persistido e retry.

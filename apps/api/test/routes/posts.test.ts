@@ -575,6 +575,51 @@ describe("POST /posts", () => {
     expect(res.body.error).toBe("idempotency_key_conflict");
   });
 
+  it("Gate E11.C: identidade apenas para o autor, incluindo após leitura da cache pública", async () => {
+    const author = await account();
+    const other = await account();
+    const key = idem();
+    const created = await create(author.token, {}, key);
+    expect(created.status).toBe(201);
+    const id = created.body.post.id as string;
+    expect(created.body.post).toMatchObject({ id, creationKey: key, isMine: true });
+    expect(created.body.post).not.toHaveProperty("creationRequestHash");
+    const anon = await request(app.server).get("/posts");
+    expect(anon.status).toBe(200);
+    expect(anon.body.posts[0]).toMatchObject({ id, isMine: false });
+    expect(anon.body.posts[0]).not.toHaveProperty("creationKey");
+    const own = await request(app.server).get("/posts").set(bearer(author.token));
+    expect(own.status).toBe(200);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.body.posts[0]).toMatchObject({ id, isMine: true, creationKey: key });
+    const mine = await request(app.server).get("/posts/mine").set(bearer(author.token));
+    expect(mine.status).toBe(200);
+    expect(mine.body.posts[0]).toMatchObject({ id, creationKey: key });
+    const outsider = await request(app.server).get("/posts").set(bearer(other.token));
+    expect(outsider.status).toBe(200);
+    expect(outsider.body.posts[0]).toMatchObject({ id, isMine: false });
+    expect(outsider.body.posts[0]).not.toHaveProperty("creationKey");
+    for (const token of [author.token, other.token]) {
+      const detail = await request(app.server).get(`/posts/${id}`).set(bearer(token));
+      expect(detail.status).toBe(200);
+      if (token === author.token) expect(detail.body.post.creationKey).toBe(key);
+      else expect(detail.body.post).not.toHaveProperty("creationKey");
+      expect(detail.body.post).not.toHaveProperty("creationRequestHash");
+      const bootstrap = await request(app.server).get("/sync/bootstrap").set(bearer(token));
+      expect(bootstrap.status).toBe(200);
+      expect(JSON.stringify(bootstrap.body)).not.toContain("creationRequestHash");
+      if (token === author.token) expect(bootstrap.body.myPosts).toContainEqual(expect.objectContaining({ id, creationKey: key }));
+      else expect(JSON.stringify(bootstrap.body)).not.toContain(key);
+    }
+    if (redis) {
+      const keys = await redis.keys("cc:v1:feed:*");
+      const values = await Promise.all(keys.map((cacheKey) => redis!.get(cacheKey)));
+      expect(values.some((value) => value?.includes(id))).toBe(true);
+      expect(JSON.stringify(values)).not.toContain(key);
+      expect(JSON.stringify(values)).not.toContain("creationRequestHash");
+    }
+  });
+
   it("sem Idempotency-Key → 400 validation_error", async () => {
     const { token } = await account();
     const res = await request(app.server)
@@ -608,16 +653,22 @@ describe("POST /posts", () => {
 
   it("sinal de spam → pending_review: fora do feed público, visível ao autor", async () => {
     const { token } = await account();
+    const key = idem();
     const res = await create(token, {
       title: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       content: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-    });
+    }, key);
     expect(res.status).toBe(201);
     expect(res.body.status).toBe("pending_review");
     const pub = await request(app.server).get("/posts");
     expect(pub.body.posts).toHaveLength(0);
     const mine = await request(app.server).get("/posts").set(bearer(token));
     expect(mine.body.posts).toHaveLength(1);
+    expect(mine.body.posts[0]).toMatchObject({ id: res.body.post.id, status: "pending_review", creationKey: key });
+    const admin = await account("admin");
+    const detail = await request(app.server).get(`/posts/${res.body.post.id}`).set(bearer(admin.token));
+    expect(detail.status).toBe(200);
+    expect(detail.body.post).not.toHaveProperty("creationKey");
   });
 
   it("conta em apagamento não escreve → 403 account_inactive", async () => {

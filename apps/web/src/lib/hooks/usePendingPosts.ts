@@ -4,6 +4,7 @@ import { useOwnedOutbox } from './useOwnedOutbox';
 
 export interface PendingPost {
   opId: string;
+  creationKey: string;
   post: Post;
   status: OutboxStatus;
   error?: { code: string; message?: string };
@@ -20,6 +21,7 @@ export function usePendingPosts(): PendingPost[] {
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((op) => ({
       opId: op.id,
+      creationKey: op.idempotencyKey,
       post: op.localPost!,
       status: op.status,
       error: op.lastError,

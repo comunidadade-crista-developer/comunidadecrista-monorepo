@@ -187,6 +187,8 @@ Modelo (`PostPublic`):
 }
 ```
 
+`creationKey` (string opcional, identidade de criação; mesmo formato de `Idempotency-Key`) é um campo privado acrescentado na E11.C, só devolvido ao próprio autor quando existe associação conhecida. Omissão para anónimos, outros utilizadores, administradores que não sejam o autor e registos históricos sem associação. Não integra o Redis público nem serve como credencial. O hash do pedido nunca sai da API.
+
 ### GET /posts
 
 Sessão **opcional**: sem `Authorization` o pedido é anónimo; com `Authorization` o token tem de ser válido
@@ -254,10 +256,9 @@ O conteúdo passa pelo filtro anti-spam (ADR-013):
 - **201** com `status: "pending_review"` — sinais de spam: a partilha é criada mas não aparece no feed público até ser revista.
 - **400 `validation_error`** — corpo inválido, `Idempotency-Key` em falta, `gospelCardSlug` inexistente (`gospel_card_not_found`).
 
-Idempotência: repetir o pedido com a **mesma chave e o mesmo corpo** devolve **200** com a resposta original (não cria outra
-partilha). A mesma chave com outro corpo → **409 `idempotency_key_conflict`**. Contas com apagamento pendente → **403 `account_inactive`**.
+Idempotência (E11.C): repetir o pedido com a **mesma chave e o mesmo corpo** devolve **200** com a representação actual da mesma publicação (não cria outra partilha), mesmo depois de expirar/purgar a reserva temporária de sete dias, enquanto a associação estiver conservada. A chave tem âmbito por autor. A mesma chave com outro corpo → **409 `idempotency_key_conflict`**; publicação com soft delete → **404 `not_found`**, sem recriação. Após purga física e expiração da reserva não há garantia de deduplicação histórica. Contas com apagamento pendente → **403 `account_inactive`**. Publicações históricas sem associação recuperável conservam apenas a garantia da reserva existente.
 
-**201** `{ "post": PostPublic, "status": "published" | "pending_review" }` · **200** (repetição) · **400** · **401** · **403** · **409** · **429**
+**201** `{ "post": PostPublic, "status": "published" | "pending_review" }` · **200** (repetição; `status` pode ser qualquer `PostStatus` actual) · **400** · **401** · **403** · **404** · **409** · **429**
 
 ### DELETE /posts/:id
 

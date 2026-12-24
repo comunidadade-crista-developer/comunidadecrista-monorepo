@@ -201,6 +201,8 @@ export const posts = pgTable(
     gospelCardId: uuid("gospel_card_id").references(() => gospelCards.id, {
       onDelete: "set null",
     }),
+    creationKey: text("creation_key"),
+    creationRequestHash: text("creation_request_hash"),
     category: postCategoryEnum("category").notNull(),
     title: text("title").notNull(),
     content: text("content").notNull(),
@@ -218,6 +220,7 @@ export const posts = pgTable(
     index("posts_status_created_idx").on(t.status, t.createdAt),
     index("posts_card_status_idx").on(t.gospelCardId, t.status),
     index("posts_author_created_idx").on(t.authorId, t.createdAt),
+    uniqueIndex("posts_author_creation_key_unique").on(t.authorId, t.creationKey),
     index("posts_category_status_idx").on(t.category, t.status),
   ],
 );

@@ -47,7 +47,7 @@ export interface FeedCacheDeps {
 
 const CachedPage = z
   .object({
-    posts: z.array(PostPublic),
+    posts: z.array(PostPublic.omit({ creationKey: true })),
     authorIds: z.array(z.uuid().nullable()),
     nextCursor: z.string().nullable(),
   })
@@ -119,7 +119,7 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
   async function writePage(key: string, page: FeedPage): Promise<void> {
     if (!redis) return;
     try {
-      await redis.set(key, JSON.stringify(page), "EX", ttl);
+      await redis.set(key, JSON.stringify(CachedPage.parse(page)), "EX", ttl);
     } catch (err) {
       logger.warn(errorInfo(err), "feed-cache: write failed");
     }

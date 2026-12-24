@@ -266,13 +266,29 @@ class SyncManager {
 
         switch (result.status) {
           case 'applied':
-          case 'duplicate':
-            await this.markSynced(op, result.result);
+          case 'duplicate': {
+            let confirmed = result.result;
+            if (op.type === 'post.create') {
+              const creation = CreatePostResponse.safeParse(confirmed);
+              if (!creation.success || !creation.data.post.isMine ||
+                  creation.data.status !== creation.data.post.status ||
+                  (creation.data.post.creationKey !== undefined &&
+                    creation.data.post.creationKey !== op.idempotencyKey)) {
+                // Uma confirmação incoerente não pode concluir a operação local.
+                // Servidores anteriores ainda podem omitir creationKey.
+                await this.markFailed(op, { code: 'invalid_context' });
+                hadError = true;
+                break;
+              }
+              confirmed = creation.data;
+            }
+            await this.markSynced(op, confirmed);
             applied.push(op.id);
             if (this.isCurrent(ownerId, generation)) {
-              this.emit({ type: 'op.applied', op, result: result.result });
+              this.emit({ type: 'op.applied', op, result: confirmed });
             }
             break;
+          }
           case 'rejected':
             await this.markRejected(op, {
               code: result.error?.code ?? 'rejected',
@@ -366,7 +382,7 @@ class SyncManager {
       if (op.ownerId && post?.isMine) {
         await reconcileCreatedPost(op.ownerId, post);
         if (post.category === 'entendimento' && post.gospelCardSlug) {
-          await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.status === 'published', post.status === 'pending_review');
+          await recordUnderstanding(op.ownerId, post.gospelCardSlug, post.publishedAt !== null, post.status === 'pending_review');
         }
       }
       await db.outbox.update(op.id, { status: 'synced', updatedAt: Date.now(), lastError: undefined });

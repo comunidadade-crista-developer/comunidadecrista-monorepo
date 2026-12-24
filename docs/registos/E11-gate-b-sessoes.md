@@ -1,6 +1,6 @@
 # Gate E11.B — sessões concorrentes
 
-**Estado:** implementação preparada; validação real pendente. Baseline E11.A confirmada pelo utilizador: typecheck E2E sem erros e 63/63 E2E; 745/745 API da E11.6. Integração do typecheck E2E na CI nesta intervenção.
+**Estado:** validada localmente; gate B fechado com os riscos abaixo mantidos. Baseline E11.A confirmada pelo utilizador: typecheck E2E sem erros e 63/63 E2E; 745/745 API da E11.6. Integração do typecheck E2E na CI nesta intervenção.
 
 ## Decisões
 
@@ -24,3 +24,10 @@ Executar shared build, typecheck e lint/build API/web, typecheck:e2e, suites esp
 Web Locks e contexto seguro são requisitos (já usados na outbox); sem lock não se autoriza uma nova sessão. A coordenação é entre versões cooperantes da mesma origem/perfil de navegador, não entre dispositivos ou versões antigas ainda abertas. As chaves localStorage não constituem uma transacção atómica perante crash/quota/alterações manuais; as leituras/escritas cooperantes são protegidas e a geração invalida os pedidos antigos. A UI pode manter estado antigo até receber storage/foco; as verificações de geração no cliente HTTP e proprietário não dependem dessa notificação. O bootstrap espera a conclusão do refresh ou timeout, sem bloquear login de outra geração. O timeout não é garantia de limite de relógio de parede num separador suspenso. XSS continua fora desta mitigação; JWT emitido conserva validade até expirar. Operações já aceites pelo servidor não são desfeitas; a revogação remota é best effort e não é garantida offline. Uma resposta de refresh perdida após commit pode ainda provocar nova autenticação se o reenvio ocorrer fora da tolerância. Não alterámos as garantias do servidor relativas a idempotência, nem os caches Dexie por proprietário.
 
 A identidade estável de criação das publicações (E11.C) está aprovada e fica separada. A revisão integral da conta e restantes fronteiras da E11 permanece aberta.
+
+
+## Validação comunicada em 23/12/2026
+
+- API: 749/749 em 60 ficheiros (200,26 s); regressões específicas 45/45; dois logs independentes de locks 2/2 (3,98 s e 5,92 s). Não se registam repetições adicionais não demonstradas.
+- Web: typecheck E2E sem erros; corridas de sessão 6/6 (1,1 min), três repetições 18/18 (2,1 min), regressões transversais 25/25 (3,8 min), integral 69/69 (6,3 min).
+- Baseline conjunta 818 testes. Execução da CI remota não confirmada. A etapa C trata a identidade de criação; não altera o protocolo de sessão.

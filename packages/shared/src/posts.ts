@@ -61,6 +61,8 @@ export const PostPublic = z.object({
   likesCount: z.number().int().nonnegative(),
   isLiked: z.boolean(),
   isMine: z.boolean(),
+  /** Identidade da criação, apenas para o próprio autor. */
+  creationKey: IdempotencyKey.optional(),
   /** Só a denúncia do próprio leitor; null = nunca denunciou. */
   viewerReportStatus: ViewerReportStatus.nullable().optional(),
   author: PostAuthor.nullable(),

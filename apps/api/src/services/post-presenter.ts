@@ -78,6 +78,8 @@ export async function presentPosts(
     isLiked: liked.has(p.id),
     ...(viewerId ? { viewerReportStatus: reportById.get(p.id) ?? null } : {}),
     isMine: viewerId !== undefined && p.authorId === viewerId,
+    ...(viewerId !== undefined && p.authorId === viewerId && !p.authorHidden && p.creationKey
+      ? { creationKey: p.creationKey } : {}),
     author: visibleAuthor(
       p,
       p.authorId ? authorById.get(p.authorId) : undefined,

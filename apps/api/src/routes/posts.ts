@@ -279,6 +279,7 @@ export async function postsRoutes(
           400: ErrorResponse,
           401: ErrorResponse,
           403: ErrorResponse,
+          404: ErrorResponse,
           409: ErrorResponse,
           429: ErrorResponse,
         },

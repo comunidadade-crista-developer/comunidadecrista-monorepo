@@ -17,19 +17,26 @@ export async function decorateForViewer(
 ): Promise<PostPublic[]> {
   if (!viewerId || page.posts.length === 0) return [...page.posts];
   const ids = page.posts.map((p) => p.id);
-  const [states, reports] = await Promise.all([
+  const [states, reports, creations] = await Promise.all([
     postLikesRepo(exec).findViewerLikeStates(viewerId, ids),
     reportsRepo(exec).findViewerStatuses(viewerId, ids),
+    postsRepo(exec).findOwnCreationKeys(viewerId, ids),
   ]);
   const reportById = new Map(reports.map((r) => [r.postId, r.status]));
   const byId = new Map(states.map((state) => [state.postId, state]));
-  return page.posts.map((p, i) => ({
-    ...p,
-    likesCount: byId.get(p.id)?.likesCount ?? p.likesCount,
-    isLiked: byId.get(p.id)?.isLiked ?? false,
-    isMine: page.authorIds[i] === viewerId,
-    viewerReportStatus: reportById.get(p.id) ?? null,
-  }));
+  const keyById = new Map(creations.map((row) => [row.id, row.key]));
+  return page.posts.map((p, i) => {
+    const isMine = page.authorIds[i] === viewerId;
+    const creationKey = isMine ? keyById.get(p.id) : null;
+    return {
+      ...p,
+      likesCount: byId.get(p.id)?.likesCount ?? p.likesCount,
+      isLiked: byId.get(p.id)?.isLiked ?? false,
+      isMine,
+      ...(creationKey ? { creationKey } : {}),
+      viewerReportStatus: reportById.get(p.id) ?? null,
+    };
+  });
 }
 
 /** Janela de fixação de um post publicado; a revisão não tem este limite. */

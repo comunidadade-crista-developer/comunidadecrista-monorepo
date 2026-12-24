@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Redis } from "ioredis";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { users } from "../../src/db/schema.js";
+import { idempotencyKeys, users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
 import { postsRepo } from "../../src/repositories/posts.js";
 import { buildServer } from "../../src/server.js";
@@ -244,6 +244,34 @@ describe("POST /sync", () => {
       status: "rejected",
       error: { code: "idempotency_key_conflict" },
     });
+  });
+
+  it("Gate E11.C: sync e REST partilham identidade duradoura, incluindo conflitos após purga", async () => {
+    const { token, user } = await account();
+    const creation = op.create();
+    const first = await sync(app, token, [creation]);
+    expect(first.status).toBe(200);
+    const id = first.body.results[0].result.post.id as string;
+    expect(first.body.results[0]).toMatchObject({ status: "applied", result: { post: { id, creationKey: creation.idempotency_key } } });
+    const db = await getTestDb();
+    await db.delete(idempotencyKeys).where(eq(idempotencyKeys.userId, user.id));
+    const replay = await request(app.server).post("/posts").set(bearer(token))
+      .set("Idempotency-Key", creation.idempotency_key).send(creation.payload);
+    expect(replay.status).toBe(200);
+    expect(replay.body.post).toMatchObject({ id, creationKey: creation.idempotency_key });
+    const repeated = await sync(app, token, [creation]);
+    expect(repeated.body.results[0]).toMatchObject({ status: "duplicate", result: { post: { id } } });
+    const crossType = await sync(app, token, [{ ...op.postOp("post.delete", id), idempotency_key: creation.idempotency_key }]);
+    expect(crossType.body.results[0]).toMatchObject({ status: "rejected", error: { code: "idempotency_key_conflict" } });
+    expect(await postsRepo(db).countByAuthor(user.id)).toBe(1);
+    expect((await request(app.server).delete(`/posts/${id}`).set(bearer(token))).status).toBe(200);
+    const deleted = await sync(app, token, [creation]);
+    expect(deleted.body.results[0]).toMatchObject({ status: "rejected", error: { code: "not_found" } });
+    const restDeleted = await request(app.server).post("/posts").set(bearer(token))
+      .set("Idempotency-Key", creation.idempotency_key).send(creation.payload);
+    expect(restDeleted.status).toBe(404);
+    expect(await postsRepo(db).countByAuthor(user.id)).toBe(0);
+    expect(await postsRepo(db).findById(id, { includeDeleted: true })).toMatchObject({ id, creationKey: creation.idempotency_key, deletedAt: expect.any(Date) });
   });
 
   it("a mesma chave em operações de tipos diferentes: só a primeira passa", async () => {

@@ -73,9 +73,17 @@ export function PostList({
     return true;
   });
 
+  // Só correlacionar criações próprias e por chave exacta; não tocar na outbox.
+  const confirmedKeys = new Set(uniquePosts
+    .filter((post) => post.isMine && post.creationKey)
+    .map((post) => post.creationKey));
+  const visiblePending = pending.filter((entry) =>
+    entry.status === 'rejected' || !confirmedKeys.has(entry.creationKey),
+  );
+
   return (
     <div className="flex flex-col gap-3">
-      {pending.map((p) => (
+      {visiblePending.map((p) => (
         <PendingPostCard
           key={p.opId}
           post={p.post}

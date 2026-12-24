@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import {
   checkContent,
   CreatePostResponse,
@@ -11,6 +12,7 @@ import type {
   ReportSeverity,
 } from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
+import { users } from "../db/schema.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { idempotencyKeysRepo, outboxRepo } from "../repositories/outbox.js";
 import { postLikesRepo, postsRepo } from "../repositories/posts.js";
@@ -79,6 +81,7 @@ export type CreatePostData = CreatePostResponse & { replayed: boolean };
 
 type CreatePostError = ErrorOf<
   | "account_inactive"
+  | "not_found"
   | "gospel_card_not_found"
   | "idempotency_key_conflict"
   | "contains_link"
@@ -115,7 +118,14 @@ async function resolveExistingKey(
   }
   // Guardámo-la nós, mas valida-se na mesma: um valor estragado dá 500, nunca uma resposta falsa.
   const stored = CreatePostResponse.parse(row.response);
-  return { ok: true, data: { ...stored, replayed: true } };
+  // Registos históricos não recuperados pela migração: nunca voltar a inserir
+  // no cache cliente uma representação antiga de um post apagado ou moderado.
+  const post = await postsRepo(exec).findById(stored.post.id);
+  if (!post || post.authorId !== userId) return fail("not_found");
+  return {
+    ok: true,
+    data: { post: await presentOne(post, exec, userId), status: post.status, replayed: true },
+  };
 }
 
 export async function createPostService(
@@ -126,9 +136,35 @@ export async function createPostService(
 ): Promise<ServiceResult<CreatePostData, CreatePostError>> {
   return deps.db.transaction<ServiceResult<CreatePostData, CreatePostError>>(
     async (tx) => {
-      if (!(await isAccountActive(tx, userId))) return fail("account_inactive");
+      // Serializa criações da mesma conta (incluindo após expiração da reserva)
+      // e coordena com o apagamento da conta, sem bloquear KEY SHARE das FKs.
+      const [actor] = await tx
+        .select({ deletedAt: users.deletedAt, deletionRequestedAt: users.deletionRequestedAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("no key update")
+        .limit(1);
+      if (!actor || actor.deletedAt || actor.deletionRequestedAt) {
+        return fail("account_inactive");
+      }
 
       const requestHash = hashCreateRequest(input);
+      const existing = await postsRepo(tx).findByCreationKey(userId, idempotencyKey);
+      if (existing) {
+        if (existing.creationRequestHash !== requestHash) {
+          return fail("idempotency_key_conflict");
+        }
+        // Não devolver uma representação publicada antiga de um post apagado.
+        if (existing.deletedAt) return fail("not_found");
+        return {
+          ok: true,
+          data: {
+            post: await presentOne(existing, tx, userId),
+            status: existing.status,
+            replayed: true,
+          },
+        };
+      }
       const earlier = await resolveExistingKey(
         tx,
         userId,
@@ -172,6 +208,8 @@ export async function createPostService(
 
       const post = await postsRepo(tx).create({
         authorId: userId,
+        creationKey: idempotencyKey,
+        creationRequestHash: requestHash,
         category: input.category,
         title: input.title,
         content: input.content,

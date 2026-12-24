@@ -7,7 +7,7 @@ import type {
   OutboxEvent,
 } from "../db/schema.js";
 
-/** Quanto tempo uma chave de idempotência vale (o cliente pode repetir durante este prazo). */
+/** TTL da reserva temporária; E11.C conserva a identidade de criação no próprio post. */
 export const IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 type OutboxRow = {

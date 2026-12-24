@@ -1,6 +1,6 @@
 # Gate E11 — validação integral
 
-**Estado:** etapa A validada; [etapa B](E11-gate-b-sessoes.md) preparada; gate integral aberto. Baseline local: 745/745 API (59 ficheiros), 63/63 E2E, 808 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+**Estado:** etapas A e [B](E11-gate-b-sessoes.md) validadas; [etapa C](E11-gate-c-identidade.md) preparada; gate integral aberto. Baseline local: 749/749 API (60 ficheiros), 69/69 E2E, 818 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
 
 ## Etapa A — qualidade das ferramentas
 
@@ -23,3 +23,8 @@ A etapa A passou localmente sem diagnósticos e com 63/63 E2E. O comando E2E pas
 4. Consolidar evidências e aceitar limitações antes de fechar E11. E12 não iniciada.
 
 Nenhum código de produção foi alterado nesta etapa A. Não foram executados typecheck integral, lint, build, PostgreSQL ou Playwright no ambiente de preparação.
+
+
+## Etapas B e C
+
+B validada localmente em 23/12/2026, incluindo typecheck E2E, 6/6 corridas e 18/18 repetidas, 25/25 regressões web, 45/45 regressões API e os dois logs 2/2 de bloqueios. A C reutiliza a chave de criação existente na outbox, com associação duradoura em posts, exposição exclusiva ao autor e reconciliação visual não destrutiva. A migração e os testes C ainda não foram executados no ambiente real. D (integração funcional) e E (revisão transversal e regressão integral) permanecem pendentes.

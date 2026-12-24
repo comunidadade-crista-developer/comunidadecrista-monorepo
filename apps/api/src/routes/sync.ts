@@ -206,6 +206,7 @@ export async function syncRoutes(
     if (earlierType !== undefined && earlierType !== op.type) return true;
     keysInBatch.set(op.idempotency_key, earlierType ?? op.type);
     if (op.type === "post.create") return false; // o serviço trata deste caso
+    if (await postsRepo(db).findByCreationKey(userId, op.idempotency_key)) return true;
     const stored = await idempotencyKeysRepo(db).get(
       userId,
       op.idempotency_key,

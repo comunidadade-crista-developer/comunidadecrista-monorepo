@@ -57,6 +57,13 @@
       "when": 1794000000000,
       "tag": "0007_refresh_rotated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794100000000,
+      "tag": "0008_post_creation_identity",
+      "breakpoints": true
     }
   ]
 }

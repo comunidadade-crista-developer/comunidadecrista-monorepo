@@ -73,6 +73,20 @@ export function postsRepo(db: Executor) {
         .groupBy(gospelCards.slug);
     },
 
+    /** Inclui soft deletes: uma criação apagada não pode ser recriada por retry. */
+    async findByCreationKey(authorId: string, key: string): Promise<Post | null> {
+      const [row] = await db.select().from(posts)
+        .where(and(eq(posts.authorId, authorId), eq(posts.creationKey, key))).limit(1);
+      return row ?? null;
+    },
+
+    async findOwnCreationKeys(authorId: string, ids: string[]) {
+      if (ids.length === 0) return [];
+      return db.select({ id: posts.id, key: posts.creationKey }).from(posts)
+        .where(and(eq(posts.authorId, authorId), eq(posts.authorHidden, false),
+          isNull(posts.deletedAt), inArray(posts.id, ids)));
+    },
+
     async create(data: NewPost): Promise<Post> {
       const now = new Date();
       const publishedAt = data.status === "published" ? now : null;
