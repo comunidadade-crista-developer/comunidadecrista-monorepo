@@ -80,8 +80,8 @@ for (const accepted of [false, true]) {
         firstPostId = result?.result?.post?.id;
       }
       interceptedRoute = route;
-      // Manter a intercepção até o teste fechar o documento. Na variante
-      // sem aceitação, o teste aborta explicitamente antes do fecho.
+      // Manter a intercepção até o teste terminar o documento. Na variante
+      // sem aceitação, abortar só depois de confirmar a pausa do JavaScript.
       await gate;
     });
 
@@ -101,19 +101,41 @@ for (const accepted of [false, true]) {
       expect(accessBefore).toBeTruthy();
       if (!interceptedRoute) throw new Error('Pedido não interceptado');
 
-      // Chromium: congelar o documento antes de resolver a intercepção.
       const cdp = await context.newCDPSession(page);
-      await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
       if (!accepted) {
-        // Sem route.fetch(): o pedido não pode chegar à API. Não deixar a
-        // intercepção sem resolução durante o fecho (pode libertar o pedido).
+        // Page.setWebLifecycleState(frozen) não é uma barreira de execução JS:
+        // o catch do fetch pode correr após abort() e gravar pending/backoff.
+        // Confirmar a pausa do debugger antes de abortar, e terminar o renderer
+        // sem o retomar. Não desligar o debugger nem fazer resume antes do crash.
+        await cdp.send('Debugger.enable');
+        let paused = false;
+        let resumed = false;
+        cdp.once('Debugger.paused', () => { paused = true; });
+        cdp.on('Debugger.resumed', () => { resumed = true; });
+        // Runtime.evaluate fica pendente enquanto o renderer está pausado e
+        // pode rejeitar quando este termina. Instalar o handler imediatamente.
+        const evaluation = cdp.send('Runtime.evaluate', {
+          expression: 'debugger; void 0',
+        }).catch(() => undefined);
+        await expect.poll(() => paused, {
+          timeout: 10_000, message: 'O debugger deve confirmar a pausa do JavaScript',
+        }).toBe(true);
         expect(readE2ePosts(title), 'Antes do aborto, a API não deve ter criado o post').toEqual([]);
         await interceptedRoute.abort('aborted');
+        expect(resumed, 'O JavaScript não deve retomar após o aborto').toBe(false);
+        // O comando CDP pode rejeitar por terminar o próprio target. O evento
+        // crash, e não a resolução do comando, é a confirmação da interrupção.
+        const crashed = page.waitForEvent('crash', { timeout: 10_000 });
+        const crashCommand = cdp.send('Page.crash').catch(() => undefined);
+        await crashed;
+        await page.close();
+        await Promise.all([evaluation, crashCommand]);
+      } else {
+        // Preservar a sequência após aceitação já validada: resposta real
+        // retida, congelamento e fecho sem resolver a intercepção.
+        await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+        await page.close();
       }
-      // Com commit anterior, conservar a resposta retida até fechar, como
-      // validado no cenário após aceitação. Em ambos os casos, só libertar
-      // o handler depois do fecho e verificar syncing na página inerte.
-      await page.close();
       release();
       if (!accepted) {
         expect(readE2ePosts(title), 'O fecho não deve encaminhar a criação abortada').toEqual([]);
@@ -238,6 +260,9 @@ for (const accepted of [false, true]) {
         { id: serverId, status: 'published', deleted: false, username: user.username },
       ]);
     } finally {
+      // Se uma asserção falhar enquanto o debugger está pausado, não deixar
+      // a página original nem o handler de rota pendentes no teardown.
+      if (!page.isClosed()) await page.close().catch(() => {});
       release();
     }
   });
