@@ -3,8 +3,8 @@ import {
   SyncResponse,
   type SyncOperation,
   type SyncResult,
-} from '@comunidade/shared';
-import { apiRequest } from './client';
+} from "@comunidade/shared";
+import { apiRequest } from "./client";
 
 export interface BatchSyncResult {
   results: SyncResult[];
@@ -16,8 +16,8 @@ export async function postSync(
   ownerId: string,
 ): Promise<BatchSyncResult> {
   const body = SyncRequest.parse({ operations });
-  const res = await apiRequest('/sync', {
-    method: 'POST',
+  const res = await apiRequest("/sync", {
+    method: "POST",
     body,
     schema: SyncResponse,
     expectedOwnerId: ownerId,

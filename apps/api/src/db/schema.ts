@@ -220,7 +220,10 @@ export const posts = pgTable(
     index("posts_status_created_idx").on(t.status, t.createdAt),
     index("posts_card_status_idx").on(t.gospelCardId, t.status),
     index("posts_author_created_idx").on(t.authorId, t.createdAt),
-    uniqueIndex("posts_author_creation_key_unique").on(t.authorId, t.creationKey),
+    uniqueIndex("posts_author_creation_key_unique").on(
+      t.authorId,
+      t.creationKey,
+    ),
     index("posts_category_status_idx").on(t.category, t.status),
   ],
 );

@@ -1,36 +1,37 @@
-import { useState, type FormEvent } from 'react';
-import { BookOpen, Music, Sparkles } from 'lucide-react';
+import { useState, type FormEvent } from "react";
+import { BookOpen, Music, Sparkles } from "lucide-react";
 import {
   CreatePostRequest,
   POST_CONTENT_MAX,
   POST_TITLE_MAX,
   type PostCategory as CategoryT,
-} from '@comunidade/shared';
-import { useComposerStore } from '@/lib/stores/composerStore';
-import { useAuth } from '@/lib/hooks/useAuth';
-import { useToast } from '@/components/Toast';
-import { enqueueOp } from '@/lib/sync/enqueue';
-import { Dialog } from '@/components/Dialog';
-import { Avatar } from '@/components/Avatar';
-import { Button } from '@/components/Button';
-import { Input } from '@/components/Input';
-import { Textarea } from '@/components/Textarea';
-import type { Post } from '@/lib/api/posts';
+} from "@comunidade/shared";
+import { useComposerStore } from "@/lib/stores/composerStore";
+import { useAuth } from "@/lib/hooks/useAuth";
+import { useToast } from "@/components/Toast";
+import { enqueueOp } from "@/lib/sync/enqueue";
+import { Dialog } from "@/components/Dialog";
+import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { Textarea } from "@/components/Textarea";
+import type { Post } from "@/lib/api/posts";
 
-const CATEGORIES: { value: CategoryT; label: string; icon: typeof Sparkles }[] = [
-  { value: 'entendimento', label: 'Entendimento', icon: Sparkles },
-  { value: 'ensinamento', label: 'Ensinamento', icon: BookOpen },
-  { value: 'letra_cancao', label: 'Letra de canção', icon: Music },
-];
+const CATEGORIES: { value: CategoryT; label: string; icon: typeof Sparkles }[] =
+  [
+    { value: "entendimento", label: "Entendimento", icon: Sparkles },
+    { value: "ensinamento", label: "Ensinamento", icon: BookOpen },
+    { value: "letra_cancao", label: "Letra de canção", icon: Music },
+  ];
 
 export function ComposerSheet() {
   const { isOpen, prefill, close } = useComposerStore();
   const { user } = useAuth();
   const toast = useToast();
 
-  const [category, setCategory] = useState<CategoryT>('entendimento');
-  const [title, setTitle] = useState(prefill?.title ?? '');
-  const [content, setContent] = useState('');
+  const [category, setCategory] = useState<CategoryT>("entendimento");
+  const [title, setTitle] = useState(prefill?.title ?? "");
+  const [content, setContent] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,15 +39,15 @@ export function ComposerSheet() {
   function handleOpenChange(open: boolean) {
     if (!open) {
       close();
-      setCategory('entendimento');
-      setTitle('');
-      setContent('');
+      setCategory("entendimento");
+      setTitle("");
+      setContent("");
       setErrors({});
     }
   }
 
   // Re-sync when prefill changes (open from different contexts)
-  if (isOpen && prefill?.title && title === '' && !submitting) {
+  if (isOpen && prefill?.title && title === "" && !submitting) {
     setTitle(prefill.title);
   }
 
@@ -55,15 +56,15 @@ export function ComposerSheet() {
     setErrors({});
 
     const parsed = CreatePostRequest.safeParse({
-      category: prefill?.gospelCardSlug ? 'entendimento' : category,
-      title: prefill?.gospelCardSlug ? prefill.title ?? title : title,
+      category: prefill?.gospelCardSlug ? "entendimento" : category,
+      title: prefill?.gospelCardSlug ? (prefill.title ?? title) : title,
       content,
       gospelCardSlug: prefill?.gospelCardSlug,
     });
     if (!parsed.success) {
       const errs: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
-        const key = issue.path.join('.') || '_';
+        const key = issue.path.join(".") || "_";
         if (!errs[key]) errs[key] = issue.message;
       }
       setErrors(errs);
@@ -71,7 +72,7 @@ export function ComposerSheet() {
     }
 
     if (!user) {
-      setErrors({ _: 'Sessão expirada. Inicia sessão novamente.' });
+      setErrors({ _: "Sessão expirada. Inicia sessão novamente." });
       return;
     }
 
@@ -84,7 +85,7 @@ export function ComposerSheet() {
         category: parsed.data.category,
         title: parsed.data.title,
         content: parsed.data.content,
-        status: 'published',
+        status: "published",
         likesCount: 0,
         isLiked: false,
         isMine: true,
@@ -96,7 +97,7 @@ export function ComposerSheet() {
 
       await enqueueOp({
         ownerId: user.id,
-        type: 'post.create',
+        type: "post.create",
         payload: {
           category: parsed.data.category,
           title: parsed.data.title,
@@ -108,10 +109,12 @@ export function ComposerSheet() {
         localPost,
       });
 
-      toast.push('success', 'Partilha guardada.');
+      toast.push("success", "Partilha guardada.");
       handleOpenChange(false);
     } catch (err) {
-      setErrors({ _: err instanceof Error ? err.message : 'Erro ao publicar.' });
+      setErrors({
+        _: err instanceof Error ? err.message : "Erro ao publicar.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -126,12 +129,16 @@ export function ComposerSheet() {
       title="Criar partilha"
       description={
         prefill?.gospelCardSlug
-          ? 'A partilhar um entendimento sobre um ensinamento.'
+          ? "A partilhar um entendimento sobre um ensinamento."
           : undefined
       }
       footer={
         <>
-          <Button variant="ghost" onClick={() => handleOpenChange(false)} disabled={submitting}>
+          <Button
+            variant="ghost"
+            onClick={() => handleOpenChange(false)}
+            disabled={submitting}
+          >
             Cancelar
           </Button>
           <Button onClick={handleSubmit} loading={submitting}>
@@ -142,9 +149,9 @@ export function ComposerSheet() {
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <Avatar username={user?.username ?? '?'} size="md" />
+          <Avatar username={user?.username ?? "?"} size="md" />
           <span className="font-medium text-[length:var(--fs-sm)]">
-            {user?.username ?? '—'}
+            {user?.username ?? "—"}
           </span>
         </div>
 
@@ -152,32 +159,34 @@ export function ComposerSheet() {
           <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
             Entendimento sobre: {prefill.title ?? prefill.gospelCardSlug}
           </p>
-        ) : <div>
-          <label className="text-[length:var(--fs-sm)] font-medium mb-1 block">
-            Categoria
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {CATEGORIES.map(({ value, label, icon: Icon }) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setCategory(value)}
-                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius-md)] border text-[length:var(--fs-sm)] ${
-                  category === value
-                    ? 'border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)]'
-                    : 'border-[color:var(--color-border)] hover:bg-[color:var(--color-surface-2)]'
-                }`}
-              >
-                <Icon size={14} aria-hidden />
-                {label}
-              </button>
-            ))}
+        ) : (
+          <div>
+            <label className="text-[length:var(--fs-sm)] font-medium mb-1 block">
+              Categoria
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {CATEGORIES.map(({ value, label, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setCategory(value)}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius-md)] border text-[length:var(--fs-sm)] ${
+                    category === value
+                      ? "border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)]"
+                      : "border-[color:var(--color-border)] hover:bg-[color:var(--color-surface-2)]"
+                  }`}
+                >
+                  <Icon size={14} aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>}
+        )}
 
         <Input
           label="Título"
-          value={prefill?.gospelCardSlug ? prefill.title ?? title : title}
+          value={prefill?.gospelCardSlug ? (prefill.title ?? title) : title}
           readOnly={Boolean(prefill?.gospelCardSlug && prefill.title)}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={POST_TITLE_MAX}
@@ -205,7 +214,10 @@ export function ComposerSheet() {
         </div>
 
         {errors._ && (
-          <p role="alert" className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]">
+          <p
+            role="alert"
+            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+          >
             {errors._}
           </p>
         )}

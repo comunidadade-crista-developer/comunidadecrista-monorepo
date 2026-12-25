@@ -1,5 +1,11 @@
 import { and, count, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
-import { decodeCursor, encodeCursor, type OwnReportsQuery, type ReportCategory, type ReportSeverity } from "@comunidade/shared";
+import {
+  decodeCursor,
+  encodeCursor,
+  type OwnReportsQuery,
+  type ReportCategory,
+  type ReportSeverity,
+} from "@comunidade/shared";
 import type { DbTransaction, Executor } from "../db/client.js";
 import { moderationLog, posts, reports, users } from "../db/schema.js";
 import type { ModerationLogEntry, NewReport, Report } from "../db/schema.js";
@@ -104,9 +110,15 @@ export function reportsRepo(db: Executor) {
 
     async findViewerStatuses(reporterId: string, postIds: string[]) {
       if (postIds.length === 0) return [];
-      return db.select({ postId: reports.postId, status: reports.status })
+      return db
+        .select({ postId: reports.postId, status: reports.status })
         .from(reports)
-        .where(and(eq(reports.reporterId, reporterId), inArray(reports.postId, postIds)));
+        .where(
+          and(
+            eq(reports.reporterId, reporterId),
+            inArray(reports.postId, postIds),
+          ),
+        );
     },
 
     async findByPostAndReporter(
@@ -280,19 +292,46 @@ export function reportsRepo(db: Executor) {
       const conditions = [scope];
       if (opts.filter === "open") conditions.push(eq(reports.status, "open"));
       if (opts.filter === "closed") conditions.push(ne(reports.status, "open"));
-      const cursor = opts.cursor === undefined ? null : decodeCursor(opts.cursor, "own_reports");
-      if (opts.cursor !== undefined && cursor?.k !== "own_reports") throw new InvalidCursorError();
-      if (cursor?.k === "own_reports") conditions.push(sql`(${reports.createdAt}, ${reports.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
-      const rows = await db.select({ report: reports, ts: exactTs(reports.createdAt) })
-        .from(reports).where(and(...conditions)).orderBy(desc(reports.createdAt), desc(reports.id)).limit(opts.limit + 1);
-      const counts = await db.select({ status: reports.status, total: count() }).from(reports).where(scope).groupBy(reports.status);
+      const cursor =
+        opts.cursor === undefined
+          ? null
+          : decodeCursor(opts.cursor, "own_reports");
+      if (opts.cursor !== undefined && cursor?.k !== "own_reports")
+        throw new InvalidCursorError();
+      if (cursor?.k === "own_reports")
+        conditions.push(
+          sql`(${reports.createdAt}, ${reports.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`,
+        );
+      const rows = await db
+        .select({ report: reports, ts: exactTs(reports.createdAt) })
+        .from(reports)
+        .where(and(...conditions))
+        .orderBy(desc(reports.createdAt), desc(reports.id))
+        .limit(opts.limit + 1);
+      const counts = await db
+        .select({ status: reports.status, total: count() })
+        .from(reports)
+        .where(scope)
+        .groupBy(reports.status);
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
       return {
-        reports: page.map(({ report: r }) => ({ id: r.id, postId: r.postId, category: r.category, reason: r.reason, status: r.status, createdAt: r.createdAt.toISOString() })),
+        reports: page.map(({ report: r }) => ({
+          id: r.id,
+          postId: r.postId,
+          category: r.category,
+          reason: r.reason,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+        })),
         open: counts.find((r) => r.status === "open")?.total ?? 0,
-        closed: counts.filter((r) => r.status !== "open").reduce((sum, r) => sum + r.total, 0),
-        nextCursor: rows.length > opts.limit && last ? encodeCursor({ k: "own_reports", t: last.ts, id: last.report.id }) : null,
+        closed: counts
+          .filter((r) => r.status !== "open")
+          .reduce((sum, r) => sum + r.total, 0),
+        nextCursor:
+          rows.length > opts.limit && last
+            ? encodeCursor({ k: "own_reports", t: last.ts, id: last.report.id })
+            : null,
       };
     },
 

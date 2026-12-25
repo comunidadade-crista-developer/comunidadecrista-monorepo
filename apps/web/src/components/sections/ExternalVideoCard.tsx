@@ -1,5 +1,5 @@
-import { Play } from 'lucide-react';
-import { useState } from 'react';
+import { Play } from "lucide-react";
+import { useState } from "react";
 
 export interface ExternalVideoCardProps {
   youtubeId: string;
@@ -18,7 +18,8 @@ export function ExternalVideoCard({
   thumbnailSrc,
 }: ExternalVideoCardProps) {
   const fallback = `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`;
-  const initial = thumbnailSrc ?? `https://img.youtube.com/vi/${youtubeId}/maxresdefault.jpg`;
+  const initial =
+    thumbnailSrc ?? `https://img.youtube.com/vi/${youtubeId}/maxresdefault.jpg`;
   const [src, setSrc] = useState(initial);
   const [failed, setFailed] = useState(false);
 

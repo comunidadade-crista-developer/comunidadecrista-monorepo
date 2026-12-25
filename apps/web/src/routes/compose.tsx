@@ -1,7 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { AppLayout } from '@/components/layout/AppLayout';
+import { createFileRoute } from "@tanstack/react-router";
+import { AppLayout } from "@/components/layout/AppLayout";
 
-export const Route = createFileRoute('/compose')({
+export const Route = createFileRoute("/compose")({
   component: () => (
     <AppLayout>
       <div className="max-w-2xl mx-auto px-4 py-6">

@@ -179,27 +179,45 @@ describe("POST /auth/refresh — tolerância ao reenvio (REFRESH_REUSE_GRACE_S)"
   });
 
   it("Gate E11.B: logout com token rodado revoga descendentes mas preserva outra sessão", async () => {
-    const { plainPassword } = await makeUserWithPassword({ username: "logout-rodado" });
+    const { plainPassword } = await makeUserWithPassword({
+      username: "logout-rodado",
+    });
     const old = await login(app, "logout-rodado", plainPassword);
     const independent = await login(app, "logout-rodado", plainPassword);
     const child = await refresh(old);
     expect(child.status).toBe(200);
     const sibling = await refresh(old);
     expect(sibling.status).toBe(200);
-    expect((await request(app.server).post("/auth/logout").send({ refreshToken: old })).status).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post("/auth/logout")
+          .send({ refreshToken: old })
+      ).status,
+    ).toBe(200);
     expect((await refresh(child.body.refreshToken)).status).toBe(401);
     expect((await refresh(sibling.body.refreshToken)).status).toBe(401);
     expect((await refresh(independent)).status).toBe(200);
   });
 
   it("Gate E11.B: logout com credencial antiga expirada não revoga a família", async () => {
-    const { plainPassword } = await makeUserWithPassword({ username: "logout-expirado" });
+    const { plainPassword } = await makeUserWithPassword({
+      username: "logout-expirado",
+    });
     const old = await login(app, "logout-expirado", plainPassword);
     const child = await refresh(old);
     expect(child.status).toBe(200);
-    await db.update(refreshTokens).set({ expiresAt: new Date(Date.now() - 60_000) })
+    await db
+      .update(refreshTokens)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
       .where(eq(refreshTokens.tokenHash, hashRefreshToken(old)));
-    expect((await request(app.server).post("/auth/logout").send({ refreshToken: old })).status).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post("/auth/logout")
+          .send({ refreshToken: old })
+      ).status,
+    ).toBe(200);
     expect((await refresh(child.body.refreshToken)).status).toBe(200);
   });
 

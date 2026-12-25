@@ -14,18 +14,18 @@
 
 ## 2. Arquitetura técnica — decisões a fechar
 
-| # | Decisão | Opções | Recomendação |
-|---|---|---|---|
-| A1 | **Estilo** | Tailwind utilities + CSS vars vs CSS Modules vs vanilla-extract | **Tailwind v4** com CSS vars para tokens. CSS Modules só onde há animações complexas. |
-| A2 | **Router** | TanStack Router vs React Router 7 vs Wouter | **TanStack Router** (type-safe, file-based, funciona bem com Zod) |
-| A3 | **Estado servidor** | TanStack Query vs SWR | **TanStack Query** (já assumido no E10) |
-| A4 | **Estado local** | Zustand vs Redux vs Jotai | **Zustand** (leve, sem boilerplate) |
-| A5 | **Formulários** | React Hook Form + Zod vs Formik | **RHF + Zod** (o Zod já vem do `packages/shared`) |
-| A6 | **PWA** | vite-plugin-pwa (Workbox) vs custom | **vite-plugin-pwa** com estratégias por rota |
-| A7 | **Ícones** | Lucide vs Tabler | **Lucide** (já decidido) |
-| A8 | **Primitives acessíveis** | Radix UI vs Headless UI vs Ark | **Radix** (Dialog, DropdownMenu, Toast, Tooltip — usamos só o necessário) |
-| A9 | **Tema** | CSS vars + `data-theme` no `<html>` | **CSS vars + `data-theme="light\|dark"`** |
-| A10 | **Estrutura CSS** | Ver §2.1 | **Tokens → Tailwind config → CSS Modules para casos especiais** |
+| #   | Decisão                   | Opções                                                          | Recomendação                                                                          |
+| --- | ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A1  | **Estilo**                | Tailwind utilities + CSS vars vs CSS Modules vs vanilla-extract | **Tailwind v4** com CSS vars para tokens. CSS Modules só onde há animações complexas. |
+| A2  | **Router**                | TanStack Router vs React Router 7 vs Wouter                     | **TanStack Router** (type-safe, file-based, funciona bem com Zod)                     |
+| A3  | **Estado servidor**       | TanStack Query vs SWR                                           | **TanStack Query** (já assumido no E10)                                               |
+| A4  | **Estado local**          | Zustand vs Redux vs Jotai                                       | **Zustand** (leve, sem boilerplate)                                                   |
+| A5  | **Formulários**           | React Hook Form + Zod vs Formik                                 | **RHF + Zod** (o Zod já vem do `packages/shared`)                                     |
+| A6  | **PWA**                   | vite-plugin-pwa (Workbox) vs custom                             | **vite-plugin-pwa** com estratégias por rota                                          |
+| A7  | **Ícones**                | Lucide vs Tabler                                                | **Lucide** (já decidido)                                                              |
+| A8  | **Primitives acessíveis** | Radix UI vs Headless UI vs Ark                                  | **Radix** (Dialog, DropdownMenu, Toast, Tooltip — usamos só o necessário)             |
+| A9  | **Tema**                  | CSS vars + `data-theme` no `<html>`                             | **CSS vars + `data-theme="light\|dark"`**                                             |
+| A10 | **Estrutura CSS**         | Ver §2.1                                                        | **Tokens → Tailwind config → CSS Modules para casos especiais**                       |
 
 ### 2.1 Estrutura CSS — três camadas
 
@@ -76,47 +76,49 @@ apps/web/src/
 
 **Semáforo de "estado"** (o mais importante) mapeado a variáveis semânticas:
 
-| Token | Light | Dark | Uso |
-|---|---|---|---|
-| `--bg` | `#fafaf9` | `#0c0a09` | Fundo principal |
-| `--surface` | `#ffffff` | `#1c1917` | Cards, painéis |
-| `--surface-2` | `#f5f5f4` | `#292524` | Hover, secundário |
-| `--border` | `#e7e5e4` | `#3f3f46` | Separadores |
-| `--text` | `#1c1917` | `#fafaf9` | Texto principal |
-| `--text-muted` | `#78716c` | `#a8a29e` | Secundário, hints |
-| `--primary` | `#8b5a2b` | `#c89b6b` | CTA (dourado/âmbar — tom sóbrio, cristão) |
-| `--primary-fg` | `#ffffff` | `#1c1917` | Texto sobre primary |
-| `--success` | `#15803d` | `#4ade80` | Publicado, sincronizado |
-| `--warning` | `#b45309` | `#fbbf24` | Aguardando, pendente |
-| `--danger` | `#b91c1c` | `#f87171` | Erro, rejeitado |
-| `--info` | `#1d4ed8` | `#60a5fa` | Informativo |
+| Token          | Light     | Dark      | Uso                                       |
+| -------------- | --------- | --------- | ----------------------------------------- |
+| `--bg`         | `#fafaf9` | `#0c0a09` | Fundo principal                           |
+| `--surface`    | `#ffffff` | `#1c1917` | Cards, painéis                            |
+| `--surface-2`  | `#f5f5f4` | `#292524` | Hover, secundário                         |
+| `--border`     | `#e7e5e4` | `#3f3f46` | Separadores                               |
+| `--text`       | `#1c1917` | `#fafaf9` | Texto principal                           |
+| `--text-muted` | `#78716c` | `#a8a29e` | Secundário, hints                         |
+| `--primary`    | `#8b5a2b` | `#c89b6b` | CTA (dourado/âmbar — tom sóbrio, cristão) |
+| `--primary-fg` | `#ffffff` | `#1c1917` | Texto sobre primary                       |
+| `--success`    | `#15803d` | `#4ade80` | Publicado, sincronizado                   |
+| `--warning`    | `#b45309` | `#fbbf24` | Aguardando, pendente                      |
+| `--danger`     | `#b91c1c` | `#f87171` | Erro, rejeitado                           |
+| `--info`       | `#1d4ed8` | `#60a5fa` | Informativo                               |
 
 **Sobre a cor primária**: dourado/âmbar (`#8b5a2b` em light) é sóbrio, remete para "graça", "luz", "pergaminho" — sem ser agressivo. Nunca usamos vermelho como CTA principal. A paleta não é "cristã kitsch" — é séria.
 
 **Defesa contra daltónicos**: nunca codificar só por cor. Estados têm **ícone + texto**:
-- ✅ *Publicado*
-- 🔁 *Aguardando envio* → ícone `RefreshCw` (Lucide) + texto
-- ⚠️ *Em revisão* → ícone `ShieldAlert` + texto
-- ❌ *Rejeitado* → ícone `XCircle` + texto
+
+- ✅ _Publicado_
+- 🔁 _Aguardando envio_ → ícone `RefreshCw` (Lucide) + texto
+- ⚠️ _Em revisão_ → ícone `ShieldAlert` + texto
+- ❌ _Rejeitado_ → ícone `XCircle` + texto
 
 (Eu sei que o briefing diz "sem emojis" — os emojis acima são só para eu explicar; na UI serão **ícones SVG Lucide + label**.)
 
 ### 3.2 Tipografia
 
 Duas famílias:
+
 - **UI**: `Inter` (system fallback) — legível, neutro
 - **Citações / Escrituras**: `Lora` (serifada) — para versículos e resumos de cards
 
-| Token | Tamanho | Uso |
-|---|---|---|
-| `--fs-xs` | 12px | Metadados |
-| `--fs-sm` | 14px | Labels, hints |
-| `--fs-base` | 16px | Corpo |
-| `--fs-lg` | 18px | Corpo em ecrãs grandes |
-| `--fs-xl` | 20px | Subtítulos |
-| `--fs-2xl` | 24px | Títulos de secção |
-| `--fs-3xl` | 30px | Títulos de página |
-| `--fs-4xl` | 36px | Splash "COMUNIDADE CRISTÃ" |
+| Token       | Tamanho | Uso                        |
+| ----------- | ------- | -------------------------- |
+| `--fs-xs`   | 12px    | Metadados                  |
+| `--fs-sm`   | 14px    | Labels, hints              |
+| `--fs-base` | 16px    | Corpo                      |
+| `--fs-lg`   | 18px    | Corpo em ecrãs grandes     |
+| `--fs-xl`   | 20px    | Subtítulos                 |
+| `--fs-2xl`  | 24px    | Títulos de secção          |
+| `--fs-3xl`  | 30px    | Títulos de página          |
+| `--fs-4xl`  | 36px    | Splash "COMUNIDADE CRISTÃ" |
 
 Peso: 400 regular, 500 médio, 600 semibold. Nunca 700+ em corpo.
 
@@ -128,20 +130,20 @@ Raios: `--radius-sm: 6px`, `--radius-md: 10px`, `--radius-lg: 16px`, `--radius-f
 
 ### 3.4 Componentes base (a desenhar uma vez)
 
-| Componente | Variantes |
-|---|---|
-| `Button` | `primary`, `secondary`, `ghost`, `danger`; tamanho `sm/md/lg`; `loading` state |
-| `Input` | texto, password, textarea; `error`, `hint`, `disabled` |
-| `Card` | default, `interactive` (hover/focus) |
-| `Avatar` | gerado (iniciais + cor determinística do username) |
-| `Badge` | `status` (published/pending/review/rejected), `severity` (basic/medium/high) |
-| `Toast` | success, error, info |
-| `Dialog` | Radix, com foco auto, ESC, back-drop |
-| `Skeleton` | para loading de listas |
-| `EmptyState` | icon + título + descrição + acção opcional |
-| `ErrorState` | idem, com botão "Tentar novamente" |
-| `OfflineBanner` | faixa topo, persistente quando offline |
-| `SyncIndicator` | ícone pequeno no header com estado (idle/syncing/error) |
+| Componente      | Variantes                                                                      |
+| --------------- | ------------------------------------------------------------------------------ |
+| `Button`        | `primary`, `secondary`, `ghost`, `danger`; tamanho `sm/md/lg`; `loading` state |
+| `Input`         | texto, password, textarea; `error`, `hint`, `disabled`                         |
+| `Card`          | default, `interactive` (hover/focus)                                           |
+| `Avatar`        | gerado (iniciais + cor determinística do username)                             |
+| `Badge`         | `status` (published/pending/review/rejected), `severity` (basic/medium/high)   |
+| `Toast`         | success, error, info                                                           |
+| `Dialog`        | Radix, com foco auto, ESC, back-drop                                           |
+| `Skeleton`      | para loading de listas                                                         |
+| `EmptyState`    | icon + título + descrição + acção opcional                                     |
+| `ErrorState`    | idem, com botão "Tentar novamente"                                             |
+| `OfflineBanner` | faixa topo, persistente quando offline                                         |
+| `SyncIndicator` | ícone pequeno no header com estado (idle/syncing/error)                        |
 
 ---
 
@@ -152,11 +154,13 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 ### 4.1 Splash + Vídeo introdutório
 
 **Splash**
+
 - Estado único: typewriter "COMUNIDADE CRISTÃ" ao centro, footer "Por Gekko Dreamers".
 - Duração: 1.2s ou até `me`/`/auth/me` resolver, o que for mais longo.
 - Depois: se tem refresh válido → Home; senão → Login.
 
 **Vídeo introdutório** (primeira abertura)
+
 - Ecrã inteiro, `<video>` controlos básicos.
 - Botão "Saltar" (canto superior direito) **após 3s**.
 - Ficheiro bundled (E8).
@@ -166,6 +170,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 ### 4.2 Autenticação
 
 **Login**
+
 - Logo + "Comunidade Cristã"
 - Input username, input password (com toggle olho)
 - Link "Esqueceu a palavra-passe?"
@@ -174,28 +179,31 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Footer: "Por Gekko Dreamers"
 - **Estados**:
   - `idle`
-  - `submitting` → botão disabled + spinner; textos progressivos: *"A contactar o servidor…"* → *"A tentar acordar o servidor…"* (se > 3s) → *"A sincronizar…"*
+  - `submitting` → botão disabled + spinner; textos progressivos: _"A contactar o servidor…"_ → _"A tentar acordar o servidor…"_ (se > 3s) → _"A sincronizar…"_
   - `error`: `invalid_credentials`, `rate_limited` (com contador `retry-after`), `network_error`, `server_waking`
   - `success` → redirect Home
 
 **Registo**
+
 - Username, password (min 6, max 20), confirmação
 - 3 perguntas de segurança: cor favorita (texto, lowercase visual hint), número favorito (≤ 999), nome da igreja (texto, lowercase hint)
-- Nota: *"Estes dados serão usados para recuperar a sua conta se esquecer a palavra-passe."*
+- Nota: _"Estes dados serão usados para recuperar a sua conta se esquecer a palavra-passe."_
 - Botão "Criar conta" **disabled** até todos os campos válidos
 - Anti-duplo-clique: no submit, disabled + loading
 - **Estados**: como login + `username_taken` inline no campo
 - **Sucesso** → ecrã de **Recovery code** (ver abaixo)
 
 **Recovery code (após registo)**
-- Título: *"Guarda este código de recuperação"*
+
+- Título: _"Guarda este código de recuperação"_
 - Bloco monoespaçado: `XXXX-XXXX-XXXX-XXXX`
-- Botão "Copiar" → toast *"Copiado"*
-- Aviso: *"Não voltará a ser mostrado. Usa-o para recuperar a conta se esqueceres a palavra-passe."*
-- Checkbox: *"Guardei o código"* → botão "Continuar" habilita
+- Botão "Copiar" → toast _"Copiado"_
+- Aviso: _"Não voltará a ser mostrado. Usa-o para recuperar a conta se esqueceres a palavra-passe."_
+- Checkbox: _"Guardei o código"_ → botão "Continuar" habilita
 - Sem botão "Voltar" (é irreversível)
 
 **Recuperação de palavra-passe**
+
 - Ecrã 1: username + escolha "Código de recuperação" / "Perguntas de segurança"
 - Ecrã 2a (código): input `XXXX-XXXX-XXXX-XXXX` + submit
 - Ecrã 2b (perguntas): 3 inputs + submit
@@ -208,14 +216,14 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - **Header fixo**: logo + "Comunidade Cristã" / ícone tema / ícone suporte
 - **Hero**: thumbnail do vídeo (sem autoplay), clique abre em modal fullscreen
 - **Card: Ensinamentos de Cristo**
-  - Subtítulo: *"Novo Testamento — Mateus, Marcos, Lucas e João"*
-  - Texto: *"Partilha o teu entendimento. Edifica-te com o entendimento dos irmãos."*
+  - Subtítulo: _"Novo Testamento — Mateus, Marcos, Lucas e João"_
+  - Texto: _"Partilha o teu entendimento. Edifica-te com o entendimento dos irmãos."_
   - CTA: **"Deixar o teu entendimento"**
 - **Card: Explorar**
-  - Texto: *"A comunhão dos irmãos para além dos Evangelhos."*
+  - Texto: _"A comunhão dos irmãos para além dos Evangelhos."_
   - CTA: **"Ver a comunhão"**
 - **Card: Apoio**
-  - Texto: *"Apoia-nos a manter esta obra acessível a todos."*
+  - Texto: _"Apoia-nos a manter esta obra acessível a todos."_
   - CTA: **"Como contribuir"**
 - **Barra de navegação fixa**: Início / Ensinamentos / Explorar / Perfil / Contribuir
 - **Estados**:
@@ -232,7 +240,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
   - Título, referência (`Mateus 2`), resumo (2-3 linhas)
   - Indicadores de estado: **Lido** (check icon), **Deixou entendimento** (pen icon), ambos pequenos e discretos
   - Botão **"Estudar"** → ecrã de estudo
-- **Estados**: `loading` (skeleton 6 cards), `ready`, `empty` (não há cards), `error` (retry), `offline` (serve de cache, badge *"Modo offline"*)
+- **Estados**: `loading` (skeleton 6 cards), `ready`, `empty` (não há cards), `error` (retry), `offline` (serve de cache, badge _"Modo offline"_)
 
 ### 4.5 Estudo (detalhe de card)
 
@@ -265,20 +273,20 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Textarea com placeholder
 - Contador de caracteres (0/5000)
 - Botão **"Publicar"** disabled até ≥ 1 caractere
-- Aviso sobre links: *"Não aceitamos ligações externas nesta fase, por segurança."* (visível antes de submeter)
+- Aviso sobre links: _"Não aceitamos ligações externas nesta fase, por segurança."_ (visível antes de submeter)
 - **Ao submeter**:
   - Se online: spinner "A publicar…" → 201 → redirect para comunhão / toast
-  - Se offline: adiciona à outbox → redirect com toast *"Guardado. Será publicado quando houver rede."*
+  - Se offline: adiciona à outbox → redirect com toast _"Guardado. Será publicado quando houver rede."_
   - Se 400 `contains_link` ou `contains_contact` → mensagem inline no campo com hint específico
-  - Se 201 `status: pending_review` → toast *"A tua partilha está em revisão pela equipa."* e aparece com badge **Em revisão**
+  - Se 201 `status: pending_review` → toast _"A tua partilha está em revisão pela equipa."_ e aparece com badge **Em revisão**
 
 ### 4.7 Comunhão (feed filtrado por card ou Explorar)
 
 - Header + área de apoio
-- Título: *"Comunhão dos irmãos sobre [card]"* ou *"Comunhão"*
+- Título: _"Comunhão dos irmãos sobre [card]"_ ou _"Comunhão"_
 - Composer de Explorar ou contextual ("Partilha o teu entendimento...")
-- Filtros: *Mais recente / Mais amados / Que eu amei*
-- Filtro de área (só em Explorar): *Todas as categorias / Ensinamentos / Letras de canções / Entendimentos*.
+- Filtros: _Mais recente / Mais amados / Que eu amei_
+- Filtro de área (só em Explorar): _Todas as categorias / Ensinamentos / Letras de canções / Entendimentos_.
 - A categoria combina-se com a ordenação; cada combinação tem uma chave de consulta e de cache por conta.
 - As partilhas locais pendentes aparecem apenas em Mais recente, na categoria e no contexto correspondentes. O componente `CommunionFeed` é comum a Explorar e ao detalhe.
 - As chaves das páginas contextuais incluem `slug:<slug>` no campo de contexto (distinto dos UUID legados). A confirmação de publicação actualiza as primeiras páginas recentes compatíveis que já estavam guardadas; não inventa páginas sem cache.
@@ -297,14 +305,14 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - **Estados**:
   - `loading` (skeleton de 5 posts)
   - `ready`
-  - `empty` (*"Ainda não há partilhas. Sê o primeiro."*)
+  - `empty` (_"Ainda não há partilhas. Sê o primeiro."_)
   - `offline` (serve de cache, banner)
   - `error` (retry)
 - **Ações em offline**: Amém, Denunciar, Apagar, Publicar entram na outbox
 
 ### 4.8 Denúncia (dialog)
 
-- Título: *"Porque denuncias esta partilha?"*
+- Título: _"Porque denuncias esta partilha?"_
 - Radio list:
   - Spam ou publicidade
   - Fora do tema
@@ -312,7 +320,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
   - Ensino contrário à Palavra
   - Outro motivo (revela textarea obrigatório)
 - Botão "Denunciar" / "Cancelar"
-- **Estados**: `idle`, `submitting`, `success` (toast *"Denúncia registada. Obrigado."*), `error` (`duplicate`, `own_post`, `rate_limited`)
+- **Estados**: `idle`, `submitting`, `success` (toast _"Denúncia registada. Obrigado."_), `error` (`duplicate`, `own_post`, `rate_limited`)
 
 ### 4.9 Perfil
 
@@ -363,7 +371,7 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 - Rota-pai `/admin`, layout lazy-loaded após confirmação online em `GET /admin/session`; index encaminha para `/admin/review`. Subrotas `/admin/reports` e `/admin/audit`, detalhe `/admin/posts/$id` implementado em E11.6b. Entrada pelo Perfil e retorno explícito à comunidade.
 - Header admin mínimo (sem nav pública). Role local só orienta navegação; a API revalida o papel actual. Bloqueio offline, falhas da confirmação e 403; revalidação a cada 30 s em foreground e no foco. Sem dados administrativos persistidos nem outbox administrativa.
 - E11.6a entrega a infraestrutura; E11.6b acrescenta fila e detalhe de leitura, com QueryClient próprio em memória, cancelado e limpo ao desmontar. 401/403 nas consultas bloqueiam imediatamente a guarda; sem retries automáticos.
-- **Tabs**: *Fila de revisão* / *Denúncias* / *Auditoria*
+- **Tabs**: _Fila de revisão_ / _Denúncias_ / _Auditoria_
 - **Fila de revisão**: lista de posts `pending_review` com `reportsByCategory`, paginação de 20 por pedido, contador de itens carregados (não total global), clique abre detalhe
 - **Detalhe de post**: conteúdo, autor, denúncias (com reporter username), histórico de decisões; botões **Aprovar** / **Rejeitar** em E11.6c, apenas para `pending_review`; diálogo de confirmação, nota opcional ou motivo obrigatório (10–500 caracteres), schemas partilhados. Sem retry do POST (inclusive 401) ou outbox. Confirmar resultado com nova leitura de detalhe e auditoria; 409 ou resposta perdida não repetem a decisão. 401/403 nas escritas também bloqueiam a guarda; após falha de leitura, só repetir GET. Invalidar a fila e chaves da comunidade da conta activa sem copiar dados administrativos
 - **Denúncias**: duas perspectivas em `/admin/reports`, agrupada por ID da publicação (agregação e paginação no servidor) e individual (paginada, opcionalmente limitada a um post). Filtro por todos os estados, abertas, mantidas, removidas ou retiradas. Totais históricos, correspondências ao filtro e abertas por categoria independentes da página; contagens não equivalem a denunciantes elegíveis. Ligação ao detalhe, sem decisões fora de `pending_review`. Cache exclusivamente em memória administrativa.
@@ -377,9 +385,9 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 ### 5.1 Offline / Sync
 
 - **`useOnline()`** — hook que escuta `online`/`offline` + healthcheck do backend a cada 30s em foreground.
-- **`OfflineBanner`** — faixa fixa no topo quando offline: *"Sem ligação. As tuas acções serão enviadas quando voltares a ter rede."*
+- **`OfflineBanner`** — faixa fixa no topo quando offline: _"Sem ligação. As tuas acções serão enviadas quando voltares a ter rede."_
 - **`SyncIndicator`** — ícone pequeno no header com estado: `idle`, `syncing`, `error`, `offline`. Clique abre painel com outbox (opcional MVP+).
-- **Outbox visual** — cada item pendente mostra badge **"Aguardando envio"** com tooltip *"Será enviado quando houver rede"*.
+- **Outbox visual** — cada item pendente mostra badge **"Aguardando envio"** com tooltip _"Será enviado quando houver rede"_.
 
 ### 5.2 Tema
 
@@ -426,16 +434,17 @@ Para cada ecrã: objectivo, elementos, estados obrigatórios, comportamentos esp
 
 ## 7. Plano de trabalho (etapas E7 → E12)
 
-| Etapa | Entregável | Gate |
-|---|---|---|
-| **E7** | Scaffold Vite + TS + Tailwind + Router + providers + tokens + componentes base (Button, Input, Card, Avatar, Badge, EmptyState, ErrorState, Skeleton, OfflineBanner, Toast) | Storybook mínimo? **Não** no MVP — mas página `/dev` interna com todos os componentes (lazy, escondida em prod) |
-| **E8** | Auth: Splash, Vídeo, Login, Registo, Recovery Code, Recuperação (código + perguntas) | Testes Playwright: registo + login + recovery completos |
-| **E9** | Leitura: Home, Ensinamentos, Estudo, Explorar (só leitura), cache offline | Playwright: abrir app offline, navegar |
-| **E10** | Escrita + Sync: Composer, Comunhão com filtros, Amém, Denúncia, Outbox visual | Playwright: publicar offline → online → 1 post, 0 duplicados |
-| **E11** | Perfil + Suporte + Contribuir + Admin UI | Playwright: fluxo completo perfil + admin aprovar |
-| **E12** | Acessibilidade, i18n prep, Lighthouse ≥ 90, polimento, política de privacidade | Auditoria final |
+| Etapa   | Entregável                                                                                                                                                                  | Gate                                                                                                            |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **E7**  | Scaffold Vite + TS + Tailwind + Router + providers + tokens + componentes base (Button, Input, Card, Avatar, Badge, EmptyState, ErrorState, Skeleton, OfflineBanner, Toast) | Storybook mínimo? **Não** no MVP — mas página `/dev` interna com todos os componentes (lazy, escondida em prod) |
+| **E8**  | Auth: Splash, Vídeo, Login, Registo, Recovery Code, Recuperação (código + perguntas)                                                                                        | Testes Playwright: registo + login + recovery completos                                                         |
+| **E9**  | Leitura: Home, Ensinamentos, Estudo, Explorar (só leitura), cache offline                                                                                                   | Playwright: abrir app offline, navegar                                                                          |
+| **E10** | Escrita + Sync: Composer, Comunhão com filtros, Amém, Denúncia, Outbox visual                                                                                               | Playwright: publicar offline → online → 1 post, 0 duplicados                                                    |
+| **E11** | Perfil + Suporte + Contribuir + Admin UI                                                                                                                                    | Playwright: fluxo completo perfil + admin aprovar                                                               |
+| **E12** | Acessibilidade, i18n prep, Lighthouse ≥ 90, polimento, política de privacidade                                                                                              | Auditoria final                                                                                                 |
 
 Cada etapa tem:
+
 - Plano de ecrãs (refinamento do inventário acima)
 - Testes Playwright (mínimo: 1 happy path + 2 erros por ecrã)
 - Revisão de contraste e foco

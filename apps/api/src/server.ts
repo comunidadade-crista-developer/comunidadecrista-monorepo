@@ -165,7 +165,7 @@ export async function buildServer({
   if (redis) attachRedisErrorLogging(redis, app.log);
   if (redis && !(await waitUntilReady(redis))) {
     app.log.warn(
-      "Redis indisponível no arranque — rate limit pode falhar em aberto.",
+      "Redis indisponível no arranque — rate limits específicos recorrem a memória por processo.",
     );
   }
   if (redis) {

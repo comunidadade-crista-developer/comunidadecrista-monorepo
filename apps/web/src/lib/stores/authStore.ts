@@ -1,7 +1,8 @@
-import type { UserPublic } from '@comunidade/shared';
-import { create } from 'zustand';
+import type { UserPublic } from "@comunidade/shared";
+import { create } from "zustand";
 
-export type AuthStatus = 'idle' | 'loading' | 'authenticated' | 'unauthenticated';
+export type AuthStatus =
+  "idle" | "loading" | "authenticated" | "unauthenticated";
 
 interface AuthState {
   user: UserPublic | null;
@@ -18,17 +19,18 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   accessToken: null,
-  status: 'idle',
+  status: "idle",
 
-  setLoading: () => set({ status: 'loading' }),
+  setLoading: () => set({ status: "loading" }),
 
   setAuthenticated: (user, accessToken) =>
-    set({ user, accessToken, status: 'authenticated' }),
+    set({ user, accessToken, status: "authenticated" }),
 
   setUnauthenticated: () =>
-    set({ user: null, accessToken: null, status: 'unauthenticated' }),
+    set({ user: null, accessToken: null, status: "unauthenticated" }),
 
   setAccessToken: (accessToken) => set({ accessToken }),
 
-  clear: () => set({ user: null, accessToken: null, status: 'unauthenticated' }),
+  clear: () =>
+    set({ user: null, accessToken: null, status: "unauthenticated" }),
 }));

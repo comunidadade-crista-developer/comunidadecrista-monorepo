@@ -4,11 +4,11 @@ A infraestrutura de testes é descartável e está separada da infraestrutura
 normal. Nunca correr testes destrutivos contra dados reais. Os testes API
 truncam tabelas; o Playwright precisa do catálogo real dos Evangelhos.
 
-| Ambiente | PostgreSQL | Redis | API | Web |
-| --- | --- | --- | --- | --- |
-| Desenvolvimento | 5430 / comunidade_dev | 6379 | 3000 | 5173 |
-| Testes API | 5431 / comunidade_test | 6381 | in-process | — |
-| Playwright | 5433 / comunidade_e2e | 6382 | 3001 | 5174 e 4173 |
+| Ambiente        | PostgreSQL             | Redis | API        | Web         |
+| --------------- | ---------------------- | ----- | ---------- | ----------- |
+| Desenvolvimento | 5430 / comunidade_dev  | 6379  | 3000       | 5173        |
+| Testes API      | 5431 / comunidade_test | 6381  | in-process | —           |
+| Playwright      | 5433 / comunidade_e2e  | 6382  | 3001       | 5174 e 4173 |
 
 ## Utilização
 

@@ -255,7 +255,9 @@ async function purgeOne(
       postsDeleted = removed.length;
     } else {
       // A identidade privada e o hash não devem sobreviver à anonimização definitiva.
-      await tx.update(posts).set({ creationKey: null, creationRequestHash: null })
+      await tx
+        .update(posts)
+        .set({ creationKey: null, creationRequestHash: null })
         .where(eq(posts.authorId, userId));
     }
 

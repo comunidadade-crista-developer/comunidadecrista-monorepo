@@ -255,7 +255,10 @@ describe("accountDeletionRepo.purgeDue", () => {
   it("anonymize: apaga a conta, mantém os posts sem autor", async () => {
     const db = await getTestDb();
     const user = await makeUser();
-    const post = await makePost(user.id, { creationKey: crypto.randomUUID(), creationRequestHash: "b".repeat(64) });
+    const post = await makePost(user.id, {
+      creationKey: crypto.randomUUID(),
+      creationRequestHash: "b".repeat(64),
+    });
     const repo = accountDeletionRepo(db);
     await repo.request({ userId: user.id, postsMode: "anonymize" });
     await ageDeletion(user.id, 31);

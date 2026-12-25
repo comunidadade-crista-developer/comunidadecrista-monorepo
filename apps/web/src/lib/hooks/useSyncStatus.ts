@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
-import { useSyncStore, type SyncStatusValue } from '../stores/syncStore';
-import { useOnline } from './useOnline';
+import { useEffect } from "react";
+import { useSyncStore, type SyncStatusValue } from "../stores/syncStore";
+import { useOnline } from "./useOnline";
 
-export type SyncStatus = 'online' | 'syncing' | 'offline' | 'sync_error';
+export type SyncStatus = "online" | "syncing" | "offline" | "sync_error";
 
 export interface SyncStatusResult {
   status: SyncStatus;
@@ -25,10 +25,10 @@ export function useSyncStatus(): SyncStatusResult {
   }, [isOnline, setOnline]);
 
   let status: SyncStatus;
-  if (!isOnline) status = 'offline';
-  else if (storeStatus === 'syncing') status = 'syncing';
-  else if (failedCount > 0 || storeStatus === 'error') status = 'sync_error';
-  else status = 'online';
+  if (!isOnline) status = "offline";
+  else if (storeStatus === "syncing") status = "syncing";
+  else if (failedCount > 0 || storeStatus === "error") status = "sync_error";
+  else status = "online";
 
   return {
     status,
@@ -37,7 +37,7 @@ export function useSyncStatus(): SyncStatusResult {
     lastError,
     retry: () => {
       // Import dinâmico para evitar ciclo (syncManager importa store)
-      void import('../sync/syncManager').then(({ syncManager }) => {
+      void import("../sync/syncManager").then(({ syncManager }) => {
         void syncManager.syncNow();
       });
     },

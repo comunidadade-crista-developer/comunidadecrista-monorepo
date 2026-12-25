@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react';
+import { Search, X } from "lucide-react";
 
 export interface SearchInputProps {
   value: string;
@@ -6,7 +6,11 @@ export interface SearchInputProps {
   placeholder?: string;
 }
 
-export function SearchInput({ value, onChange, placeholder = 'Pesquisar…' }: SearchInputProps) {
+export function SearchInput({
+  value,
+  onChange,
+  placeholder = "Pesquisar…",
+}: SearchInputProps) {
   return (
     <div className="relative">
       <Search
@@ -24,7 +28,7 @@ export function SearchInput({ value, onChange, placeholder = 'Pesquisar…' }: S
       {value && (
         <button
           type="button"
-          onClick={() => onChange('')}
+          onClick={() => onChange("")}
           aria-label="Limpar pesquisa"
           className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-[color:var(--color-surface-2)]"
         >

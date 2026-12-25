@@ -49,7 +49,12 @@ export const REPORT_REASON_MAX = 500;
 export const PostAuthor = z.object({ username: z.string() });
 export type PostAuthor = z.infer<typeof PostAuthor>;
 
-export const ViewerReportStatus = z.enum(["open", "resolved_kept", "resolved_removed", "withdrawn"]);
+export const ViewerReportStatus = z.enum([
+  "open",
+  "resolved_kept",
+  "resolved_removed",
+  "withdrawn",
+]);
 export type ViewerReportStatus = z.infer<typeof ViewerReportStatus>;
 
 export const PostPublic = z.object({
@@ -98,7 +103,11 @@ export const CursorPayload = z.discriminatedUnion("k", [
   z.object({ k: z.literal("own_reports"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_posts"), t: CursorTimestamp, id: z.uuid() }),
   z.object({ k: z.literal("admin_reports"), t: CursorTimestamp, id: z.uuid() }),
-  z.object({ k: z.literal("admin_report_groups"), t: CursorTimestamp, id: z.uuid() }),
+  z.object({
+    k: z.literal("admin_report_groups"),
+    t: CursorTimestamp,
+    id: z.uuid(),
+  }),
   z.object({ k: z.literal("admin_log"), t: CursorTimestamp, id: z.uuid() }),
 ]);
 
@@ -182,7 +191,11 @@ export const ListPostsQuery = z
   })
   .superRefine((q, ctx) => {
     if (q.gospelCardId && q.gospelCardSlug) {
-      ctx.addIssue({ code: "custom", path: ["gospelCardSlug"], message: "Usa apenas um identificador" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["gospelCardSlug"],
+        message: "Usa apenas um identificador",
+      });
     }
     if (q.cursor !== undefined && decodeCursor(q.cursor, q.filter) === null) {
       ctx.addIssue({
@@ -201,17 +214,26 @@ export const ListPostsResponse = z.object({
 export type ListPostsResponse = z.infer<typeof ListPostsResponse>;
 
 /** Gestão privada; nunca usar este schema no feed público. */
-export const OwnPostsQuery = z.object({
-  search: z.string().trim().max(120).refine(NO_NUL).optional(),
-  status: PostStatus.optional(),
-  cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
-}).refine((q) => q.cursor === undefined || decodeCursor(q.cursor, "own_posts") !== null, {
-  path: ["cursor"], message: "cursor inválido",
-});
+export const OwnPostsQuery = z
+  .object({
+    search: z.string().trim().max(120).refine(NO_NUL).optional(),
+    status: PostStatus.optional(),
+    cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .refine(
+    (q) =>
+      q.cursor === undefined || decodeCursor(q.cursor, "own_posts") !== null,
+    {
+      path: ["cursor"],
+      message: "cursor inválido",
+    },
+  );
 export type OwnPostsQuery = z.infer<typeof OwnPostsQuery>;
 export const OwnPostsResponse = z.object({
-  posts: z.array(PostPublic.extend({ moderationReason: z.string().nullable() })),
+  posts: z.array(
+    PostPublic.extend({ moderationReason: z.string().nullable() }),
+  ),
   nextCursor: z.string().nullable(),
   total: z.number().int().nonnegative(),
 });
@@ -219,9 +241,13 @@ export type OwnPostsResponse = z.infer<typeof OwnPostsResponse>;
 
 /** Participação privada: publicação histórica e revisão actualmente em aberto. */
 export const StudyParticipationResponse = z.object({
-  cards: z.array(z.object({ slug: CardSlug, published: z.boolean(), review: z.boolean() })),
+  cards: z.array(
+    z.object({ slug: CardSlug, published: z.boolean(), review: z.boolean() }),
+  ),
 });
-export type StudyParticipationResponse = z.infer<typeof StudyParticipationResponse>;
+export type StudyParticipationResponse = z.infer<
+  typeof StudyParticipationResponse
+>;
 
 export const CreatePostRequest = z.object({
   category: PostCategory,
@@ -298,20 +324,32 @@ export const ReportResponse = z.object({ outcome: ReportOutcome });
 export type ReportResponse = z.infer<typeof ReportResponse>;
 
 /** Histórico privado: nunca incluir conteúdo do post nem identidade do moderador. */
-export const OwnReportsQuery = z.object({
-  filter: z.enum(["all", "open", "closed"]).default("all"),
-  cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
-}).refine((q) => q.cursor === undefined || decodeCursor(q.cursor, "own_reports") !== null, {
-  path: ["cursor"], message: "cursor inválido",
-});
+export const OwnReportsQuery = z
+  .object({
+    filter: z.enum(["all", "open", "closed"]).default("all"),
+    cursor: z.string().max(CURSOR_MAX_LENGTH).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .refine(
+    (q) =>
+      q.cursor === undefined || decodeCursor(q.cursor, "own_reports") !== null,
+    {
+      path: ["cursor"],
+      message: "cursor inválido",
+    },
+  );
 export type OwnReportsQuery = z.infer<typeof OwnReportsQuery>;
 export const OwnReportsResponse = z.object({
-  reports: z.array(z.object({
-    id: z.uuid(), postId: z.uuid(), category: ReportCategory,
-    reason: z.string().nullable(), status: ViewerReportStatus,
-    createdAt: z.iso.datetime(),
-  })),
+  reports: z.array(
+    z.object({
+      id: z.uuid(),
+      postId: z.uuid(),
+      category: ReportCategory,
+      reason: z.string().nullable(),
+      status: ViewerReportStatus,
+      createdAt: z.iso.datetime(),
+    }),
+  ),
   nextCursor: z.string().nullable(),
   open: z.number().int().nonnegative(),
   closed: z.number().int().nonnegative(),

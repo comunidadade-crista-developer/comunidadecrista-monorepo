@@ -1,6 +1,6 @@
-import { SkipForward } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '../Button';
+import { SkipForward } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "../Button";
 
 export interface IntroVideoProps {
   src: string;
@@ -54,7 +54,7 @@ export function IntroVideo({ src, onDone, poster }: IntroVideoProps) {
           onClick={handleDone}
           className="absolute top-4 right-4 inline-flex items-center gap-2 h-10 px-4 rounded-[var(--radius-md)] bg-black/60 text-white backdrop-blur hover:bg-black/80 text-[length:var(--fs-sm)] font-medium"
           aria-label="Saltar introdução"
-          style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
+          style={{ top: "calc(1rem + env(safe-area-inset-top))" }}
         >
           <SkipForward size={16} aria-hidden />
           Saltar

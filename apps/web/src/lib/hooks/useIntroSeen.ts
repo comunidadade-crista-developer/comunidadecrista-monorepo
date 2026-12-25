@@ -1,17 +1,17 @@
-const KEY = 'cc:introSeen';
-const VIDEO_PATH = '/intro.mp4';
+const KEY = "cc:introSeen";
+const VIDEO_PATH = "/intro.mp4";
 
 export function hasSeenIntro(): boolean {
-  return localStorage.getItem(KEY) === '1';
+  return localStorage.getItem(KEY) === "1";
 }
 
 export function markIntroSeen(): void {
-  localStorage.setItem(KEY, '1');
+  localStorage.setItem(KEY, "1");
 }
 
 async function isIntroVideoAvailable(): Promise<boolean> {
   try {
-    const res = await fetch(VIDEO_PATH, { method: 'HEAD' });
+    const res = await fetch(VIDEO_PATH, { method: "HEAD" });
     return res.ok;
   } catch {
     return false;

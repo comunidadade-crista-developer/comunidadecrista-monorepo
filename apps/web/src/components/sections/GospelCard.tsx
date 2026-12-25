@@ -1,7 +1,7 @@
-import { Link } from '@tanstack/react-router';
-import { Check, PenLine } from 'lucide-react';
-import { Badge } from '../Badge';
-import { Card } from '../Card';
+import { Link } from "@tanstack/react-router";
+import { Check, PenLine } from "lucide-react";
+import { Badge } from "../Badge";
+import { Card } from "../Card";
 
 export interface GospelCardProps {
   slug: string;
@@ -22,7 +22,11 @@ export function GospelCard({
 }: GospelCardProps) {
   return (
     <Card className="flex flex-col gap-2">
-      <Link to="/gospel/$slug" params={{ slug }} className="flex flex-col gap-2 group">
+      <Link
+        to="/gospel/$slug"
+        params={{ slug }}
+        className="flex flex-col gap-2 group"
+      >
         <div className="flex items-start justify-between gap-3">
           <h3 className="font-semibold text-[length:var(--fs-lg)] group-hover:text-[color:var(--color-primary)]">
             {title}

@@ -142,18 +142,18 @@ Lista completa, ordenada por `orderIndex` (no máximo 200 cards; sem paginação
 Contrato completo em `packages/shared/src/auth.ts`; fluxos em `docs/Arquitectura/arquitectura.md` §7 e
 ADR-006/011/012.
 
-| Método | Rota                   | Sucesso | Notas                                                                                                             |
-| ------ | ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                    |
-| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento.                              |
-| POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».            |
-| POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                              |
-| GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                  |
-| POST   | `/auth/recover/verify` | 200     | Código **ou** 3 perguntas → `recoverySession` (5 min).                                                            |
-| POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                    |
-| POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`. |
-| PATCH | `/users/me/username` | 200 | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público. |
-| PATCH | `/users/me/password` | 200 | `{ currentPassword, newPassword, newPasswordConfirmation }` → `{ status: "changed" }`. Sessão e confirmação obrigatórias. `400 validation_error`, `403 invalid_credentials/account_inactive`, `409 account_changed`, `429 rate_limited`. |
+| Método | Rota                   | Sucesso | Notas                                                                                                                                                                                                                                    |
+| ------ | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                                                                                                                                           |
+| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento.                                                                                                                                                     |
+| POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».                                                                                                                                   |
+| POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                                                                                                                                                     |
+| GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                                                                                                                                         |
+| POST   | `/auth/recover/verify` | 200     | Código **ou** 3 perguntas → `recoverySession` (5 min).                                                                                                                                                                                   |
+| POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                                                                                                                                           |
+| POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`.                                                                                                                        |
+| PATCH  | `/users/me/username`   | 200     | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público.                          |
+| PATCH  | `/users/me/password`   | 200     | `{ currentPassword, newPassword, newPasswordConfirmation }` → `{ status: "changed" }`. Sessão e confirmação obrigatórias. `400 validation_error`, `403 invalid_credentials/account_inactive`, `409 account_changed`, `429 rate_limited`. |
 
 A mudança de palavra-passe é atómica com a revogação de todos os refresh tokens
 da conta e o cancelamento do reset pendente por perguntas. Não emite novos
@@ -164,7 +164,6 @@ e as perguntas de recuperação não são alterados. Uma recovery session já
 emitida continua sujeita ao prazo e às regras de uso existentes. Não há
 credenciais na outbox. A política de palavra-passe nova é a de registo/reset,
 com confirmação e recusa de reutilizar a palavra-passe actual.
-
 
 ## Partilhas
 
@@ -302,13 +301,13 @@ Contrato em `packages/shared/src/sync.ts`. Ver ADR-007.
 Requer sessão. Corpo: `{ "operations": [ … ] }` (1 a 20 operações; `op_id` único no lote). Cada operação:
 `{ "op_id": uuid, "idempotency_key": "…", "type": "…", "payload": { … } }` (payloads estritos: campos a mais → `400`).
 
-| `type`          | `payload`                                       | `result` quando aplicada  |
-| --------------- | ----------------------------------------------- | ------------------------- |
-| `post.create`   | `{ category, title, content, gospelCardSlug? }` | `{ post, status }`        |
-| `post.delete`   | `{ postId }`                                    | `{ deleted: true }`       |
-| `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }` |
-| `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }` |
-| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome, viewerReportStatus? }` |
+| `type`          | `payload`                                       | `result` quando aplicada                   |
+| --------------- | ----------------------------------------------- | ------------------------------------------ |
+| `post.create`   | `{ category, title, content, gospelCardSlug? }` | `{ post, status }`                         |
+| `post.delete`   | `{ postId }`                                    | `{ deleted: true }`                        |
+| `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }`                  |
+| `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }`                  |
+| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome, viewerReportStatus? }`         |
 | `post.unreport` | `{ postId }`                                    | `{ withdrawn: true, viewerReportStatus? }` |
 
 As operações correm **em série, pela ordem do cliente**, cada uma pelo mesmo serviço do REST (mesmas regras, mesmo

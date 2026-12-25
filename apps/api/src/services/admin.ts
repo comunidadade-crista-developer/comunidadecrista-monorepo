@@ -14,7 +14,12 @@ import type {
 } from "@comunidade/shared";
 import { ADMIN_EXCERPT_MAX } from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
-import { users, type ModerationLogEntry, type Report, type User } from "../db/schema.js";
+import {
+  users,
+  type ModerationLogEntry,
+  type Report,
+  type User,
+} from "../db/schema.js";
 import { adminRepo, EMPTY_REPORTS_BY_CATEGORY } from "../repositories/admin.js";
 import { cardsRepo } from "../repositories/cards.js";
 import { outboxRepo } from "../repositories/outbox.js";
@@ -216,10 +221,22 @@ async function decide(
     // apagamento), adquirindo o lock do utilizador antes do lock do post.
     // NO KEY UPDATE continua a excluir mudanças de role/estado e DELETE, mas
     // permite o KEY SHARE de uma FK (ex.: denúncia em curso pelo mesmo admin).
-    const [actor] = await tx.select({ role: users.role, deletedAt: users.deletedAt,
-      deletionRequestedAt: users.deletionRequestedAt }).from(users)
-      .where(eq(users.id, adminId)).for("no key update").limit(1);
-    if (!actor || actor.role !== "admin" || actor.deletedAt || actor.deletionRequestedAt) {
+    const [actor] = await tx
+      .select({
+        role: users.role,
+        deletedAt: users.deletedAt,
+        deletionRequestedAt: users.deletionRequestedAt,
+      })
+      .from(users)
+      .where(eq(users.id, adminId))
+      .for("no key update")
+      .limit(1);
+    if (
+      !actor ||
+      actor.role !== "admin" ||
+      actor.deletedAt ||
+      actor.deletionRequestedAt
+    ) {
       return fail({ code: "forbidden", status: 403 });
     }
     const locked = await adminRepo(tx).lockPostForDecision(postId);
@@ -285,18 +302,40 @@ export function rejectPost(
 
 // ---------- Denúncias e auditoria ----------
 
-export async function listAdminReportGroups(db: Executor, query: AdminReportGroupsQuery): Promise<AdminResult<AdminReportGroupsResponse>> {
+export async function listAdminReportGroups(
+  db: Executor,
+  query: AdminReportGroupsQuery,
+): Promise<AdminResult<AdminReportGroupsResponse>> {
   try {
     const page = await adminRepo(db).listReportGroupsPage(query);
-    const users = await usersById(db, page.items.map(row => row.authorId));
-    return ok({ groups: page.items.map(row => ({
-      postId: row.postId, postTitle: row.postTitle, postStatus: row.postStatus,
-      postDeleted: row.deletedAt !== null, author: row.authorId ? usernameOf(users.get(row.authorId)) : null,
-      createdAt: row.createdAt.toISOString(), total: row.total, matching: row.matching, open: row.open,
-      openByCategory: { spam: row.spam, off_topic: row.off_topic, offensive: row.offensive, doctrine: row.doctrine, other: row.other },
-    })), nextCursor: page.nextCursor });
+    const users = await usersById(
+      db,
+      page.items.map((row) => row.authorId),
+    );
+    return ok({
+      groups: page.items.map((row) => ({
+        postId: row.postId,
+        postTitle: row.postTitle,
+        postStatus: row.postStatus,
+        postDeleted: row.deletedAt !== null,
+        author: row.authorId ? usernameOf(users.get(row.authorId)) : null,
+        createdAt: row.createdAt.toISOString(),
+        total: row.total,
+        matching: row.matching,
+        open: row.open,
+        openByCategory: {
+          spam: row.spam,
+          off_topic: row.off_topic,
+          offensive: row.offensive,
+          doctrine: row.doctrine,
+          other: row.other,
+        },
+      })),
+      nextCursor: page.nextCursor,
+    });
   } catch (err) {
-    if (err instanceof InvalidCursorError) return fail({ code: "invalid_cursor", status: 400 });
+    if (err instanceof InvalidCursorError)
+      return fail({ code: "invalid_cursor", status: 400 });
     throw err;
   }
 }

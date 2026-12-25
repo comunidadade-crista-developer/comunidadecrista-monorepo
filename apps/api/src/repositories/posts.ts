@@ -14,7 +14,12 @@ import {
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { decodeCursor, encodeCursor } from "@comunidade/shared";
-import type { FeedFilter, OwnPostsQuery, PostCategory, PostStatus } from "@comunidade/shared";
+import type {
+  FeedFilter,
+  OwnPostsQuery,
+  PostCategory,
+  PostStatus,
+} from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
 import { gospelCards, moderationLog, postLikes, posts } from "../db/schema.js";
 import type { NewPost, Post } from "../db/schema.js";
@@ -49,9 +54,9 @@ export function exactTs(column: AnyPgColumn) {
 
 export function postsRepo(db: Executor) {
   return {
-    async studyParticipation(authorId: string): Promise<
-      { slug: string; published: boolean; review: boolean }[]
-    > {
+    async studyParticipation(
+      authorId: string,
+    ): Promise<{ slug: string; published: boolean; review: boolean }[]> {
       return db
         .select({
           slug: gospelCards.slug,
@@ -74,17 +79,31 @@ export function postsRepo(db: Executor) {
     },
 
     /** Inclui soft deletes: uma criação apagada não pode ser recriada por retry. */
-    async findByCreationKey(authorId: string, key: string): Promise<Post | null> {
-      const [row] = await db.select().from(posts)
-        .where(and(eq(posts.authorId, authorId), eq(posts.creationKey, key))).limit(1);
+    async findByCreationKey(
+      authorId: string,
+      key: string,
+    ): Promise<Post | null> {
+      const [row] = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.authorId, authorId), eq(posts.creationKey, key)))
+        .limit(1);
       return row ?? null;
     },
 
     async findOwnCreationKeys(authorId: string, ids: string[]) {
       if (ids.length === 0) return [];
-      return db.select({ id: posts.id, key: posts.creationKey }).from(posts)
-        .where(and(eq(posts.authorId, authorId), eq(posts.authorHidden, false),
-          isNull(posts.deletedAt), inArray(posts.id, ids)));
+      return db
+        .select({ id: posts.id, key: posts.creationKey })
+        .from(posts)
+        .where(
+          and(
+            eq(posts.authorId, authorId),
+            eq(posts.authorHidden, false),
+            isNull(posts.deletedAt),
+            inArray(posts.id, ids),
+          ),
+        );
     },
 
     async create(data: NewPost): Promise<Post> {
@@ -118,7 +137,10 @@ export function postsRepo(db: Executor) {
       // revisão continuam elegíveis até serem resolvidas.
       if (opts.publishedSince) {
         conds.push(
-          or(ne(posts.status, "published"), gte(posts.createdAt, opts.publishedSince))!,
+          or(
+            ne(posts.status, "published"),
+            gte(posts.createdAt, opts.publishedSince),
+          )!,
         );
       }
       const [row] = await db
@@ -290,35 +312,52 @@ export function postsRepo(db: Executor) {
       const scope = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
       const conditions = [...scope];
       if (opts.status) conditions.push(eq(posts.status, opts.status));
-      if (opts.search) conditions.push(sql`(
+      if (opts.search)
+        conditions.push(sql`(
         strpos(lower(${posts.title}), lower(${opts.search})) > 0 OR
         strpos(lower(${posts.content}), lower(${opts.search})) > 0
       )`);
-      const cursor = opts.cursor === undefined ? null : decodeCursor(opts.cursor, "own_posts");
-      if (opts.cursor !== undefined && cursor?.k !== "own_posts") throw new InvalidCursorError();
-      if (cursor?.k === "own_posts") conditions.push(
-        sql`(${posts.createdAt}, ${posts.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`,
-      );
-      const rows = await db.select({
-        post: posts,
-        ts: exactTs(posts.createdAt),
-        // Drizzle remove qualificadores de colunas na projecção de uma tabela.
-        // Preservar explicitamente a referência à linha exterior da subconsulta.
-        moderationReason: sql<string | null>`case when ${posts.status} = 'rejected' then (
+      const cursor =
+        opts.cursor === undefined
+          ? null
+          : decodeCursor(opts.cursor, "own_posts");
+      if (opts.cursor !== undefined && cursor?.k !== "own_posts")
+        throw new InvalidCursorError();
+      if (cursor?.k === "own_posts")
+        conditions.push(
+          sql`(${posts.createdAt}, ${posts.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`,
+        );
+      const rows = await db
+        .select({
+          post: posts,
+          ts: exactTs(posts.createdAt),
+          // Drizzle remove qualificadores de colunas na projecção de uma tabela.
+          // Preservar explicitamente a referência à linha exterior da subconsulta.
+          moderationReason: sql<
+            string | null
+          >`case when ${posts.status} = 'rejected' then (
           select ${moderationLog.reason} from ${moderationLog}
           where "moderation_log"."post_id" = "posts"."id" and ${moderationLog.action} = 'rejected'
           order by ${moderationLog.createdAt} desc, ${moderationLog.id} desc limit 1
         ) else null end`,
-      }).from(posts).where(and(...conditions))
-        .orderBy(desc(posts.createdAt), desc(posts.id)).limit(opts.limit + 1);
-      const [summary] = await db.select({ total: count() }).from(posts).where(and(...scope));
+        })
+        .from(posts)
+        .where(and(...conditions))
+        .orderBy(desc(posts.createdAt), desc(posts.id))
+        .limit(opts.limit + 1);
+      const [summary] = await db
+        .select({ total: count() })
+        .from(posts)
+        .where(and(...scope));
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
       return {
         rows: page,
         total: summary?.total ?? 0,
-        nextCursor: rows.length > opts.limit && last
-          ? encodeCursor({ k: "own_posts", t: last.ts, id: last.post.id }) : null,
+        nextCursor:
+          rows.length > opts.limit && last
+            ? encodeCursor({ k: "own_posts", t: last.ts, id: last.post.id })
+            : null,
       };
     },
 

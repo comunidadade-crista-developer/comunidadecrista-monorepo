@@ -108,12 +108,15 @@ export async function authRoutes(
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      const issued = await tokens.createForLogin({
-        userId: user.id,
-        tokenHash: hashRefreshToken(refreshToken),
-        familyId,
-        expiresAt: new Date(Date.now() + refreshTtlMs),
-      }, user.passwordHash);
+      const issued = await tokens.createForLogin(
+        {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          familyId,
+          expiresAt: new Date(Date.now() + refreshTtlMs),
+        },
+        user.passwordHash,
+      );
       if (!issued) return reply.code(409).send({ error: "account_changed" });
 
       const accessToken = await jwt.signAccessToken({
@@ -200,15 +203,23 @@ export async function authRoutes(
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      const verifiedHash = currentOk ? user.passwordHash : pending?.passwordHash;
-      if (!verifiedHash) return reply.code(401).send({ error: "invalid_credentials" });
-      const issued = await tokens.createForLogin({
-        userId: user.id,
-        tokenHash: hashRefreshToken(refreshToken),
-        familyId,
-        expiresAt: new Date(Date.now() + refreshTtlMs),
-      }, verifiedHash, currentOk);
-      if (!issued) return reply.code(401).send({ error: "invalid_credentials" });
+      const verifiedHash = currentOk
+        ? user.passwordHash
+        : pending?.passwordHash;
+      if (!verifiedHash)
+        return reply.code(401).send({ error: "invalid_credentials" });
+      const issued = await tokens.createForLogin(
+        {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          familyId,
+          expiresAt: new Date(Date.now() + refreshTtlMs),
+        },
+        verifiedHash,
+        currentOk,
+      );
+      if (!issued)
+        return reply.code(401).send({ error: "invalid_credentials" });
       const { pendingRecoveryCancelled } = issued;
       await users.touchLastLogin(user.id);
 

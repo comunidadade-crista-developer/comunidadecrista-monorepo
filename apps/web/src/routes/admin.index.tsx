@@ -1,2 +1,4 @@
-import { createFileRoute, Navigate } from '@tanstack/react-router';
-export const Route = createFileRoute('/admin/')({ component: () => <Navigate to="/admin/review" replace /> });
+import { createFileRoute, Navigate } from "@tanstack/react-router";
+export const Route = createFileRoute("/admin/")({
+  component: () => <Navigate to="/admin/review" replace />,
+});

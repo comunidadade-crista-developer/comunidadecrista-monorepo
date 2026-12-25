@@ -128,18 +128,50 @@ describe("createPostService", () => {
     const key = KEY();
     const first = await createPostService({ db }, author.id, INPUT, key);
     if (!first.ok) throw new Error("Criação não confirmada");
-    await db.update(idempotencyKeys).set({ expiresAt: new Date(0) }).where(eq(idempotencyKeys.key, key));
+    await db
+      .update(idempotencyKeys)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(idempotencyKeys.key, key));
     // A reserva expirada ainda presente e a sua purga não afectam a identidade.
     const expired = await createPostService({ db }, author.id, INPUT, key);
-    expect(expired).toMatchObject({ ok: true, data: { replayed: true, post: { id: first.data.post.id, creationKey: key } } });
+    expect(expired).toMatchObject({
+      ok: true,
+      data: {
+        replayed: true,
+        post: { id: first.data.post.id, creationKey: key },
+      },
+    });
     await db.delete(idempotencyKeys).where(eq(idempotencyKeys.key, key));
-    await db.update(posts).set({ status: "rejected" }).where(eq(posts.id, first.data.post.id));
-    const replays = await Promise.all([1, 2].map(() => createPostService({ db }, author.id, INPUT, key)));
-    for (const replay of replays) expect(replay).toMatchObject({ ok: true, data: {
-      replayed: true, status: "rejected", post: { id: first.data.post.id, creationKey: key, status: "rejected" },
-    } });
-    const conflict = await createPostService({ db }, author.id, { ...INPUT, content: "Outro conteúdo" }, key);
-    expect(conflict).toEqual({ ok: false, error: { code: "idempotency_key_conflict", status: 409 } });
+    await db
+      .update(posts)
+      .set({ status: "rejected" })
+      .where(eq(posts.id, first.data.post.id));
+    const replays = await Promise.all(
+      [1, 2].map(() => createPostService({ db }, author.id, INPUT, key)),
+    );
+    for (const replay of replays)
+      expect(replay).toMatchObject({
+        ok: true,
+        data: {
+          replayed: true,
+          status: "rejected",
+          post: {
+            id: first.data.post.id,
+            creationKey: key,
+            status: "rejected",
+          },
+        },
+      });
+    const conflict = await createPostService(
+      { db },
+      author.id,
+      { ...INPUT, content: "Outro conteúdo" },
+      key,
+    );
+    expect(conflict).toEqual({
+      ok: false,
+      error: { code: "idempotency_key_conflict", status: 409 },
+    });
     expect(await db.select().from(posts)).toHaveLength(1);
     expect(await eventsOf("post.created")).toHaveLength(1);
     expect(await db.select().from(idempotencyKeys)).toHaveLength(0);
@@ -151,13 +183,23 @@ describe("createPostService", () => {
     const key = KEY();
     const first = await createPostService({ db }, author.id, INPUT, key);
     if (!first.ok) throw new Error("Criação não confirmada");
-    expect(await deletePostService({ db }, author.id, first.data.post.id)).toMatchObject({ ok: true });
+    expect(
+      await deletePostService({ db }, author.id, first.data.post.id),
+    ).toMatchObject({ ok: true });
     const missing = { ok: false, error: { code: "not_found", status: 404 } };
-    expect(await createPostService({ db }, author.id, INPUT, key)).toEqual(missing);
+    expect(await createPostService({ db }, author.id, INPUT, key)).toEqual(
+      missing,
+    );
     await db.delete(idempotencyKeys).where(eq(idempotencyKeys.key, key));
-    expect(await createPostService({ db }, author.id, INPUT, key)).toEqual(missing);
+    expect(await createPostService({ db }, author.id, INPUT, key)).toEqual(
+      missing,
+    );
     const [row] = await db.select().from(posts);
-    expect(row).toMatchObject({ id: first.data.post.id, creationKey: key, deletedAt: expect.any(Date) });
+    expect(row).toMatchObject({
+      id: first.data.post.id,
+      creationKey: key,
+      deletedAt: expect.any(Date),
+    });
     expect(await db.select().from(posts)).toHaveLength(1);
     expect(await eventsOf("post.created")).toHaveLength(1);
   });
@@ -166,7 +208,9 @@ describe("createPostService", () => {
     const db = await getTestDb();
     const author = await makeUser();
     const keys = [KEY(), KEY()];
-    const results = await Promise.all(keys.map((key) => createPostService({ db }, author.id, INPUT, key)));
+    const results = await Promise.all(
+      keys.map((key) => createPostService({ db }, author.id, INPUT, key)),
+    );
     expect(results.every((r) => r.ok && !r.data.replayed)).toBe(true);
     const rows = await db.select().from(posts);
     expect(rows).toHaveLength(2);

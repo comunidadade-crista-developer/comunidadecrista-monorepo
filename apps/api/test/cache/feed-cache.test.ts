@@ -84,13 +84,22 @@ describe("feed-cache", () => {
     const author = await makeUser();
     const creationKey = crypto.randomUUID();
     const creationRequestHash = "a".repeat(64);
-    const post = await makePost(author.id, { creationKey, creationRequestHash });
+    const post = await makePost(author.id, {
+      creationKey,
+      creationRequestHash,
+    });
     const page = await cache.list(first);
     expect(page.posts[0]).toMatchObject({ id: post.id, isMine: false });
     expect(page.posts[0]).not.toHaveProperty("creationKey");
-    expect(JSON.stringify([...redis.store.values()])).not.toContain(creationKey);
-    expect(JSON.stringify([...redis.store.values()])).not.toContain(creationRequestHash);
-    expect((await cache.list(first)).posts[0]).not.toHaveProperty("creationKey");
+    expect(JSON.stringify([...redis.store.values()])).not.toContain(
+      creationKey,
+    );
+    expect(JSON.stringify([...redis.store.values()])).not.toContain(
+      creationRequestHash,
+    );
+    expect((await cache.list(first)).posts[0]).not.toHaveProperty(
+      "creationKey",
+    );
   });
 
   it("invalidar muda a versão: a leitura seguinte vê o estado novo", async () => {

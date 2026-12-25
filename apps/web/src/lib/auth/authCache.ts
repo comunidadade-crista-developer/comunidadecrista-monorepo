@@ -1,8 +1,8 @@
-import { UserPublic as UserPublicSchema } from '@comunidade/shared';
+import { UserPublic as UserPublicSchema } from "@comunidade/shared";
 
 type UserPublic = ReturnType<typeof UserPublicSchema.parse>;
 
-const KEY = 'cc:user';
+const KEY = "cc:user";
 
 export const authCache = {
   get(): UserPublic | null {

@@ -6,7 +6,9 @@ import { exportJWK, generateKeyPair } from "jose";
 const databaseUrl =
   "postgres://comunidade_e2e:comunidade_e2e@127.0.0.1:5433/comunidade_e2e";
 Object.assign(process.env, {
-  DOTENV_CONFIG_PATH: fileURLToPath(new URL("../test/test.env", import.meta.url)),
+  DOTENV_CONFIG_PATH: fileURLToPath(
+    new URL("../test/test.env", import.meta.url),
+  ),
   // Manter os workers activos como na API de desenvolvimento.
   NODE_ENV: "development",
   DATABASE_URL: databaseUrl,
@@ -39,10 +41,14 @@ const { runMigrations } = await import("../src/db/migrate.js");
 await runMigrations(databaseUrl);
 
 // O seed existente valida o JSON e invalida a cache dos ensinamentos.
-const seed = spawnSync(process.execPath, ["--import", "tsx", "src/db/seed.ts"], {
-  stdio: "inherit",
-  env: process.env,
-});
+const seed = spawnSync(
+  process.execPath,
+  ["--import", "tsx", "src/db/seed.ts"],
+  {
+    stdio: "inherit",
+    env: process.env,
+  },
+);
 if (seed.error || seed.status !== 0) {
   throw new Error("Seed E2E falhou. Verifica pnpm docker:test:up.");
 }

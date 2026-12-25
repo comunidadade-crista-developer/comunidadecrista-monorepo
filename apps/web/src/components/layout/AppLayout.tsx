@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
-import { useSidebar } from '@/lib/hooks/useSidebar';
-import { ComposerSheet } from '@/components/compose/ComposerSheet';
-import { Header } from './Header';
-import { Navbar } from './Navbar';
-import { Sidebar } from './Sidebar';
-import { cn } from '@/lib/utils/cn';
+import type { ReactNode } from "react";
+import { useSidebar } from "@/lib/hooks/useSidebar";
+import { ComposerSheet } from "@/components/compose/ComposerSheet";
+import { Header } from "./Header";
+import { Navbar } from "./Navbar";
+import { Sidebar } from "./Sidebar";
+import { cn } from "@/lib/utils/cn";
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const { collapsed } = useSidebar();
@@ -14,8 +14,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <Sidebar />
       <div
         className={cn(
-          'lg:pl-[var(--sidebar-w-collapsed)] transition-[padding-left] duration-200',
-          !collapsed && 'lg:pl-[var(--sidebar-w-expanded)]',
+          "lg:pl-[var(--sidebar-w-collapsed)] transition-[padding-left] duration-200",
+          !collapsed && "lg:pl-[var(--sidebar-w-expanded)]",
         )}
       >
         <Header />

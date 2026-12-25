@@ -1,32 +1,32 @@
-import { useAuthStore } from '@/lib/stores/authStore';
-import type { Post } from '@/lib/api/posts';
-import { Avatar } from '../Avatar';
-import { Badge } from '../Badge';
-import { Card } from '../Card';
-import { LikeButton } from './LikeButton';
-import { PostMenu } from './PostMenu';
-import { ShareButton } from './ShareButton';
+import { useAuthStore } from "@/lib/stores/authStore";
+import type { Post } from "@/lib/api/posts";
+import { Avatar } from "../Avatar";
+import { Badge } from "../Badge";
+import { Card } from "../Card";
+import { LikeButton } from "./LikeButton";
+import { PostMenu } from "./PostMenu";
+import { ShareButton } from "./ShareButton";
 
 const STATUS_LABEL: Record<
   string,
-  { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }
+  { label: string; tone: "success" | "warning" | "danger" | "neutral" }
 > = {
-  published: { label: 'Publicado', tone: 'success' },
-  pending_review: { label: 'Em revisão', tone: 'warning' },
-  rejected: { label: 'Rejeitado', tone: 'danger' },
-  hidden: { label: 'Oculto', tone: 'neutral' },
+  published: { label: "Publicado", tone: "success" },
+  pending_review: { label: "Em revisão", tone: "warning" },
+  rejected: { label: "Rejeitado", tone: "danger" },
+  hidden: { label: "Oculto", tone: "neutral" },
 };
 
 function formatRelative(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
-  if (min < 1) return 'agora';
+  if (min < 1) return "agora";
   if (min < 60) return `há ${min} min`;
   const h = Math.floor(min / 60);
   if (h < 24) return `há ${h} h`;
   const d = Math.floor(h / 24);
   if (d < 30) return `há ${d} d`;
-  return new Date(iso).toLocaleDateString('pt-PT');
+  return new Date(iso).toLocaleDateString("pt-PT");
 }
 
 export interface PostCardProps {
@@ -47,8 +47,13 @@ export function PostCard({
   onDelete,
 }: PostCardProps) {
   const status = STATUS_LABEL[post.status];
-  const ownName = useAuthStore((state) => state.status === 'authenticated' ? state.user?.username : undefined);
-  const authorName = (!readOnly && post.isMine ? ownName : undefined) ?? post.author?.username ?? '[removido]';
+  const ownName = useAuthStore((state) =>
+    state.status === "authenticated" ? state.user?.username : undefined,
+  );
+  const authorName =
+    (!readOnly && post.isMine ? ownName : undefined) ??
+    post.author?.username ??
+    "[removido]";
 
   return (
     <Card className="flex flex-col gap-3" data-testid="post-card">
@@ -59,7 +64,9 @@ export function PostCard({
             <span className="font-medium text-[length:var(--fs-sm)] truncate">
               {authorName}
             </span>
-            {showStatus && status && <Badge tone={status.tone}>{status.label}</Badge>}
+            {showStatus && status && (
+              <Badge tone={status.tone}>{status.label}</Badge>
+            )}
           </div>
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
             {formatRelative(post.createdAt)}
@@ -69,26 +76,30 @@ export function PostCard({
       </header>
 
       <div>
-        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">{post.title}</h3>
+        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">
+          {post.title}
+        </h3>
         <p className="text-[length:var(--fs-sm)] leading-relaxed whitespace-pre-wrap">
           {post.content}
         </p>
       </div>
 
-      {management && post.isMine && post.status === 'rejected' && (
+      {management && post.isMine && post.status === "rejected" && (
         <p className="text-sm text-[color:var(--color-text-muted)]">
-          Motivo da moderação: {post.moderationReason ?? 'Não disponível.'}
+          Motivo da moderação: {post.moderationReason ?? "Não disponível."}
         </p>
       )}
       {!readOnly && (
         <footer className="flex items-center pt-2 border-t border-[color:var(--color-border)]">
           <LikeButton
-            disabled={post.status !== 'published'}
+            disabled={post.status !== "published"}
             isLiked={post.isLiked}
             count={post.likesCount}
             onToggle={() => onLike?.()}
           />
-          {post.status === 'published' && <ShareButton target={{ post: post.id }} />}
+          {post.status === "published" && (
+            <ShareButton target={{ post: post.id }} />
+          )}
         </footer>
       )}
     </Card>

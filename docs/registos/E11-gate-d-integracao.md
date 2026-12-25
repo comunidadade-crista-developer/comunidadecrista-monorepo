@@ -1,6 +1,6 @@
 # Gate E11.D — integração funcional
 
-**Estado:** testes preparados, execução local pendente. Baseline E11.C validada em 24/12/2026: 757/757 API, 71/71 E2E (828 testes). Sem alterações de produção nesta intervenção.
+**Estado:** validada localmente em 25/12/2026. Baseline E11.C validada em 24/12/2026: 757/757 API, 71/71 E2E (828 testes). Sem alterações de produção nesta intervenção.
 
 ## Revisão estática
 
@@ -27,3 +27,7 @@ O ambiente de preparação não tem pnpm, Docker ou dependências instaladas. Tr
 ### Correcção da comparação textual
 
 Primeira execução comunicada: 1/2. O cenário de integração público/privado passou; o cenário de paginação confirmou o erro 503 e a conservação de um cartão, mas falhou ao comparar `innerText()` com `toHaveText()` (por omissão, `textContent`). Os textos observados diferiam apenas nos espaços entre elementos. A asserção passa a usar `useInnerText: true`, mantendo a comparação do texto completo e as restantes verificações, incluindo o mesmo cursor. Não se altera produção nem timeout. A recuperação do cursor e a suite integral ainda requerem execução local.
+
+## Fecho local — 25/12/2026
+
+Após o fix textual: 1/1 isolado (1,1 min), 2/2 integração (48,1 s), 6/6 repetidos (1,0 min), 17/17 específicos (1,3 min), 28/28 transversais (4,2 min), 73/73 integral (7,0 min). 127 execuções acumuladas, não testes distintos. API inalterada: 757/757. Baseline 830. CI remota e Preview não confirmados.

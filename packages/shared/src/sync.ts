@@ -120,7 +120,10 @@ export const SyncOpResult = z.union([
   LikeResponse,
   ReportResponse.extend({ viewerReportStatus: ViewerReportStatus.optional() }),
   z.object({ deleted: z.literal(true) }),
-  z.object({ withdrawn: z.literal(true), viewerReportStatus: ViewerReportStatus.optional() }),
+  z.object({
+    withdrawn: z.literal(true),
+    viewerReportStatus: ViewerReportStatus.optional(),
+  }),
 ]);
 export type SyncOpResult = z.infer<typeof SyncOpResult>;
 

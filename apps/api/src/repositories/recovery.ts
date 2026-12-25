@@ -78,8 +78,11 @@ export function recoveryRepo(db: Database) {
       return db.transaction(async (tx) => {
         if (!(await consumeSession(tx, args.session)))
           return "replayed" as const;
-        await tx.select({ id: users.id }).from(users)
-          .where(eq(users.id, args.userId)).for("update");
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, args.userId))
+          .for("update");
         await tx
           .insert(pendingPasswordResets)
           .values({
@@ -122,15 +125,23 @@ export function recoveryRepo(db: Database) {
       recoveryCodeHash: string;
     }): Promise<boolean> {
       return db.transaction(async (tx) => {
-        await tx.select({ id: users.id }).from(users)
-          .where(eq(users.id, args.userId)).for("update");
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, args.userId))
+          .for("update");
         const [pending] = await tx
           .select()
           .from(pendingPasswordResets)
           .where(eq(pendingPasswordResets.userId, args.userId))
           .for("update")
           .limit(1);
-        if (!pending || pending.passwordHash !== args.expectedPasswordHash || pending.effectiveAt > new Date()) return false;
+        if (
+          !pending ||
+          pending.passwordHash !== args.expectedPasswordHash ||
+          pending.effectiveAt > new Date()
+        )
+          return false;
 
         await tx
           .update(users)

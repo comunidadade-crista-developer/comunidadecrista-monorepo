@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
-import { fetchCard } from '@/lib/api/cards';
-import { readCachedCard } from '@/lib/db/cacheSync';
+import { useQuery } from "@tanstack/react-query";
+import { fetchCard } from "@/lib/api/cards";
+import { readCachedCard } from "@/lib/db/cacheSync";
 
-export const cardQueryKey = (slug: string) => ['card', slug] as const;
+export const cardQueryKey = (slug: string) => ["card", slug] as const;
 
 export function useCard(slug: string) {
   return useQuery({

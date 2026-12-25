@@ -199,22 +199,59 @@ export function adminRepo(db: Executor) {
     async listReportGroupsPage(args: AdminReportGroupsQuery) {
       const cur = readCursor(args.cursor, "admin_report_groups");
       const conds: SQL[] = [];
-      if (cur) conds.push(sql`(${posts.createdAt}, ${posts.id}) < (${cur.t}::timestamptz, ${cur.id}::uuid)`);
-      const matching = args.status === "all" ? count() : sql<number>`count(*) filter (where ${reports.status} = ${args.status})`.mapWith(Number);
-      const openCategory = (category: ReportCategory) => sql<number>`count(*) filter (where ${reports.status} = 'open' and ${reports.category} = ${category})`.mapWith(Number);
-      const rows = await db.select({
-        postId: posts.id, postTitle: posts.title, postStatus: posts.status,
-        deletedAt: posts.deletedAt, authorId: posts.authorId, createdAt: posts.createdAt,
-        ts: exactTs(posts.createdAt), total: count(), matching,
-        open: sql<number>`count(*) filter (where ${reports.status} = 'open')`.mapWith(Number),
-        spam: openCategory("spam"), off_topic: openCategory("off_topic"),
-        offensive: openCategory("offensive"), doctrine: openCategory("doctrine"), other: openCategory("other"),
-      }).from(posts).innerJoin(reports, eq(reports.postId, posts.id))
+      if (cur)
+        conds.push(
+          sql`(${posts.createdAt}, ${posts.id}) < (${cur.t}::timestamptz, ${cur.id}::uuid)`,
+        );
+      const matching =
+        args.status === "all"
+          ? count()
+          : sql<number>`count(*) filter (where ${reports.status} = ${args.status})`.mapWith(
+              Number,
+            );
+      const openCategory = (category: ReportCategory) =>
+        sql<number>`count(*) filter (where ${reports.status} = 'open' and ${reports.category} = ${category})`.mapWith(
+          Number,
+        );
+      const rows = await db
+        .select({
+          postId: posts.id,
+          postTitle: posts.title,
+          postStatus: posts.status,
+          deletedAt: posts.deletedAt,
+          authorId: posts.authorId,
+          createdAt: posts.createdAt,
+          ts: exactTs(posts.createdAt),
+          total: count(),
+          matching,
+          open: sql<number>`count(*) filter (where ${reports.status} = 'open')`.mapWith(
+            Number,
+          ),
+          spam: openCategory("spam"),
+          off_topic: openCategory("off_topic"),
+          offensive: openCategory("offensive"),
+          doctrine: openCategory("doctrine"),
+          other: openCategory("other"),
+        })
+        .from(posts)
+        .innerJoin(reports, eq(reports.postId, posts.id))
         .where(and(...conds))
-        .groupBy(posts.id, posts.title, posts.status, posts.deletedAt, posts.authorId, posts.createdAt)
+        .groupBy(
+          posts.id,
+          posts.title,
+          posts.status,
+          posts.deletedAt,
+          posts.authorId,
+          posts.createdAt,
+        )
         .having(sql`${matching} > 0`)
-        .orderBy(desc(posts.createdAt), desc(posts.id)).limit(args.limit + 1);
-      return toPage(rows.map(row => ({ row, ts: row.ts, id: row.postId })), args.limit, "admin_report_groups");
+        .orderBy(desc(posts.createdAt), desc(posts.id))
+        .limit(args.limit + 1);
+      return toPage(
+        rows.map((row) => ({ row, ts: row.ts, id: row.postId })),
+        args.limit,
+        "admin_report_groups",
+      );
     },
 
     async listLogPage(args: {

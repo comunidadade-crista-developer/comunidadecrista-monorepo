@@ -96,7 +96,10 @@ export async function adminRoutes(
     async (request, reply) => {
       const rl = await limiters.checkAdminRead(request.user!.id);
       if (!rl.allowed) return tooMany(reply, rl);
-      return reply.header("Cache-Control", "no-store").code(204).send(undefined);
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(204)
+        .send(undefined);
     },
   );
 
@@ -181,7 +184,13 @@ export async function adminRoutes(
 
   f.get(
     "/admin/reports/groups",
-    { preValidation: adminPre, schema: { querystring: AdminReportGroupsQuery, response: { 200: AdminReportGroupsResponse, ...ReadErrors } } },
+    {
+      preValidation: adminPre,
+      schema: {
+        querystring: AdminReportGroupsQuery,
+        response: { 200: AdminReportGroupsResponse, ...ReadErrors },
+      },
+    },
     async (request, reply) => {
       const rl = await limiters.checkAdminRead(request.user!.id);
       if (!rl.allowed) return tooMany(reply, rl);

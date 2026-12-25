@@ -1,7 +1,7 @@
-import { Link } from '@tanstack/react-router';
-import { ArrowLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { APP_NAME, CONTACT_EMAIL } from '@/lib/constants';
+import { Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
+import type { ReactNode } from "react";
+import { APP_NAME, CONTACT_EMAIL } from "@/lib/constants";
 
 export interface LegalLayoutProps {
   title: string;
@@ -10,12 +10,17 @@ export interface LegalLayoutProps {
   children: ReactNode;
 }
 
-export function LegalLayout({ title, subtitle, lastUpdated, children }: LegalLayoutProps) {
+export function LegalLayout({
+  title,
+  subtitle,
+  lastUpdated,
+  children,
+}: LegalLayoutProps) {
   return (
     <div className="min-h-screen bg-[color:var(--color-bg)]">
       <header
         className="sticky top-0 z-30 flex items-center gap-3 h-[var(--header-h)] px-4 border-b border-[color:var(--color-border)] bg-[color:var(--color-surface)]/95 backdrop-blur"
-        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <Link
           to="/home"
@@ -24,7 +29,9 @@ export function LegalLayout({ title, subtitle, lastUpdated, children }: LegalLay
         >
           <ArrowLeft size={18} aria-hidden />
         </Link>
-        <span className="font-medium text-[length:var(--fs-base)] truncate">{APP_NAME}</span>
+        <span className="font-medium text-[length:var(--fs-base)] truncate">
+          {APP_NAME}
+        </span>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 py-8">
@@ -53,7 +60,10 @@ export function LegalLayout({ title, subtitle, lastUpdated, children }: LegalLay
 
       <footer className="border-t border-[color:var(--color-border)] mt-8">
         <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-3 text-[length:var(--fs-sm)]">
-          <nav className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Navegação legal">
+          <nav
+            className="flex flex-wrap gap-x-4 gap-y-2"
+            aria-label="Navegação legal"
+          >
             <Link to="/terms">Termos</Link>
             <Link to="/privacy">Privacidade</Link>
             <Link to="/about">Sobre</Link>

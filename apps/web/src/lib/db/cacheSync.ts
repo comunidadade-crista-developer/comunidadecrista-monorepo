@@ -1,6 +1,6 @@
-import type { GospelCard } from '../api/cards';
-import type { Post } from '../api/posts';
-import { db } from './dexie';
+import type { GospelCard } from "../api/cards";
+import type { Post } from "../api/posts";
+import { db } from "./dexie";
 
 export async function cacheCards(cards: GospelCard[]): Promise<void> {
   if (cards.length === 0) return;
@@ -9,7 +9,7 @@ export async function cacheCards(cards: GospelCard[]): Promise<void> {
 }
 
 export async function readCachedCards(): Promise<GospelCard[]> {
-  const rows = await db.cards.orderBy('orderIndex').toArray();
+  const rows = await db.cards.orderBy("orderIndex").toArray();
   return rows.map(({ cachedAt: _c, ...rest }) => rest);
 }
 
@@ -31,7 +31,7 @@ export interface FeedKeyParams {
 
 export function feedKey(params: FeedKeyParams): string {
   return JSON.stringify([
-    'feed-v5',
+    "feed-v5",
     params.ownerId,
     params.filter,
     params.category ?? null,
@@ -47,13 +47,25 @@ export async function cacheFeed(
   nextCursor: string | null,
   total?: number,
 ): Promise<void> {
-  await db.feeds.put({ key, posts, nextCursor, ...(total === undefined ? {} : { total }), cachedAt: Date.now() });
+  await db.feeds.put({
+    key,
+    posts,
+    nextCursor,
+    ...(total === undefined ? {} : { total }),
+    cachedAt: Date.now(),
+  });
 }
 
-export async function readCachedFeed(
-  key: string,
-): Promise<{ posts: Post[]; nextCursor: string | null; total?: number } | null> {
+export async function readCachedFeed(key: string): Promise<{
+  posts: Post[];
+  nextCursor: string | null;
+  total?: number;
+} | null> {
   const row = await db.feeds.get(key);
   if (!row) return null;
-  return { posts: row.posts, nextCursor: row.nextCursor, ...(row.total === undefined ? {} : { total: row.total }) };
+  return {
+    posts: row.posts,
+    nextCursor: row.nextCursor,
+    ...(row.total === undefined ? {} : { total: row.total }),
+  };
 }

@@ -228,23 +228,42 @@ describe("getAdminPostDetail", () => {
 });
 
 describe("Gate E11.6 — autorização transaccional", () => {
-  it.each(["demoted", "deletion"] as const)("recusa decisão após perda de autorização: %s", async (change) => {
-    const db = await getTestDb();
-    const actor = await makeUser({ role: "admin" });
-    const author = await makeUser();
-    const post = await makePost(author.id, { status: "pending_review" });
-    const report = await makeReport(post.id, (await makeUser()).id);
-    // Simular autorização anterior do middleware, seguida de alteração da conta.
-    await db.update(users).set(change === "demoted" ? { role: "user" } : { deletionRequestedAt: new Date() }).where(eq(users.id, actor.id));
-    const refused = { ok: false, error: { code: "forbidden", status: 403 } };
-    expect(await approvePost(db, actor.id, post.id, {})).toEqual(refused);
-    expect(await rejectPost(db, actor.id, post.id, { reason: "Motivo de teste válido" })).toEqual(refused);
-    expect((await postsRepo(db).findById(post.id))?.status).toBe("pending_review");
-    const [after] = await db.select().from(reports).where(eq(reports.id, report.id));
-    expect(after?.status).toBe("open");
-    expect(await moderationLogRepo(db).listByPost(post.id)).toHaveLength(0);
-    expect(await db.select().from(outbox)).toHaveLength(0);
-  });
+  it.each(["demoted", "deletion"] as const)(
+    "recusa decisão após perda de autorização: %s",
+    async (change) => {
+      const db = await getTestDb();
+      const actor = await makeUser({ role: "admin" });
+      const author = await makeUser();
+      const post = await makePost(author.id, { status: "pending_review" });
+      const report = await makeReport(post.id, (await makeUser()).id);
+      // Simular autorização anterior do middleware, seguida de alteração da conta.
+      await db
+        .update(users)
+        .set(
+          change === "demoted"
+            ? { role: "user" }
+            : { deletionRequestedAt: new Date() },
+        )
+        .where(eq(users.id, actor.id));
+      const refused = { ok: false, error: { code: "forbidden", status: 403 } };
+      expect(await approvePost(db, actor.id, post.id, {})).toEqual(refused);
+      expect(
+        await rejectPost(db, actor.id, post.id, {
+          reason: "Motivo de teste válido",
+        }),
+      ).toEqual(refused);
+      expect((await postsRepo(db).findById(post.id))?.status).toBe(
+        "pending_review",
+      );
+      const [after] = await db
+        .select()
+        .from(reports)
+        .where(eq(reports.id, report.id));
+      expect(after?.status).toBe("open");
+      expect(await moderationLogRepo(db).listByPost(post.id)).toHaveLength(0);
+      expect(await db.select().from(outbox)).toHaveLength(0);
+    },
+  );
 });
 
 describe("approvePost", () => {

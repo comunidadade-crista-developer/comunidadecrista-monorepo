@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from "react";
 
-const STORAGE_KEY = 'cc:sidebar-collapsed';
+const STORAGE_KEY = "cc:sidebar-collapsed";
 
 export function useSidebar() {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
+    if (typeof window === "undefined") return true;
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored !== 'false';
+    return stored !== "false";
   });
 
   useEffect(() => {

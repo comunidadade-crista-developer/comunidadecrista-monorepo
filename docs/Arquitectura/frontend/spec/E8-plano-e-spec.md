@@ -2,12 +2,12 @@
 
 ## Âmbito do E8 — 4 sub-entregas
 
-| Sub-entrega | Conteúdo | Ficheiros |
-|---|---|---|
-| **E8a** | Páginas legais (Termos, Privacidade, Sobre, Contribuir refinado) + `LegalLayout` + links | ~8 |
-| **E8b** | `useAuth` (Zustand) + `authService` + interceptor de refresh + secure storage | ~6 |
-| **E8c** | Splash real + Login + Registo + Recovery code + Recuperação (2 fluxos) | ~8 |
-| **E8d** | Intro video (bundled) + Playwright (3 fluxos) | ~5 |
+| Sub-entrega | Conteúdo                                                                                 | Ficheiros |
+| ----------- | ---------------------------------------------------------------------------------------- | --------- |
+| **E8a**     | Páginas legais (Termos, Privacidade, Sobre, Contribuir refinado) + `LegalLayout` + links | ~8        |
+| **E8b**     | `useAuth` (Zustand) + `authService` + interceptor de refresh + secure storage            | ~6        |
+| **E8c**     | Splash real + Login + Registo + Recovery code + Recuperação (2 fluxos)                   | ~8        |
+| **E8d**     | Intro video (bundled) + Playwright (3 fluxos)                                            | ~5        |
 
 **Ordem**: E8a primeiro (desbloqueia o checkbox "aceito os termos" no registo, que é E8c). Depois E8b → E8c → E8d.
 
@@ -204,6 +204,7 @@ Por Gekko Dreamers
 ## 5. Contribuir — refinar o stub actual
 
 Manter a estrutura do wireframe (Contribuição Técnica, Não-Técnica, Sugestões, Financeira), mas:
+
 - Acordeões todos fechados por defeito
 - Link para GitHub no topo
 - Email de sugestões/bugs
@@ -221,6 +222,7 @@ Tu estás em Moçambique. O projeto usa PT-PT e o público-alvo é português. D
 - **B) Moçambique**: "Lei aplicável: Moçambique". Alinha com a residência do operador.
 
 **Recomendação**: **A** (Portugal), porque:
+
 - O público é PT-PT
 - O RGPD é a referência global
 - Para litígio, um utilizador em PT aceita jurisdição PT
@@ -238,22 +240,23 @@ Qual? Vou usar `contacto@comunidade-crista.org` como placeholder até me dares o
 **4. Checkbox de aceitação no registo**
 
 Obrigatório, com link para os termos e privacidade. Duas opções:
-- **A) Checkbox única**: *"Aceito os [Termos] e a [Política de Privacidade]"*
+
+- **A) Checkbox única**: _"Aceito os [Termos] e a [Política de Privacidade]"_
 - **B) Duas checkboxes**: uma para termos, uma para privacidade
 
 **Recomendação**: **A** (única). É o padrão moderno e a UE aceita.
 
 **5. Idade mínima**
 
-13 anos (definido). No registo, checkbox adicional *"Confirmo que tenho pelo menos 13 anos"* ou nota no formulário? Recomendo **nota** (sem checkbox) — o utilizador que não tem não pode alegar que não sabia.
+13 anos (definido). No registo, checkbox adicional _"Confirmo que tenho pelo menos 13 anos"_ ou nota no formulário? Recomendo **nota** (sem checkbox) — o utilizador que não tem não pode alegar que não sabia.
 
 **6. Termos de uso do conteúdo**
 
-A cláusula actual (*"Mantém a autoria. Concede-nos licença para mostrar, armazenar e distribuir dentro da aplicação"*) é a canónica para redes sociais. Não permite uso fora da plataforma (não vendemos dados, não treinamos IA). Confirmas?
+A cláusula actual (_"Mantém a autoria. Concede-nos licença para mostrar, armazenar e distribuir dentro da aplicação"_) é a canónica para redes sociais. Não permite uso fora da plataforma (não vendemos dados, não treinamos IA). Confirmas?
 
 **7. Publicidade**
 
-Declarar explicitamente *"Sem publicidade"* nos Termos e Sobre? Recomendo **sim** — é parte do ADN do projeto e um ponto diferenciador claro.
+Declarar explicitamente _"Sem publicidade"_ nos Termos e Sobre? Recomendo **sim** — é parte do ADN do projeto e um ponto diferenciador claro.
 
 ---
 
@@ -262,6 +265,7 @@ Declarar explicitamente *"Sem publicidade"* nos Termos e Sobre? Recomendo **sim*
 Já esboçada no plano original. Resumo:
 
 **E8b — Auth core**
+
 - `useAuth` com Zustand:
   ```ts
   {
@@ -287,6 +291,7 @@ Já esboçada no plano original. Resumo:
 - Guard de rotas: componente `<RequireAuth>` que redireciona para `/login` se `status === 'unauthenticated'`
 
 **E8c — Auth UI**
+
 - Splash: verifica auth em background, após 1.5s → `/home` (se auth) ou `/login`
 - Login (já tens stub, substituir)
 - Registo (novo): username, password, confirmação, 3 perguntas, **checkbox de termos**, nota de idade
@@ -299,6 +304,7 @@ Já esboçada no plano original. Resumo:
   - Ecrã 4: novo recovery code
 
 **E8d — Intro + Tests**
+
 - `<IntroVideo>` bundled (placeholder MP4 pequeno até teres o teu)
 - Marcador `localStorage.cc:introSeen`
 - Playwright: registo → recovery code → home; login; recovery por código

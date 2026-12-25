@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 export function ContributionAccordion({
   title,
   children,
@@ -8,11 +8,11 @@ export function ContributionAccordion({
   children: ReactNode;
 }) {
   return (
-    <details
-      className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]"
-    >
+    <details className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]">
       <summary className="cursor-pointer list-none min-h-11 px-4 py-3 flex items-center justify-between gap-2">
-        <span className="font-semibold text-[length:var(--fs-base)]">{title}</span>
+        <span className="font-semibold text-[length:var(--fs-base)]">
+          {title}
+        </span>
         <ChevronDown
           size={18}
           className="shrink-0 transition-transform group-open:rotate-180"

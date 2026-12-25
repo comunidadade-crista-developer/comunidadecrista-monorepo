@@ -1,55 +1,73 @@
-import { AlertTriangle, Loader2, Moon, RefreshCw, Sun, WifiOff } from 'lucide-react';
-import { useSyncStatus } from '@/lib/hooks/useSyncStatus';
-import { useTheme } from '@/lib/hooks/useTheme';
-import { Tooltip } from '../Tooltip';
-import { cn } from '@/lib/utils/cn';
+import {
+  AlertTriangle,
+  Loader2,
+  Moon,
+  RefreshCw,
+  Sun,
+  WifiOff,
+} from "lucide-react";
+import { useSyncStatus } from "@/lib/hooks/useSyncStatus";
+import { useTheme } from "@/lib/hooks/useTheme";
+import { Tooltip } from "../Tooltip";
+import { cn } from "@/lib/utils/cn";
 
 export function StatusIndicator() {
   const { status, pendingCount, failedCount, lastError } = useSyncStatus();
   const { theme, toggle } = useTheme();
 
-  if (status === 'online' && pendingCount === 0) {
+  if (status === "online" && pendingCount === 0) {
     return (
-      <Tooltip content={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}>
+      <Tooltip content={theme === "dark" ? "Modo claro" : "Modo escuro"}>
         <button
           onClick={toggle}
-          aria-label={theme === 'dark' ? 'Activar modo claro' : 'Activar modo escuro'}
+          aria-label={
+            theme === "dark" ? "Activar modo claro" : "Activar modo escuro"
+          }
           className="inline-flex items-center justify-center w-9 h-9 rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)]"
         >
-          {theme === 'dark' ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
+          {theme === "dark" ? (
+            <Sun size={18} aria-hidden />
+          ) : (
+            <Moon size={18} aria-hidden />
+          )}
         </button>
       </Tooltip>
     );
   }
 
-  const isSyncing = status === 'syncing';
-  const isOffline = status === 'offline';
-  const hasFailed = status === 'sync_error' || failedCount > 0;
+  const isSyncing = status === "syncing";
+  const isOffline = status === "offline";
+  const hasFailed = status === "sync_error" || failedCount > 0;
 
   let icon = <Loader2 size={16} className="animate-spin" aria-hidden />;
-  let label = 'A sincronizar';
-  let toneClass = 'text-[color:var(--color-info)]';
+  let label = "A sincronizar";
+  let toneClass = "text-[color:var(--color-info)]";
 
   if (isOffline) {
     icon = <WifiOff size={16} aria-hidden />;
-    label = pendingCount > 0 ? `${pendingCount} offline` : 'Offline';
-    toneClass = 'text-[color:var(--color-warning)]';
+    label = pendingCount > 0 ? `${pendingCount} offline` : "Offline";
+    toneClass = "text-[color:var(--color-warning)]";
   } else if (hasFailed) {
     icon = <AlertTriangle size={16} aria-hidden />;
-    label = failedCount > 0 ? `${failedCount} falharam` : 'Erro de sincronização';
-    toneClass = 'text-[color:var(--color-danger)]';
+    label =
+      failedCount > 0 ? `${failedCount} falharam` : "Erro de sincronização";
+    toneClass = "text-[color:var(--color-danger)]";
   } else if (isSyncing) {
-    label = pendingCount > 0 ? `A sincronizar (${pendingCount})` : 'A sincronizar';
+    label =
+      pendingCount > 0 ? `A sincronizar (${pendingCount})` : "A sincronizar";
   } else if (pendingCount > 0) {
     icon = <RefreshCw size={16} aria-hidden />;
     label = `${pendingCount} pendentes`;
-    toneClass = 'text-[color:var(--color-text-muted)]';
+    toneClass = "text-[color:var(--color-text-muted)]";
   }
 
   return (
     <div
-      className={cn('inline-flex items-center gap-1.5 px-2 h-9 text-[length:var(--fs-xs)]', toneClass)}
-      title={hasFailed && !isOffline ? lastError ?? label : label}
+      className={cn(
+        "inline-flex items-center gap-1.5 px-2 h-9 text-[length:var(--fs-xs)]",
+        toneClass,
+      )}
+      title={hasFailed && !isOffline ? (lastError ?? label) : label}
       role="status"
       aria-live="polite"
     >

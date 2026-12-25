@@ -1,6 +1,6 @@
-import type { LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Card } from '../Card';
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { Card } from "../Card";
 
 export interface SectionCardProps {
   title: string;
@@ -10,13 +10,27 @@ export interface SectionCardProps {
   icon?: LucideIcon;
 }
 
-export function SectionCard({ title, subtitle, description, cta, icon: Icon }: SectionCardProps) {
+export function SectionCard({
+  title,
+  subtitle,
+  description,
+  cta,
+  icon: Icon,
+}: SectionCardProps) {
   return (
     <Card className="flex flex-col gap-3 text-center items-center">
       <div className="flex flex-col items-center gap-1">
         <div className="flex items-center gap-2">
-          {Icon && <Icon size={20} className="text-[color:var(--color-primary)]" aria-hidden />}
-          <h2 className="font-serif text-[length:var(--fs-xl)] font-semibold">{title}</h2>
+          {Icon && (
+            <Icon
+              size={20}
+              className="text-[color:var(--color-primary)]"
+              aria-hidden
+            />
+          )}
+          <h2 className="font-serif text-[length:var(--fs-xl)] font-semibold">
+            {title}
+          </h2>
         </div>
         {subtitle && (
           <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
@@ -24,7 +38,9 @@ export function SectionCard({ title, subtitle, description, cta, icon: Icon }: S
           </p>
         )}
       </div>
-      <p className="text-[length:var(--fs-sm)] leading-relaxed max-w-[26rem]">{description}</p>
+      <p className="text-[length:var(--fs-sm)] leading-relaxed max-w-[26rem]">
+        {description}
+      </p>
       {cta}
     </Card>
   );

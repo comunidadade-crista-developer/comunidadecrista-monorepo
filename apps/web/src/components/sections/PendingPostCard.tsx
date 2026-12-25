@@ -1,11 +1,11 @@
-import { useAuthStore } from '@/lib/stores/authStore';
-import { AlertTriangle, Clock, X } from 'lucide-react';
-import { Badge } from '../Badge';
-import { Button } from '../Button';
-import { Card } from '../Card';
-import { Avatar } from '../Avatar';
-import type { Post } from '@/lib/api/posts';
-import type { OutboxStatus } from '@/lib/db/dexie';
+import { useAuthStore } from "@/lib/stores/authStore";
+import { AlertTriangle, Clock, X } from "lucide-react";
+import { Badge } from "../Badge";
+import { Button } from "../Button";
+import { Card } from "../Card";
+import { Avatar } from "../Avatar";
+import type { Post } from "@/lib/api/posts";
+import type { OutboxStatus } from "@/lib/db/dexie";
 
 export interface PendingPostCardProps {
   post: Post;
@@ -16,17 +16,17 @@ export interface PendingPostCardProps {
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
-  contains_link: 'Ligações externas não são permitidas.',
-  contains_contact: 'Emails e telefones não são permitidos.',
-  idempotency_key_conflict: 'Erro interno. Tenta novamente.',
-  not_found: 'Operação não encontrada.',
-  forbidden: 'Não tens permissão.',
-  internal: 'Erro no servidor. Tenta mais tarde.',
+  contains_link: "Ligações externas não são permitidas.",
+  contains_contact: "Emails e telefones não são permitidos.",
+  idempotency_key_conflict: "Erro interno. Tenta novamente.",
+  not_found: "Operação não encontrada.",
+  forbidden: "Não tens permissão.",
+  internal: "Erro no servidor. Tenta mais tarde.",
 };
 
 function errorMessage(code?: string, fallback?: string): string {
-  if (!code) return fallback ?? 'Não foi possível enviar.';
-  return ERROR_MESSAGES[code] ?? fallback ?? 'Não foi possível enviar.';
+  if (!code) return fallback ?? "Não foi possível enviar.";
+  return ERROR_MESSAGES[code] ?? fallback ?? "Não foi possível enviar.";
 }
 
 export function PendingPostCard({
@@ -36,25 +36,30 @@ export function PendingPostCard({
   onRetry,
   onDiscard,
 }: PendingPostCardProps) {
-  const ownName = useAuthStore((state) => state.status === 'authenticated' ? state.user?.username : undefined);
-  const authorName = (post.isMine ? ownName : undefined) ?? post.author?.username ?? '[removido]';
+  const ownName = useAuthStore((state) =>
+    state.status === "authenticated" ? state.user?.username : undefined,
+  );
+  const authorName =
+    (post.isMine ? ownName : undefined) ??
+    post.author?.username ??
+    "[removido]";
 
   let badge: React.ReactNode = null;
-  if (status === 'pending' || status === 'syncing') {
+  if (status === "pending" || status === "syncing") {
     badge = (
       <Badge tone="warning">
         <Clock size={12} aria-hidden />
         Aguardando envio
       </Badge>
     );
-  } else if (status === 'failed') {
+  } else if (status === "failed") {
     badge = (
       <Badge tone="danger">
         <AlertTriangle size={12} aria-hidden />
         Falhou
       </Badge>
     );
-  } else if (status === 'rejected') {
+  } else if (status === "rejected") {
     badge = (
       <Badge tone="danger">
         <X size={12} aria-hidden />
@@ -81,19 +86,21 @@ export function PendingPostCard({
       </header>
 
       <div>
-        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">{post.title}</h3>
+        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">
+          {post.title}
+        </h3>
         <p className="text-[length:var(--fs-sm)] leading-relaxed whitespace-pre-wrap">
           {post.content}
         </p>
       </div>
 
-      {(status === 'failed' || status === 'rejected') && (
+      {(status === "failed" || status === "rejected") && (
         <div className="flex flex-col gap-2 pt-2 border-t border-[color:var(--color-border)]">
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-danger)]">
             {errorMessage(error?.code, error?.message)}
           </p>
           <div className="flex gap-2">
-            {status === 'failed' && (
+            {status === "failed" && (
               <Button variant="secondary" size="sm" onClick={onRetry}>
                 Tentar novamente
               </Button>

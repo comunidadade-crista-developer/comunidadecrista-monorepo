@@ -124,7 +124,11 @@ async function resolveExistingKey(
   if (!post || post.authorId !== userId) return fail("not_found");
   return {
     ok: true,
-    data: { post: await presentOne(post, exec, userId), status: post.status, replayed: true },
+    data: {
+      post: await presentOne(post, exec, userId),
+      status: post.status,
+      replayed: true,
+    },
   };
 }
 
@@ -139,7 +143,10 @@ export async function createPostService(
       // Serializa criações da mesma conta (incluindo após expiração da reserva)
       // e coordena com o apagamento da conta, sem bloquear KEY SHARE das FKs.
       const [actor] = await tx
-        .select({ deletedAt: users.deletedAt, deletionRequestedAt: users.deletionRequestedAt })
+        .select({
+          deletedAt: users.deletedAt,
+          deletionRequestedAt: users.deletionRequestedAt,
+        })
         .from(users)
         .where(eq(users.id, userId))
         .for("no key update")
@@ -149,7 +156,10 @@ export async function createPostService(
       }
 
       const requestHash = hashCreateRequest(input);
-      const existing = await postsRepo(tx).findByCreationKey(userId, idempotencyKey);
+      const existing = await postsRepo(tx).findByCreationKey(
+        userId,
+        idempotencyKey,
+      );
       if (existing) {
         if (existing.creationRequestHash !== requestHash) {
           return fail("idempotency_key_conflict");

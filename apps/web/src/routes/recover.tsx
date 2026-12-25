@@ -1,30 +1,30 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useState, type FormEvent } from 'react';
-import type { RecoverResetResponse } from '@comunidade/shared';
-import { AuthLayout } from '@/components/layout/AuthLayout';
-import { PasswordField } from '@/components/auth/PasswordField';
-import { RecoveryCodeDisplay } from '@/components/auth/RecoveryCodeDisplay';
-import { Button } from '@/components/Button';
-import { Input } from '@/components/Input';
-import { ApiError } from '@/lib/api/client';
-import * as authApi from '@/lib/api/auth';
-import { useLoadingMessage } from '@/lib/hooks/useLoadingMessage';
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState, type FormEvent } from "react";
+import type { RecoverResetResponse } from "@comunidade/shared";
+import { AuthLayout } from "@/components/layout/AuthLayout";
+import { PasswordField } from "@/components/auth/PasswordField";
+import { RecoveryCodeDisplay } from "@/components/auth/RecoveryCodeDisplay";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { ApiError } from "@/lib/api/client";
+import * as authApi from "@/lib/api/auth";
+import { useLoadingMessage } from "@/lib/hooks/useLoadingMessage";
 
-export const Route = createFileRoute('/recover')({
+export const Route = createFileRoute("/recover")({
   component: RecoverPage,
 });
 
-type Step = 'identify' | 'verify' | 'reset' | 'done';
-type Mode = 'code' | 'questions';
+type Step = "identify" | "verify" | "reset" | "done";
+type Mode = "code" | "questions";
 
 function RecoverPage() {
-  const [step, setStep] = useState<Step>('identify');
-  const [username, setUsername] = useState('');
-  const [mode, setMode] = useState<Mode>('code');
+  const [step, setStep] = useState<Step>("identify");
+  const [username, setUsername] = useState("");
+  const [mode, setMode] = useState<Mode>("code");
   const [recoverySession, setRecoverySession] = useState<string | null>(null);
   const [result, setResult] = useState<RecoverResetResponse | null>(null);
 
-  if (step === 'identify') {
+  if (step === "identify") {
     return (
       <IdentifyStep
         initialUsername={username}
@@ -32,39 +32,39 @@ function RecoverPage() {
         onNext={(u, m) => {
           setUsername(u);
           setMode(m);
-          setStep('verify');
+          setStep("verify");
         }}
       />
     );
   }
 
-  if (step === 'verify') {
+  if (step === "verify") {
     return (
       <VerifyStep
         username={username}
         mode={mode}
-        onBack={() => setStep('identify')}
+        onBack={() => setStep("identify")}
         onSuccess={(session) => {
           setRecoverySession(session);
-          setStep('reset');
+          setStep("reset");
         }}
       />
     );
   }
 
-  if (step === 'reset' && recoverySession) {
+  if (step === "reset" && recoverySession) {
     return (
       <ResetStep
         recoverySession={recoverySession}
         onSuccess={(res) => {
           setResult(res);
-          setStep('done');
+          setStep("done");
         }}
       />
     );
   }
 
-  if (step === 'done' && result) {
+  if (step === "done" && result) {
     return <DoneStep result={result} />;
   }
 
@@ -87,7 +87,7 @@ function IdentifyStep({
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (username.trim().length < 3) {
-      setError('Indica o nome de utilizador.');
+      setError("Indica o nome de utilizador.");
       return;
     }
     setError(null);
@@ -123,27 +123,35 @@ function IdentifyStep({
           <label className="flex items-start gap-2 cursor-pointer">
             <input
               type="radio"
-              checked={mode === 'code'}
-              onChange={() => setMode('code')}
+              checked={mode === "code"}
+              onChange={() => setMode("code")}
               className="mt-1 accent-[color:var(--color-primary)]"
             />
             <span className="text-[length:var(--fs-sm)]">
-              Código de recuperação <span className="text-[color:var(--color-text-muted)]">(recomendado)</span>
+              Código de recuperação{" "}
+              <span className="text-[color:var(--color-text-muted)]">
+                (recomendado)
+              </span>
             </span>
           </label>
           <label className="flex items-start gap-2 cursor-pointer">
             <input
               type="radio"
-              checked={mode === 'questions'}
-              onChange={() => setMode('questions')}
+              checked={mode === "questions"}
+              onChange={() => setMode("questions")}
               className="mt-1 accent-[color:var(--color-primary)]"
             />
-            <span className="text-[length:var(--fs-sm)]">Perguntas de segurança</span>
+            <span className="text-[length:var(--fs-sm)]">
+              Perguntas de segurança
+            </span>
           </label>
         </fieldset>
 
         {error && (
-          <p role="alert" className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]">
+          <p
+            role="alert"
+            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+          >
             {error}
           </p>
         )}
@@ -160,7 +168,6 @@ function IdentifyStep({
   );
 }
 
-
 function VerifyStep({
   username,
   mode,
@@ -172,8 +179,8 @@ function VerifyStep({
   onBack: () => void;
   onSuccess: (recoverySession: string) => void;
 }) {
-  const [code, setCode] = useState('');
-  const [answers, setAnswers] = useState({ q1: '', q2: '', q3: '' });
+  const [code, setCode] = useState("");
+  const [answers, setAnswers] = useState({ q1: "", q2: "", q3: "" });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const loadingText = useLoadingMessage(submitting);
@@ -182,18 +189,22 @@ function VerifyStep({
     e.preventDefault();
     setError(null);
 
-    if (mode === 'code' && code.trim().length === 0) {
-      setError('Insere o código de recuperação.');
+    if (mode === "code" && code.trim().length === 0) {
+      setError("Insere o código de recuperação.");
       return;
     }
 
     setSubmitting(true);
     try {
       const res =
-        mode === 'code'
-          ? await authApi.recoverVerify({ mode: 'code', username, code: code.trim() })
+        mode === "code"
+          ? await authApi.recoverVerify({
+              mode: "code",
+              username,
+              code: code.trim(),
+            })
           : await authApi.recoverVerify({
-              mode: 'questions',
+              mode: "questions",
               username,
               answer1: answers.q1,
               answer2: answers.q2,
@@ -202,15 +213,15 @@ function VerifyStep({
       onSuccess(res.recoverySession);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'invalid_recovery') {
-          setError('Dados incorrectos.');
+        if (err.code === "invalid_recovery") {
+          setError("Dados incorrectos.");
         } else if (err.status === 429) {
-          setError('Demasiadas tentativas. Tenta novamente daqui a pouco.');
+          setError("Demasiadas tentativas. Tenta novamente daqui a pouco.");
         } else {
-          setError('Não foi possível validar.');
+          setError("Não foi possível validar.");
         }
       } else {
-        setError('Não foi possível contactar o servidor.');
+        setError("Não foi possível contactar o servidor.");
       }
     } finally {
       setSubmitting(false);
@@ -222,14 +233,16 @@ function VerifyStep({
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <header className="flex flex-col gap-1">
           <h2 className="font-serif text-[length:var(--fs-2xl)]">
-            {mode === 'code' ? 'Código de recuperação' : 'Perguntas de segurança'}
+            {mode === "code"
+              ? "Código de recuperação"
+              : "Perguntas de segurança"}
           </h2>
           <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
             Para <strong>{username}</strong>.
           </p>
         </header>
 
-        {mode === 'code' ? (
+        {mode === "code" ? (
           <Input
             label="Código de recuperação"
             placeholder="XXXX-XXXX-XXXX-XXXX"
@@ -244,7 +257,9 @@ function VerifyStep({
             <Input
               label="Cor favorita"
               value={answers.q1}
-              onChange={(e) => setAnswers((a) => ({ ...a, q1: e.target.value }))}
+              onChange={(e) =>
+                setAnswers((a) => ({ ...a, q1: e.target.value }))
+              }
               disabled={submitting}
               autoFocus
               required
@@ -253,14 +268,18 @@ function VerifyStep({
               label="Número favorito"
               inputMode="numeric"
               value={answers.q2}
-              onChange={(e) => setAnswers((a) => ({ ...a, q2: e.target.value }))}
+              onChange={(e) =>
+                setAnswers((a) => ({ ...a, q2: e.target.value }))
+              }
               disabled={submitting}
               required
             />
             <Input
               label="Nome da igreja"
               value={answers.q3}
-              onChange={(e) => setAnswers((a) => ({ ...a, q3: e.target.value }))}
+              onChange={(e) =>
+                setAnswers((a) => ({ ...a, q3: e.target.value }))
+              }
               disabled={submitting}
               required
             />
@@ -268,13 +287,16 @@ function VerifyStep({
         )}
 
         {error && (
-          <p role="alert" className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]">
+          <p
+            role="alert"
+            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+          >
             {error}
           </p>
         )}
 
         <Button type="submit" loading={submitting} fullWidth>
-          {submitting ? loadingText : 'Continuar'}
+          {submitting ? loadingText : "Continuar"}
         </Button>
 
         <button
@@ -299,8 +321,8 @@ function ResetStep({
   recoverySession: string;
   onSuccess: (result: RecoverResetResponse) => void;
 }) {
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const loadingText = useLoadingMessage(submitting);
@@ -310,11 +332,11 @@ function ResetStep({
     setError(null);
 
     if (newPassword.length < 8) {
-      setError('A palavra-passe tem de ter pelo menos 8 caracteres.');
+      setError("A palavra-passe tem de ter pelo menos 8 caracteres.");
       return;
     }
     if (newPassword !== confirmation) {
-      setError('As palavras-passe não coincidem.');
+      setError("As palavras-passe não coincidem.");
       return;
     }
 
@@ -328,13 +350,13 @@ function ResetStep({
       onSuccess(res);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'invalid_recovery_session') {
-          setError('A sessão de recuperação expirou. Recomeça o processo.');
+        if (err.code === "invalid_recovery_session") {
+          setError("A sessão de recuperação expirou. Recomeça o processo.");
         } else {
-          setError('Não foi possível aplicar a nova palavra-passe.');
+          setError("Não foi possível aplicar a nova palavra-passe.");
         }
       } else {
-        setError('Não foi possível contactar o servidor.');
+        setError("Não foi possível contactar o servidor.");
       }
     } finally {
       setSubmitting(false);
@@ -345,7 +367,9 @@ function ResetStep({
     <AuthLayout>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <header className="flex flex-col gap-1">
-          <h2 className="font-serif text-[length:var(--fs-2xl)]">Nova palavra-passe</h2>
+          <h2 className="font-serif text-[length:var(--fs-2xl)]">
+            Nova palavra-passe
+          </h2>
         </header>
 
         <PasswordField
@@ -368,13 +392,16 @@ function ResetStep({
         />
 
         {error && (
-          <p role="alert" className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]">
+          <p
+            role="alert"
+            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+          >
             {error}
           </p>
         )}
 
         <Button type="submit" loading={submitting} fullWidth>
-          {submitting ? loadingText : 'Aplicar'}
+          {submitting ? loadingText : "Aplicar"}
         </Button>
       </form>
     </AuthLayout>
@@ -384,12 +411,14 @@ function ResetStep({
 function DoneStep({ result }: { result: RecoverResetResponse }) {
   const navigate = useNavigate();
 
-  if (result.status === 'completed') {
+  if (result.status === "completed") {
     return (
       <AuthLayout>
         <div className="flex flex-col gap-4">
           <header className="text-center flex flex-col gap-1">
-            <h2 className="font-serif text-[length:var(--fs-2xl)]">Palavra-passe alterada</h2>
+            <h2 className="font-serif text-[length:var(--fs-2xl)]">
+              Palavra-passe alterada
+            </h2>
             <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
               O teu código de recuperação foi regenerado. Guarda-o.
             </p>
@@ -399,7 +428,7 @@ function DoneStep({ result }: { result: RecoverResetResponse }) {
             <RecoveryCodeDisplay
               code={result.recoveryCode}
               warning={result.recoveryCodeWarning}
-              onContinue={() => navigate({ to: '/login' })}
+              onContinue={() => navigate({ to: "/login" })}
             />
           )}
         </div>
@@ -408,38 +437,42 @@ function DoneStep({ result }: { result: RecoverResetResponse }) {
   }
 
   const effectiveAt = result.effectiveAt
-    ? new Date(result.effectiveAt).toLocaleString('pt-PT', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
+    ? new Date(result.effectiveAt).toLocaleString("pt-PT", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
       })
-    : '24 horas';
+    : "24 horas";
 
   return (
     <AuthLayout>
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h2 className="font-serif text-[length:var(--fs-2xl)]">Pedido registado</h2>
+          <h2 className="font-serif text-[length:var(--fs-2xl)]">
+            Pedido registado
+          </h2>
         </header>
 
         <div className="rounded-[var(--radius-md)] border border-[color:var(--color-warning)] bg-[color:var(--color-surface-2)] p-4 text-[length:var(--fs-sm)] flex flex-col gap-2">
           <p>
-            A tua nova palavra-passe será aplicada em <strong>{effectiveAt}</strong>.
+            A tua nova palavra-passe será aplicada em{" "}
+            <strong>{effectiveAt}</strong>.
           </p>
           <p>
-            Durante as próximas 24 horas podes cancelar este pedido fazendo login com a
-            palavra-passe actual. Se alguém tentou recuperar a tua conta sem autorização,
-            é isso que deves fazer.
+            Durante as próximas 24 horas podes cancelar este pedido fazendo
+            login com a palavra-passe actual. Se alguém tentou recuperar a tua
+            conta sem autorização, é isso que deves fazer.
           </p>
         </div>
 
         <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-          Após o prazo, receberás um novo código de recuperação no próximo login.
+          Após o prazo, receberás um novo código de recuperação no próximo
+          login.
         </p>
 
-        <Button onClick={() => navigate({ to: '/login' })} fullWidth>
+        <Button onClick={() => navigate({ to: "/login" })} fullWidth>
           Ir para o login
         </Button>
       </div>

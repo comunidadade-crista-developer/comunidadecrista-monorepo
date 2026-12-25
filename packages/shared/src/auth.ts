@@ -187,19 +187,23 @@ export type ChangeUsernameRequest = z.infer<typeof ChangeUsernameRequest>;
 export const ChangeUsernameResponse = z.object({ user: UserPublic });
 export type ChangeUsernameResponse = z.infer<typeof ChangeUsernameResponse>;
 
-
-export const ChangePasswordRequest = z.strictObject({
-  currentPassword: LoginPassword,
-  newPassword: NewPassword,
-  newPasswordConfirmation: PasswordConfirmation,
-}).refine((d) => d.newPassword === d.newPasswordConfirmation, {
-  message: "as palavras-passe não coincidem",
-  path: ["newPasswordConfirmation"],
-}).refine((d) => d.currentPassword !== d.newPassword, {
-  message: "escolhe uma palavra-passe diferente da actual",
-  path: ["newPassword"],
-});
+export const ChangePasswordRequest = z
+  .strictObject({
+    currentPassword: LoginPassword,
+    newPassword: NewPassword,
+    newPasswordConfirmation: PasswordConfirmation,
+  })
+  .refine((d) => d.newPassword === d.newPasswordConfirmation, {
+    message: "as palavras-passe não coincidem",
+    path: ["newPasswordConfirmation"],
+  })
+  .refine((d) => d.currentPassword !== d.newPassword, {
+    message: "escolhe uma palavra-passe diferente da actual",
+    path: ["newPassword"],
+  });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
 
-export const ChangePasswordResponse = z.object({ status: z.literal("changed") });
+export const ChangePasswordResponse = z.object({
+  status: z.literal("changed"),
+});
 export type ChangePasswordResponse = z.infer<typeof ChangePasswordResponse>;

@@ -39,64 +39,122 @@ export async function accountRoutes(
   const users = usersRepo(db);
   const deletion = accountDeletionRepo(db);
 
-  f.patch("/users/me/password", {
-    preHandler: requireAuth(jwt),
-    schema: { body: ChangePasswordRequest, response: {
-      200: ChangePasswordResponse, 400: ErrorResponse, 401: ErrorResponse,
-      403: ErrorResponse, 409: ErrorResponse, 429: ErrorResponse,
-    } },
-  }, async (request, reply) => {
-    const user = await users.findById(request.user!.id);
-    if (!user) return reply.code(401).send({ error: "invalid_token" });
-    if (user.deletionRequestedAt) return reply.code(403).send({ error: "account_inactive" });
-    const rl = await limiters.checkLogin(request.clientIp, user.username);
-    if (!rl.allowed) return reply.code(429)
-      .header("Retry-After", String(rl.retryAfter ?? 60)).send({ error: "rate_limited" });
-    if (!(await password.verifyPassword(user.passwordHash, request.body.currentPassword))) {
-      return reply.code(403).send({ error: "invalid_credentials" });
-    }
-    if (containsUsername(request.body.newPassword, user.username)) {
-      return reply.code(400).send({ error: "validation_error" });
-    }
-    const newHash = await password.hashPassword(request.body.newPassword);
-    const changed = await changePasswordAndRevoke(db, {
-      userId: user.id, username: user.username, previousHash: user.passwordHash, newHash,
-    });
-    if (!changed) return reply.code(409).send({ error: "account_changed" });
-    await limiters.loginSucceeded(request.clientIp, user.username);
-    return reply.header("Cache-Control", "no-store").code(200).send({ status: "changed" });
-  });
+  f.patch(
+    "/users/me/password",
+    {
+      preHandler: requireAuth(jwt),
+      schema: {
+        body: ChangePasswordRequest,
+        response: {
+          200: ChangePasswordResponse,
+          400: ErrorResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          409: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await users.findById(request.user!.id);
+      if (!user) return reply.code(401).send({ error: "invalid_token" });
+      if (user.deletionRequestedAt)
+        return reply.code(403).send({ error: "account_inactive" });
+      const rl = await limiters.checkLogin(request.clientIp, user.username);
+      if (!rl.allowed)
+        return reply
+          .code(429)
+          .header("Retry-After", String(rl.retryAfter ?? 60))
+          .send({ error: "rate_limited" });
+      if (
+        !(await password.verifyPassword(
+          user.passwordHash,
+          request.body.currentPassword,
+        ))
+      ) {
+        return reply.code(403).send({ error: "invalid_credentials" });
+      }
+      if (containsUsername(request.body.newPassword, user.username)) {
+        return reply.code(400).send({ error: "validation_error" });
+      }
+      const newHash = await password.hashPassword(request.body.newPassword);
+      const changed = await changePasswordAndRevoke(db, {
+        userId: user.id,
+        username: user.username,
+        previousHash: user.passwordHash,
+        newHash,
+      });
+      if (!changed) return reply.code(409).send({ error: "account_changed" });
+      await limiters.loginSucceeded(request.clientIp, user.username);
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(200)
+        .send({ status: "changed" });
+    },
+  );
 
-  f.patch("/users/me/username", {
-    preHandler: requireAuth(jwt),
-    schema: { body: ChangeUsernameRequest, response: {
-      200: ChangeUsernameResponse, 401: ErrorResponse, 403: ErrorResponse,
-      409: ErrorResponse, 429: ErrorResponse,
-    } },
-  }, async (request, reply) => {
-    const user = await users.findById(request.user!.id);
-    if (!user) return reply.code(401).send({ error: "invalid_token" });
-    if (user.deletionRequestedAt) return reply.code(403).send({ error: "account_inactive" });
-    const rl = await limiters.checkLogin(request.clientIp, user.username);
-    if (!rl.allowed) return reply.code(429)
-      .header("Retry-After", String(rl.retryAfter ?? 60)).send({ error: "rate_limited" });
-    if (!(await password.verifyPassword(user.passwordHash, request.body.password))) {
-      // 401 é reservado ao token; não desencadear refresh por uma confirmação errada.
-      return reply.code(403).send({ error: "invalid_credentials" });
-    }
-    await limiters.loginSucceeded(request.clientIp, user.username);
-    try {
-      const updated = await users.renameActive(user.id, user.username, user.passwordHash, request.body.username);
-      if (!updated) return reply.code(409).send({ error: "account_changed" });
-      await feedCache.invalidate();
-      return reply.header("Cache-Control", "no-store").code(200).send({ user: {
-        id: updated.id, username: updated.username, role: updated.role,
-      } });
-    } catch (err) {
-      if (isUniqueViolation(err)) return reply.code(409).send({ error: "username_taken" });
-      throw err;
-    }
-  });
+  f.patch(
+    "/users/me/username",
+    {
+      preHandler: requireAuth(jwt),
+      schema: {
+        body: ChangeUsernameRequest,
+        response: {
+          200: ChangeUsernameResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          409: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = await users.findById(request.user!.id);
+      if (!user) return reply.code(401).send({ error: "invalid_token" });
+      if (user.deletionRequestedAt)
+        return reply.code(403).send({ error: "account_inactive" });
+      const rl = await limiters.checkLogin(request.clientIp, user.username);
+      if (!rl.allowed)
+        return reply
+          .code(429)
+          .header("Retry-After", String(rl.retryAfter ?? 60))
+          .send({ error: "rate_limited" });
+      if (
+        !(await password.verifyPassword(
+          user.passwordHash,
+          request.body.password,
+        ))
+      ) {
+        // 401 é reservado ao token; não desencadear refresh por uma confirmação errada.
+        return reply.code(403).send({ error: "invalid_credentials" });
+      }
+      await limiters.loginSucceeded(request.clientIp, user.username);
+      try {
+        const updated = await users.renameActive(
+          user.id,
+          user.username,
+          user.passwordHash,
+          request.body.username,
+        );
+        if (!updated) return reply.code(409).send({ error: "account_changed" });
+        await feedCache.invalidate();
+        return reply
+          .header("Cache-Control", "no-store")
+          .code(200)
+          .send({
+            user: {
+              id: updated.id,
+              username: updated.username,
+              role: updated.role,
+            },
+          });
+      } catch (err) {
+        if (isUniqueViolation(err))
+          return reply.code(409).send({ error: "username_taken" });
+        throw err;
+      }
+    },
+  );
 
   f.post(
     "/users/me/deletion",

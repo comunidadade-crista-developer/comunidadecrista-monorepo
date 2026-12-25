@@ -1,20 +1,21 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect } from 'react';
-import { AuthLayout } from '@/components/layout/AuthLayout';
-import { RecoveryCodeDisplay } from '@/components/auth/RecoveryCodeDisplay';
-import { useTransientAuthStore } from '@/lib/stores/transientAuthStore';
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { AuthLayout } from "@/components/layout/AuthLayout";
+import { RecoveryCodeDisplay } from "@/components/auth/RecoveryCodeDisplay";
+import { useTransientAuthStore } from "@/lib/stores/transientAuthStore";
 
-export const Route = createFileRoute('/recovery-code')({
+export const Route = createFileRoute("/recovery-code")({
   component: RecoveryCodePage,
 });
 
 function RecoveryCodePage() {
   const navigate = useNavigate();
-  const { pendingRecoveryCode, setPendingRecoveryCode } = useTransientAuthStore();
+  const { pendingRecoveryCode, setPendingRecoveryCode } =
+    useTransientAuthStore();
 
   useEffect(() => {
     if (!pendingRecoveryCode) {
-      navigate({ to: '/home', replace: true });
+      navigate({ to: "/home", replace: true });
     }
   }, [pendingRecoveryCode, navigate]);
 
@@ -22,7 +23,7 @@ function RecoveryCodePage() {
 
   function handleContinue() {
     setPendingRecoveryCode(null);
-    navigate({ to: '/home' });
+    navigate({ to: "/home" });
   }
 
   return (
@@ -33,8 +34,8 @@ function RecoveryCodePage() {
             Guarda este código de recuperação
           </h2>
           <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-            É a única forma de recuperar a conta se esqueceres a palavra-passe e as
-            respostas às perguntas. Não será mostrado novamente.
+            É a única forma de recuperar a conta se esqueceres a palavra-passe e
+            as respostas às perguntas. Não será mostrado novamente.
           </p>
         </header>
 

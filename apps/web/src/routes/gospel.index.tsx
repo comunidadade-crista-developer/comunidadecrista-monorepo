@@ -1,17 +1,17 @@
-import { createFileRoute } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
-import { BookOpen } from 'lucide-react';
-import { RequireAuth } from '@/lib/auth/RequireAuth';
-import { AppLayout } from '@/components/layout/AppLayout';
-import { GospelCard } from '@/components/sections/GospelCard';
-import { SearchInput } from '@/components/content/SearchInput';
-import { EmptyState } from '@/components/EmptyState';
-import { ErrorState } from '@/components/ErrorState';
-import { Skeleton } from '@/components/Skeleton';
-import { useCards } from '@/lib/hooks/queries/useCards';
-import { useReadStates } from '@/lib/hooks/useReadState';
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { BookOpen } from "lucide-react";
+import { RequireAuth } from "@/lib/auth/RequireAuth";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { GospelCard } from "@/components/sections/GospelCard";
+import { SearchInput } from "@/components/content/SearchInput";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { Skeleton } from "@/components/Skeleton";
+import { useCards } from "@/lib/hooks/queries/useCards";
+import { useReadStates } from "@/lib/hooks/useReadState";
 
-export const Route = createFileRoute('/gospel/')({
+export const Route = createFileRoute("/gospel/")({
   component: () => (
     <RequireAuth>
       <GospelListPage />
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/gospel/')({
 
 function GospelListPage() {
   const { data: cards, isLoading, isError, refetch } = useCards();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
 
   const slugs = useMemo(() => cards?.map((c) => c.slug) ?? [], [cards]);
   const readStates = useReadStates(slugs);
@@ -64,8 +64,12 @@ function GospelListPage() {
         {!isLoading && !isError && filtered.length === 0 && (
           <EmptyState
             icon={BookOpen}
-            title={query ? 'Sem resultados' : 'Sem cards ainda'}
-            description={query ? 'Tenta outra pesquisa.' : 'Os ensinamentos aparecerão aqui.'}
+            title={query ? "Sem resultados" : "Sem cards ainda"}
+            description={
+              query
+                ? "Tenta outra pesquisa."
+                : "Os ensinamentos aparecerão aqui."
+            }
           />
         )}
 

@@ -149,8 +149,6 @@ O SQL capturado confirma que a agregação utiliza contagens condicionais e apli
 
 benchmark-E11.6.json
 
-
-
 ### **Indicadores técnicos**
 
 | Indicador                                  | Resultado      |
@@ -167,8 +165,6 @@ benchmark-E11.6.json
 A configuração utilizada foi PostgreSQL 17.12, com `work_mem` de 4 MB, `temp_buffers` de 8 MB e `shared_buffers` de 128 MB.&#x20;
 
 benchmark-E11.6.json
-
-
 
 ### **A ausência de Index Scan constitui um problema?**
 

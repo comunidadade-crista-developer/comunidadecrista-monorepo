@@ -19,6 +19,7 @@ Antes de eu entregar código, preciso de fechar três detalhes que mudam a estru
 Confirmaste sidebar lateral em ≥ 1024px. Três variantes:
 
 **A) Sidebar fixa, sempre visível**
+
 ```
 ┌──────────┬─────────────────────┐
 │          │  Header (sticky)    │
@@ -30,11 +31,13 @@ Confirmaste sidebar lateral em ≥ 1024px. Três variantes:
 ```
 
 **B) Sidebar colapsável (icon-only ↔ expandida)**
+
 - Default: colapsada (60px) com ícones
 - Toggle: expande para 240px
 - Estado persistido em `localStorage`
 
 **C) Sidebar em drawer (escondida por defeito)**
+
 - Botão hamburger no header abre sidebar over content
 - Menos comum em desktop, mais próximo do "mobile first"
 

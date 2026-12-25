@@ -1,12 +1,12 @@
-import { Inbox } from 'lucide-react';
-import { Button } from '../Button';
-import { EmptyState } from '../EmptyState';
-import { ErrorState } from '../ErrorState';
-import { Skeleton } from '../Skeleton';
-import { PostCard } from '../sections/PostCard';
-import { PendingPostCard } from '../sections/PendingPostCard';
-import type { Post } from '@/lib/api/posts';
-import type { PendingPost } from '@/lib/hooks/usePendingPosts';
+import { Inbox } from "lucide-react";
+import { Button } from "../Button";
+import { EmptyState } from "../EmptyState";
+import { ErrorState } from "../ErrorState";
+import { Skeleton } from "../Skeleton";
+import { PostCard } from "../sections/PostCard";
+import { PendingPostCard } from "../sections/PendingPostCard";
+import type { Post } from "@/lib/api/posts";
+import type { PendingPost } from "@/lib/hooks/usePendingPosts";
 
 export interface PostListProps {
   posts: Post[];
@@ -34,8 +34,8 @@ export function PostList({
   loading,
   error,
   errorDescription,
-  emptyTitle = 'Sem partilhas ainda',
-  emptyDescription = 'Sê o primeiro a partilhar um entendimento.',
+  emptyTitle = "Sem partilhas ainda",
+  emptyDescription = "Sê o primeiro a partilhar um entendimento.",
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
@@ -62,7 +62,13 @@ export function PostList({
   }
 
   if (posts.length === 0 && pending.length === 0 && !hasNextPage) {
-    return <EmptyState icon={Inbox} title={emptyTitle} description={emptyDescription} />;
+    return (
+      <EmptyState
+        icon={Inbox}
+        title={emptyTitle}
+        description={emptyDescription}
+      />
+    );
   }
 
   // Um cursor de ranking pode repetir um ID quando a ordenação muda.
@@ -74,11 +80,14 @@ export function PostList({
   });
 
   // Só correlacionar criações próprias e por chave exacta; não tocar na outbox.
-  const confirmedKeys = new Set(uniquePosts
-    .filter((post) => post.isMine && post.creationKey)
-    .map((post) => post.creationKey));
-  const visiblePending = pending.filter((entry) =>
-    entry.status === 'rejected' || !confirmedKeys.has(entry.creationKey),
+  const confirmedKeys = new Set(
+    uniquePosts
+      .filter((post) => post.isMine && post.creationKey)
+      .map((post) => post.creationKey),
+  );
+  const visiblePending = pending.filter(
+    (entry) =>
+      entry.status === "rejected" || !confirmedKeys.has(entry.creationKey),
   );
 
   return (
@@ -107,8 +116,12 @@ export function PostList({
       ))}
 
       {error && (
-        <p role="status" className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-          {errorDescription ?? 'Não foi possível actualizar todas as partilhas.'}
+        <p
+          role="status"
+          className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]"
+        >
+          {errorDescription ??
+            "Não foi possível actualizar todas as partilhas."}
         </p>
       )}
       {hasNextPage && (

@@ -19,13 +19,13 @@
 
 O "Loading…" no header está bem pensado. Mas há três estados que competem pelo mesmo espaço:
 
-| Estado | Ícone / texto | Cor |
-|---|---|---|
-| `online` (default) | nada (só espaço) | — |
-| `loading` | spinner pequeno + "Loading…" | muted |
-| `syncing` | ícone `RefreshCw` animado + "A sincronizar…" | info |
-| `offline` | ícone `WifiOff` + "Offline" | warning |
-| `sync_error` | ícone `AlertTriangle` + "Falha ao sincronizar" | danger (clicável → detalhe) |
+| Estado             | Ícone / texto                                  | Cor                         |
+| ------------------ | ---------------------------------------------- | --------------------------- |
+| `online` (default) | nada (só espaço)                               | —                           |
+| `loading`          | spinner pequeno + "Loading…"                   | muted                       |
+| `syncing`          | ícone `RefreshCw` animado + "A sincronizar…"   | info                        |
+| `offline`          | ícone `WifiOff` + "Offline"                    | warning                     |
+| `sync_error`       | ícone `AlertTriangle` + "Falha ao sincronizar" | danger (clicável → detalhe) |
 
 **Regra**: só um estado visível de cada vez. Prioridade: `offline` > `sync_error` > `syncing` > `loading` > `online`.
 
@@ -36,11 +36,13 @@ O "Loading…" no header está bem pensado. Mas há três estados que competem p
 ### 2.2 Home — os ícones decorativos
 
 Os ícones nos cantos dos cards (presente, coração, caneta, escudo, estrela, música, foguetão) são **ruído visual**. O card já tem título + subtítulo + CTA. Os ícones:
+
 - Não informam
 - Competem com o CTA
 - Quebram o tom sóbrio dos outros ecrãs
 
 **Recomendação**: **remover** os ícones dos cards da Home. Deixar apenas:
+
 - Card Ensinamentos: sem ícone
 - Card Explorar: sem ícone
 - Card Apoio: sem ícone
@@ -54,6 +56,7 @@ Se quiseres um toque visual, usa **um** ícone grande à esquerda do título (co
 O botão "Estados" no fundo do card está ambíguo. "Estados" de quê?
 
 **Recomendação**: substituir por **dois toggles/chips lado a lado**:
+
 - `Lido` (checkbox com ícone `Check`)
 - `Deixou entendimento` (checkbox com ícone `PenLine`)
 
@@ -70,6 +73,7 @@ O avatar gerado (iniciais + cor determinística) funciona. "GD" no wireframe cor
 ### 2.5 Contribuir — estrutura
 
 Boa hierarquia. Um ajuste:
+
 - "Contribuição Técnica" e "Contribuição Não-Técnica" têm **setas de acordeão para baixo** (⌄)
 - "Contribuição Financeira" tem seta para cima (⌃)
 
@@ -106,6 +110,7 @@ Boa notícia encontrar um vídeo melhor. Duas notas:
 **Impacto técnico**: `apps/web` precisa de suportar **dois vídeos** com propósitos diferentes. O `IntroVideo` (só primeira abertura) e o `HomeHeroVideo` (thumbnail + player na Home). Componente `<VideoPlayer>` reutilizável.
 
 **Impacto bundle**: 13:58 a 720p é ~100–200 MB. **Demasiado grande para bundled**. Se autorizado:
+
 - **Streaming** na Home (link para CDN ou para o YouTube)
 - **Bundled** só o teu (30–60s, ~5 MB)
 
@@ -114,6 +119,7 @@ Isto muda a decisão de E0 (vídeo bundled). Confirmar quando tiveres resposta d
 ### 2.8 Limite de CSS
 
 Aceito 500–600 linhas como guia (não bloqueante). A regra real fica:
+
 - **< 300 linhas**: normal
 - **300–600**: aceitável, mas revê se faz sentido dividir
 - **> 600**: sinal claro de que devia ser dividido
@@ -123,6 +129,7 @@ Isto vai para `CONTRIBUTING.md` como guideline, não como hard limit no CI.
 ### 2.9 Emojis
 
 Confirmado: emojis só como último recurso. Regra concreta:
+
 - Nunca em botões, títulos, navegação, toasts
 - Aceitável em texto gerado pelo utilizador (posts)
 - Aceitável em copy institucional se for culturalmente natural (ex.: "Aleluia 🙌" numa mensagem de sucesso) — **mas só se não houver ícone equivalente**.
@@ -160,12 +167,12 @@ Componente único, no header, canto superior direito:
 
 Estados (o `•` muda):
 
-| Estado | Render |
-|---|---|
-| `online` | ícone `Sun`/`Moon` (toggle tema) |
-| `loading` | spinner + "A carregar" (substitui toggle) |
-| `syncing` | ícone `RefreshCw` animado + "A sincronizar" |
-| `offline` | ícone `WifiOff` + "Offline" |
+| Estado       | Render                                                             |
+| ------------ | ------------------------------------------------------------------ |
+| `online`     | ícone `Sun`/`Moon` (toggle tema)                                   |
+| `loading`    | spinner + "A carregar" (substitui toggle)                          |
+| `syncing`    | ícone `RefreshCw` animado + "A sincronizar"                        |
+| `offline`    | ícone `WifiOff` + "Offline"                                        |
 | `sync_error` | ícone `AlertTriangle` + "Falha" (clicável → abre modal com outbox) |
 
 Implementação: `useSyncStatus()` em `lib/hooks/`, retorna `{ status, outboxCount, retry() }`. O componente lê esse hook.
@@ -198,12 +205,14 @@ Implementação: `useSyncStatus()` em `lib/hooks/`, retorna `{ status, outboxCou
 11. **`README.md`** da app
 
 **Não entra em E7**:
+
 - Auth real (E8)
 - Fetch real (E9 — stubs devolvem mock)
 - Dexie (E10)
 - Playwright (E8)
 
 **Gate de E7**:
+
 - `pnpm dev` arranca
 - `/dev` mostra todos os componentes
 - Home renderiza com dados mock (cards estáticos)

@@ -1,4 +1,4 @@
-import type { OutboxOp, OutboxOpType } from '../db/dexie';
+import type { OutboxOp, OutboxOpType } from "../db/dexie";
 
 /** Backoff: 5s, 15s, 45s, 2m, 5m. Após 5 tentativas → failed terminal. */
 const BACKOFF_MS = [5_000, 15_000, 45_000, 120_000, 300_000] as const;
@@ -11,8 +11,8 @@ export function computeBackoff(attempts: number): number {
 
 /** Op elegível para envio agora? */
 export function isEligible(op: OutboxOp, now = Date.now()): boolean {
-  if (op.status === 'pending') return op.nextAttemptAt <= now;
-  if (op.status === 'failed' && op.attempts < MAX_ATTEMPTS) {
+  if (op.status === "pending") return op.nextAttemptAt <= now;
+  if (op.status === "failed" && op.attempts < MAX_ATTEMPTS) {
     return op.nextAttemptAt <= now;
   }
   return false;
@@ -20,7 +20,7 @@ export function isEligible(op: OutboxOp, now = Date.now()): boolean {
 
 /** Op terminal (não deve ser retentada automaticamente). */
 export function isTerminal(op: OutboxOp): boolean {
-  return op.status === 'synced' || op.status === 'rejected';
+  return op.status === "synced" || op.status === "rejected";
 }
 
 /** Cria payload vazio (default). */
@@ -32,7 +32,7 @@ export interface EnqueueInput {
   ownerId: string;
   type: OutboxOpType;
   payload: Record<string, unknown>;
-  localPost?: OutboxOp['localPost'];
+  localPost?: OutboxOp["localPost"];
 }
 
 export function makeOutboxOp(input: EnqueueInput): OutboxOp {
@@ -45,7 +45,7 @@ export function makeOutboxOp(input: EnqueueInput): OutboxOp {
     type: input.type,
     payload: input.payload,
     localPost: input.localPost,
-    status: 'pending',
+    status: "pending",
     attempts: 0,
     nextAttemptAt: now,
     createdAt: now,

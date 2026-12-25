@@ -142,9 +142,14 @@ export async function postsRoutes(
 
         // O espectador vem exclusivamente do token. A personalização ocorre
         // depois de ler a página pública, sem escrever dados privados no Redis.
-        const view = viewerId && filter === "recent"
-          ? await pinOwnRecentPost(page, viewerId, db, { category, gospelCardId, cursor })
-          : page;
+        const view =
+          viewerId && filter === "recent"
+            ? await pinOwnRecentPost(page, viewerId, db, {
+                category,
+                gospelCardId,
+                cursor,
+              })
+            : page;
         const items = await decorateForViewer(view, viewerId, db);
         return reply
           .code(200)
@@ -159,43 +164,78 @@ export async function postsRoutes(
     },
   );
 
-  f.get("/reports/mine", {
-    preValidation: authPre,
-    schema: { querystring: OwnReportsQuery, response: {
-      200: OwnReportsResponse, 400: ErrorResponse, 401: ErrorResponse,
-      403: ErrorResponse, 429: ErrorResponse,
-    } },
-  }, async (request, reply) => {
-    const ownerId = request.user!.id;
-    const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
-    if (!rl.allowed) return tooMany(reply, rl);
-    const user = await users.findById(ownerId);
-    if (!user) return sendError(reply, 401, "invalid_token");
-    if (user.deletionRequestedAt || user.deletedAt) return sendError(reply, 403, "account_inactive");
-    return reply.header("Cache-Control", "no-store").code(200).send(await reportsRepo(db).listOwnPage(ownerId, request.query));
-  });
+  f.get(
+    "/reports/mine",
+    {
+      preValidation: authPre,
+      schema: {
+        querystring: OwnReportsQuery,
+        response: {
+          200: OwnReportsResponse,
+          400: ErrorResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const ownerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await users.findById(ownerId);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt || user.deletedAt)
+        return sendError(reply, 403, "account_inactive");
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(200)
+        .send(await reportsRepo(db).listOwnPage(ownerId, request.query));
+    },
+  );
 
-  f.get("/posts/mine", {
-    preValidation: authPre,
-    schema: { querystring: OwnPostsQuery, response: {
-      200: OwnPostsResponse, 400: ErrorResponse, 401: ErrorResponse,
-      403: ErrorResponse, 429: ErrorResponse,
-    } },
-  }, async (request, reply) => {
-    const ownerId = request.user!.id;
-    const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
-    if (!rl.allowed) return tooMany(reply, rl);
-    const user = await users.findById(ownerId);
-    if (!user) return sendError(reply, 401, "invalid_token");
-    if (user.deletionRequestedAt || user.deletedAt) return sendError(reply, 403, "account_inactive");
-    const page = await posts.listOwnPage(ownerId, request.query);
-    const items = await presentPosts(page.rows.map((row) => row.post), db, ownerId);
-    return reply.header("Cache-Control", "private, no-store").code(200).send({
-      posts: items.map((post, index) => ({ ...post, moderationReason: page.rows[index]!.moderationReason })),
-      nextCursor: page.nextCursor,
-      total: page.total,
-    });
-  });
+  f.get(
+    "/posts/mine",
+    {
+      preValidation: authPre,
+      schema: {
+        querystring: OwnPostsQuery,
+        response: {
+          200: OwnPostsResponse,
+          400: ErrorResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const ownerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await users.findById(ownerId);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt || user.deletedAt)
+        return sendError(reply, 403, "account_inactive");
+      const page = await posts.listOwnPage(ownerId, request.query);
+      const items = await presentPosts(
+        page.rows.map((row) => row.post),
+        db,
+        ownerId,
+      );
+      return reply
+        .header("Cache-Control", "private, no-store")
+        .code(200)
+        .send({
+          posts: items.map((post, index) => ({
+            ...post,
+            moderationReason: page.rows[index]!.moderationReason,
+          })),
+          nextCursor: page.nextCursor,
+          total: page.total,
+        });
+    },
+  );
 
   f.get(
     "/posts/study-participation",
@@ -219,7 +259,9 @@ export async function postsRoutes(
       if (user.deletionRequestedAt) {
         return sendError(reply, 403, "account_inactive");
       }
-      return reply.code(200).send({ cards: await posts.studyParticipation(viewerId) });
+      return reply
+        .code(200)
+        .send({ cards: await posts.studyParticipation(viewerId) });
     },
   );
 

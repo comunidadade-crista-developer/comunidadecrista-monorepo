@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { useAuth } from '@/lib/hooks/useAuth';
-import { Spinner } from './Spinner';
-import { tokenStorage, SESSION_KEY } from '@/lib/auth/tokenStorage';
-import { clearLocalAuthState } from '@/lib/auth/localSession';
-import { APP_NAME } from '@/lib/constants';
+import { useEffect, useState, type ReactNode } from "react";
+import { useAuth } from "@/lib/hooks/useAuth";
+import { Spinner } from "./Spinner";
+import { tokenStorage, SESSION_KEY } from "@/lib/auth/tokenStorage";
+import { clearLocalAuthState } from "@/lib/auth/localSession";
+import { APP_NAME } from "@/lib/constants";
 
 export function BootstrapGate({ children }: { children: ReactNode }) {
   const { bootstrap } = useAuth();
@@ -18,15 +18,15 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       if (event.key === SESSION_KEY || event.key === null) check();
     };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener('focus', check);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", check);
     bootstrap().finally(() => {
       if (!cancelled) setDone(true);
     });
     return () => {
       cancelled = true;
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener('focus', check);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", check);
     };
   }, [bootstrap]);
 

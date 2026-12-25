@@ -1,7 +1,10 @@
-import { request } from '@playwright/test';
-import { Redis } from 'ioredis';
+import { request } from "@playwright/test";
+import { Redis } from "ioredis";
 
-import { E2E_API_URL as API_URL, E2E_REDIS_URL as REDIS_URL } from './environment';
+import {
+  E2E_API_URL as API_URL,
+  E2E_REDIS_URL as REDIS_URL,
+} from "./environment";
 
 let counter = 0;
 let redis: Redis | null = null;
@@ -26,12 +29,12 @@ async function getRedis(): Promise<Redis> {
 export async function flushRateLimits(): Promise<void> {
   try {
     const client = await getRedis();
-    const keys = await client.keys('rl:*');
+    const keys = await client.keys("rl:*");
     if (keys.length > 0) await client.del(...keys);
   } catch (err) {
     throw new Error(
       `Não foi possível limpar o Redis em ${REDIS_URL}: ${(err as Error).message}. ` +
-        'Confirma que a infraestrutura E2E está a correr (pnpm docker:test:up).',
+        "Confirma que a infraestrutura E2E está a correr (pnpm docker:test:up).",
     );
   }
 }
@@ -67,9 +70,9 @@ export async function createTestUser(
         username,
         password,
         passwordConfirmation: password,
-        securityQ1: 'Azul',
-        securityQ2: '7',
-        securityQ3: 'Igreja Central',
+        securityQ1: "Azul",
+        securityQ2: "7",
+        securityQ3: "Igreja Central",
       },
     });
     if (!res.ok()) {
@@ -92,7 +95,7 @@ export async function createTestUser(
   }
 }
 
-export async function resetBrowserState(page: import('@playwright/test').Page) {
+export async function resetBrowserState(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     try {
       localStorage.clear();

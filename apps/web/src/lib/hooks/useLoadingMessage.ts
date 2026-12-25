@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
 const DEFAULT_STAGES = [
-  { delayMs: 0, text: 'A contactar o servidor' },
-  { delayMs: 3000, text: 'A tentar acordar o servidor' },
-  { delayMs: 8000, text: 'A sincronizar' },
+  { delayMs: 0, text: "A contactar o servidor" },
+  { delayMs: 3000, text: "A tentar acordar o servidor" },
+  { delayMs: 8000, text: "A sincronizar" },
 ] as const;
 
 export function useLoadingMessage(active: boolean): string {
- const [msg, setMsg] = useState<string>(DEFAULT_STAGES[0].text);
+  const [msg, setMsg] = useState<string>(DEFAULT_STAGES[0].text);
 
   useEffect(() => {
     if (!active) {

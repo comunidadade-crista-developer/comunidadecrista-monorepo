@@ -1,198 +1,187 @@
-import { expect, test } from '@playwright/test';
-import { createTestUser, flushRateLimits } from './helpers';
+import { expect, test } from "@playwright/test";
+import { createTestUser, flushRateLimits } from "./helpers";
 
 test.beforeEach(async () => {
   await flushRateLimits();
 });
 
-test.describe('Composer', () => {
-  
-test('publicar online → aparece no feed', async ({ page }) => {
-  test.setTimeout(60_000);
+test.describe("Composer", () => {
+  test("publicar online → aparece no feed", async ({ page }) => {
+    test.setTimeout(60_000);
 
-  const user = await createTestUser();
-  const title = `E2E-${Date.now()}`;
+    const user = await createTestUser();
+    const title = `E2E-${Date.now()}`;
 
-  await test.step('Autenticar utilizador', async () => {
-    await page.goto('/login');
+    await test.step("Autenticar utilizador", async () => {
+      await page.goto("/login");
 
-    await page
-      .getByLabel('Nome de utilizador')
-      .fill(user.username);
+      await page.getByLabel("Nome de utilizador").fill(user.username);
 
-    await page
-      .getByLabel('Palavra-passe', { exact: true })
-      .fill(user.password);
+      await page
+        .getByLabel("Palavra-passe", { exact: true })
+        .fill(user.password);
 
-    await page
-      .getByRole('button', { name: 'Entrar' })
-      .click();
+      await page.getByRole("button", { name: "Entrar" }).click();
 
-    await expect(page).toHaveURL(/\/home/, {
-      timeout: 20_000,
+      await expect(page).toHaveURL(/\/home/, {
+        timeout: 20_000,
+      });
+    });
+
+    await test.step("Abrir Comunhão", async () => {
+      await page.goto("/explore");
+
+      await expect(
+        page.getByRole("heading", { name: "Comunhão" }),
+      ).toBeVisible();
+
+      await expect(
+        page.getByRole("button", {
+          name: /No que estás a pensar/,
+        }),
+      ).toBeVisible();
+    });
+
+    // Registar a resposta da API para diagnóstico.
+    page.on("response", async (response) => {
+      if (
+        new URL(response.url()).pathname === "/sync" &&
+        response.request().method() === "POST"
+      ) {
+        console.log("[SYNC] HTTP:", response.status());
+
+        const body = await response.text().catch(() => "");
+        console.log("[SYNC] Body:", body);
+      }
+    });
+
+    await test.step("Criar partilha", async () => {
+      await page
+        .getByRole("button", {
+          name: /No que estás a pensar/,
+        })
+        .click();
+
+      await page.getByLabel("Título").fill(title);
+
+      await page.getByLabel("Conteúdo").fill("Teste E2E — conteúdo de teste.");
+
+      await page.getByRole("button", { name: "Publicar" }).click();
+
+      await expect(
+        page.getByRole("dialog", {
+          name: "Criar partilha",
+        }),
+      ).not.toBeVisible({
+        timeout: 10_000,
+      });
+    });
+
+    await test.step("Confirmar publicação no feed", async () => {
+      const post = page.getByTestId("post-card").filter({
+        has: page.getByRole("heading", {
+          name: title,
+          exact: true,
+        }),
+      });
+
+      await expect(post).toHaveCount(1, {
+        timeout: 20_000,
+      });
+
+      await expect(post).toBeVisible();
+    });
+
+    await test.step("Confirmar ausência de posts pendentes", async () => {
+      await expect(page.getByText("Aguardando envio")).toHaveCount(0);
     });
   });
 
-  await test.step('Abrir Comunhão', async () => {
-    await page.goto('/explore');
-
-    await expect(
-      page.getByRole('heading', { name: 'Comunhão' }),
-    ).toBeVisible();
-
-    await expect(
-      page.getByRole('button', {
-        name: /No que estás a pensar/,
-      }),
-    ).toBeVisible();
-  });
-
-  // Registar a resposta da API para diagnóstico.
-  page.on('response', async (response) => {
-    if (
-      new URL(response.url()).pathname === '/sync' &&
-      response.request().method() === 'POST'
-    ) {
-      console.log('[SYNC] HTTP:', response.status());
-
-      const body = await response.text().catch(() => '');
-      console.log('[SYNC] Body:', body);
-    }
-  });
-
-  await test.step('Criar partilha', async () => {
-    await page
-      .getByRole('button', {
-        name: /No que estás a pensar/,
-      })
-      .click();
-
-    await page.getByLabel('Título').fill(title);
-
-    await page
-      .getByLabel('Conteúdo')
-      .fill('Teste E2E — conteúdo de teste.');
-
-    await page
-      .getByRole('button', { name: 'Publicar' })
-      .click();
-
-    await expect(
-      page.getByRole('dialog', {
-        name: 'Criar partilha',
-      }),
-    ).not.toBeVisible({
-      timeout: 10_000,
-    });
-  });
-
-  await test.step('Confirmar publicação no feed', async () => {
-    const post = page.getByTestId('post-card').filter({
-      has: page.getByRole('heading', {
-        name: title,
-        exact: true,
-      }),
-    });
-
-    await expect(post).toHaveCount(1, {
-      timeout: 20_000,
-    });
-
-    await expect(post).toBeVisible();
-  });
-
-  await test.step('Confirmar ausência de posts pendentes', async () => {
-    await expect(
-      page.getByText('Aguardando envio'),
-    ).toHaveCount(0);
-  });
-});
-
-
-  test('publicar offline → aguardando → online → sincroniza', async ({ page, context }) => {
+  test("publicar offline → aguardando → online → sincroniza", async ({
+    page,
+    context,
+  }) => {
     const user = await createTestUser();
     const title = `E2E-offline-${Date.now()}`;
 
-    await page.goto('/login');
-    await page.getByLabel('Nome de utilizador').fill(user.username);
-    await page.getByLabel('Palavra-passe', { exact: true }).fill(user.password);
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.goto("/login");
+    await page.getByLabel("Nome de utilizador").fill(user.username);
+    await page.getByLabel("Palavra-passe", { exact: true }).fill(user.password);
+    await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page).toHaveURL(/\/home/, { timeout: 20_000 });
 
-    await page.goto('/explore');
-    await expect(page.getByRole('heading', { name: 'Comunhão' })).toBeVisible();
+    await page.goto("/explore");
+    await expect(page.getByRole("heading", { name: "Comunhão" })).toBeVisible();
 
     // Offline
     await context.setOffline(true);
 
     // Criar post offline
-    await page.getByRole('button', { name: /No que estás a pensar/ }).click();
-    await page.getByLabel('Título').fill(title);
-    await page.getByLabel('Conteúdo').fill('Conteúdo offline.');
-    await page.getByRole('button', { name: 'Publicar' }).click();
+    await page.getByRole("button", { name: /No que estás a pensar/ }).click();
+    await page.getByLabel("Título").fill(title);
+    await page.getByLabel("Conteúdo").fill("Conteúdo offline.");
+    await page.getByRole("button", { name: "Publicar" }).click();
 
     // Deve mostrar "Aguardando envio"
-    await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Aguardando envio')).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText("Aguardando envio")).toBeVisible();
 
     // Online
     await context.setOffline(false);
 
     // Sync acontece (via window 'online' listener)
-    await expect(page.getByText('Aguardando envio')).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Aguardando envio")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(page.getByText(title, { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
   });
 
-  
-  test('like → contagem actualiza', async ({ page, request }) => {
+  test("like → contagem actualiza", async ({ page, request }) => {
     const user = await createTestUser();
     const title = `Like-test-${Date.now()}`;
-    const apiUrl =
-      process.env.VITE_API_URL ?? 'http://localhost:3000';
+    const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
 
     // Criar uma publicação específica para este teste.
     const response = await request.post(`${apiUrl}/posts`, {
       headers: {
         Authorization: `Bearer ${user.accessToken}`,
-        'Idempotency-Key': `seed-${crypto.randomUUID()}`,
+        "Idempotency-Key": `seed-${crypto.randomUUID()}`,
       },
       data: {
-        category: 'entendimento',
+        category: "entendimento",
         title,
-        content: 'Post para like.',
+        content: "Post para like.",
       },
     });
 
     expect(response.ok()).toBeTruthy();
 
     // Autenticação.
-    await page.goto('/login');
+    await page.goto("/login");
 
-    await page
-      .getByLabel('Nome de utilizador')
-      .fill(user.username);
+    await page.getByLabel("Nome de utilizador").fill(user.username);
 
-    await page
-      .getByLabel('Palavra-passe', { exact: true })
-      .fill(user.password);
+    await page.getByLabel("Palavra-passe", { exact: true }).fill(user.password);
 
-    await page
-      .getByRole('button', { name: 'Entrar' })
-      .click();
+    await page.getByRole("button", { name: "Entrar" }).click();
 
     await expect(page).toHaveURL(/\/home/, {
       timeout: 20_000,
     });
 
-    await page.goto('/explore');
+    await page.goto("/explore");
 
-    await expect(
-      page.getByRole('heading', { name: 'Comunhão' }),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "Comunhão" })).toBeVisible({
+      timeout: 20_000,
+    });
 
     // Seleccionar exclusivamente a publicação criada.
-    const post = page.getByTestId('post-card').filter({
-      has: page.getByRole('heading', {
+    const post = page.getByTestId("post-card").filter({
+      has: page.getByRole("heading", {
         name: title,
         exact: true,
       }),
@@ -202,40 +191,30 @@ test('publicar online → aparece no feed', async ({ page }) => {
       timeout: 20_000,
     });
 
-    const likeButton = post.getByRole('button', {
-      name: 'Dar Amém',
+    const likeButton = post.getByRole("button", {
+      name: "Dar Amém",
       exact: true,
     });
 
-    const unlikeButton = post.getByRole('button', {
-      name: 'Remover Amém',
+    const unlikeButton = post.getByRole("button", {
+      name: "Remover Amém",
       exact: true,
     });
 
     // Estado inicial.
-    await expect(likeButton).toHaveText('0');
-    await expect(likeButton).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    await expect(likeButton).toHaveText("0");
+    await expect(likeButton).toHaveAttribute("aria-pressed", "false");
 
     // Dar Amém.
     await likeButton.click();
 
-    await expect(unlikeButton).toHaveText('1');
-    await expect(unlikeButton).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(unlikeButton).toHaveText("1");
+    await expect(unlikeButton).toHaveAttribute("aria-pressed", "true");
 
     // Remover Amém.
     await unlikeButton.click();
 
-    await expect(likeButton).toHaveText('0');
-    await expect(likeButton).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    await expect(likeButton).toHaveText("0");
+    await expect(likeButton).toHaveAttribute("aria-pressed", "false");
   });
-
 });

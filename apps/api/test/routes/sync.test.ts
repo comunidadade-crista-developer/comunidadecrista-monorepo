@@ -122,24 +122,52 @@ describe("POST /sync", () => {
     const author = await account();
     const reader = await account();
     const post = await makePost(author.user.id);
-    const warm = await request(app.server).get("/posts").set(bearer(reader.token));
+    const warm = await request(app.server)
+      .get("/posts")
+      .set(bearer(reader.token));
     expect(warm.status).toBe(200);
-    expect(warm.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
+    expect(warm.body.posts[0]).toMatchObject({
+      id: post.id,
+      isLiked: false,
+      likesCount: 0,
+    });
 
-    const applied = await sync(app, reader.token, [op.postOp("post.like", post.id)]);
+    const applied = await sync(app, reader.token, [
+      op.postOp("post.like", post.id),
+    ]);
     expect(applied.status).toBe(200);
-    expect(applied.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: true, likesCount: 1 } });
-    const after = await request(app.server).get("/posts").set(bearer(reader.token));
+    expect(applied.body.results[0]).toMatchObject({
+      status: "applied",
+      result: { isLiked: true, likesCount: 1 },
+    });
+    const after = await request(app.server)
+      .get("/posts")
+      .set(bearer(reader.token));
     expect(after.status).toBe(200);
-    expect(after.body.posts[0]).toMatchObject({ id: post.id, isLiked: true, likesCount: 1 });
+    expect(after.body.posts[0]).toMatchObject({
+      id: post.id,
+      isLiked: true,
+      likesCount: 1,
+    });
     const anon = await request(app.server).get("/posts");
     expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
 
-    const removed = await sync(app, reader.token, [op.postOp("post.unlike", post.id)]);
+    const removed = await sync(app, reader.token, [
+      op.postOp("post.unlike", post.id),
+    ]);
     expect(removed.status).toBe(200);
-    expect(removed.body.results[0]).toMatchObject({ status: "applied", result: { isLiked: false, likesCount: 0 } });
-    const final = await request(app.server).get("/posts").set(bearer(reader.token));
-    expect(final.body.posts[0]).toMatchObject({ id: post.id, isLiked: false, likesCount: 0 });
+    expect(removed.body.results[0]).toMatchObject({
+      status: "applied",
+      result: { isLiked: false, likesCount: 0 },
+    });
+    const final = await request(app.server)
+      .get("/posts")
+      .set(bearer(reader.token));
+    expect(final.body.posts[0]).toMatchObject({
+      id: post.id,
+      isLiked: false,
+      likesCount: 0,
+    });
   });
 
   it("aplica o lote por ordem; repetir o lote devolve `duplicate` sem repetir efeitos", async () => {
@@ -165,7 +193,10 @@ describe("POST /sync", () => {
       likesCount: 1,
       isLiked: true,
     });
-    expect(first.body.results[2].result).toEqual({ outcome: "created", viewerReportStatus: "open" });
+    expect(first.body.results[2].result).toEqual({
+      outcome: "created",
+      viewerReportStatus: "open",
+    });
     expect(first.body.results[0].result).not.toHaveProperty("replayed");
 
     const second = await sync(app, me.token, batch);
@@ -252,26 +283,61 @@ describe("POST /sync", () => {
     const first = await sync(app, token, [creation]);
     expect(first.status).toBe(200);
     const id = first.body.results[0].result.post.id as string;
-    expect(first.body.results[0]).toMatchObject({ status: "applied", result: { post: { id, creationKey: creation.idempotency_key } } });
+    expect(first.body.results[0]).toMatchObject({
+      status: "applied",
+      result: { post: { id, creationKey: creation.idempotency_key } },
+    });
     const db = await getTestDb();
     await db.delete(idempotencyKeys).where(eq(idempotencyKeys.userId, user.id));
-    const replay = await request(app.server).post("/posts").set(bearer(token))
-      .set("Idempotency-Key", creation.idempotency_key).send(creation.payload);
+    const replay = await request(app.server)
+      .post("/posts")
+      .set(bearer(token))
+      .set("Idempotency-Key", creation.idempotency_key)
+      .send(creation.payload);
     expect(replay.status).toBe(200);
-    expect(replay.body.post).toMatchObject({ id, creationKey: creation.idempotency_key });
+    expect(replay.body.post).toMatchObject({
+      id,
+      creationKey: creation.idempotency_key,
+    });
     const repeated = await sync(app, token, [creation]);
-    expect(repeated.body.results[0]).toMatchObject({ status: "duplicate", result: { post: { id } } });
-    const crossType = await sync(app, token, [{ ...op.postOp("post.delete", id), idempotency_key: creation.idempotency_key }]);
-    expect(crossType.body.results[0]).toMatchObject({ status: "rejected", error: { code: "idempotency_key_conflict" } });
+    expect(repeated.body.results[0]).toMatchObject({
+      status: "duplicate",
+      result: { post: { id } },
+    });
+    const crossType = await sync(app, token, [
+      {
+        ...op.postOp("post.delete", id),
+        idempotency_key: creation.idempotency_key,
+      },
+    ]);
+    expect(crossType.body.results[0]).toMatchObject({
+      status: "rejected",
+      error: { code: "idempotency_key_conflict" },
+    });
     expect(await postsRepo(db).countByAuthor(user.id)).toBe(1);
-    expect((await request(app.server).delete(`/posts/${id}`).set(bearer(token))).status).toBe(200);
+    expect(
+      (await request(app.server).delete(`/posts/${id}`).set(bearer(token)))
+        .status,
+    ).toBe(200);
     const deleted = await sync(app, token, [creation]);
-    expect(deleted.body.results[0]).toMatchObject({ status: "rejected", error: { code: "not_found" } });
-    const restDeleted = await request(app.server).post("/posts").set(bearer(token))
-      .set("Idempotency-Key", creation.idempotency_key).send(creation.payload);
+    expect(deleted.body.results[0]).toMatchObject({
+      status: "rejected",
+      error: { code: "not_found" },
+    });
+    const restDeleted = await request(app.server)
+      .post("/posts")
+      .set(bearer(token))
+      .set("Idempotency-Key", creation.idempotency_key)
+      .send(creation.payload);
     expect(restDeleted.status).toBe(404);
     expect(await postsRepo(db).countByAuthor(user.id)).toBe(0);
-    expect(await postsRepo(db).findById(id, { includeDeleted: true })).toMatchObject({ id, creationKey: creation.idempotency_key, deletedAt: expect.any(Date) });
+    expect(
+      await postsRepo(db).findById(id, { includeDeleted: true }),
+    ).toMatchObject({
+      id,
+      creationKey: creation.idempotency_key,
+      deletedAt: expect.any(Date),
+    });
   });
 
   it("a mesma chave em operações de tipos diferentes: só a primeira passa", async () => {

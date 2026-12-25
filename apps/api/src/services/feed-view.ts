@@ -72,9 +72,10 @@ export async function pinOwnRecentPost(
     const rest = page.posts
       .map((post, i) => ({ post, authorId: page.authorIds[i] ?? null }))
       .filter(({ post }) => post.id !== own.id);
-    const pinned = existing && existing.status === own.status
-      ? existing
-      : await presentOne(own, exec);
+    const pinned =
+      existing && existing.status === own.status
+        ? existing
+        : await presentOne(own, exec);
     result = {
       posts: [pinned, ...rest.map(({ post }) => post)],
       authorIds: [own.authorId, ...rest.map(({ authorId }) => authorId)],
@@ -89,7 +90,9 @@ export async function pinOwnRecentPost(
     // espectador, nunca alterar permissões nem ocultar um post alheio.
     const rest = page.posts
       .map((post, i) => ({ post, authorId: page.authorIds[i] ?? null }))
-      .filter(({ post, authorId }) => post.id !== pinnedId || authorId !== viewerId);
+      .filter(
+        ({ post, authorId }) => post.id !== pinnedId || authorId !== viewerId,
+      );
     result = {
       posts: rest.map(({ post }) => post),
       authorIds: rest.map(({ authorId }) => authorId),

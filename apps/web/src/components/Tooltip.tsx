@@ -1,13 +1,13 @@
-import * as RT from '@radix-ui/react-tooltip';
-import type { ReactNode } from 'react';
+import * as RT from "@radix-ui/react-tooltip";
+import type { ReactNode } from "react";
 
 export interface TooltipProps {
   content: string;
   children: ReactNode;
-  side?: 'top' | 'right' | 'bottom' | 'left';
+  side?: "top" | "right" | "bottom" | "left";
 }
 
-export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
+export function Tooltip({ content, children, side = "top" }: TooltipProps) {
   return (
     <RT.Root delayDuration={300}>
       <RT.Trigger asChild>{children}</RT.Trigger>

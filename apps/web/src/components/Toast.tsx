@@ -1,8 +1,8 @@
-import { X } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { cn } from '@/lib/utils/cn';
+import { X } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils/cn";
 
-export type ToastTone = 'info' | 'success' | 'error';
+export type ToastTone = "info" | "success" | "error";
 
 export interface ToastItem {
   id: string;
@@ -15,14 +15,14 @@ interface ToastContextValue {
   push: (tone: ToastTone, message: string, durationMs?: number) => void;
 }
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext } from "react";
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const tones: Record<ToastTone, string> = {
-  info: 'bg-[color:var(--color-info)] text-white',
-  success: 'bg-[color:var(--color-success)] text-white',
-  error: 'bg-[color:var(--color-danger)] text-white',
+  info: "bg-[color:var(--color-info)] text-white",
+  success: "bg-[color:var(--color-success)] text-white",
+  error: "bg-[color:var(--color-danger)] text-white",
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -32,10 +32,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
-  const push = useCallback((tone: ToastTone, message: string, durationMs = 4000) => {
-    const id = crypto.randomUUID();
-    setItems((prev) => [...prev, { id, tone, message, durationMs }]);
-  }, []);
+  const push = useCallback(
+    (tone: ToastTone, message: string, durationMs = 4000) => {
+      const id = crypto.randomUUID();
+      setItems((prev) => [...prev, { id, tone, message, durationMs }]);
+    },
+    [],
+  );
 
   return (
     <ToastContext.Provider value={{ push }}>
@@ -63,7 +66,7 @@ function ToastBody({ item, onDone }: { item: ToastItem; onDone: () => void }) {
   return (
     <div
       className={cn(
-        'pointer-events-auto flex items-center gap-3 rounded-[var(--radius-md)] px-4 py-2 shadow-[var(--shadow-md)] animate-slide-up max-w-md w-full',
+        "pointer-events-auto flex items-center gap-3 rounded-[var(--radius-md)] px-4 py-2 shadow-[var(--shadow-md)] animate-slide-up max-w-md w-full",
         tones[item.tone],
       )}
     >
@@ -81,6 +84,7 @@ function ToastBody({ item, onDone }: { item: ToastItem; onDone: () => void }) {
 
 export function useToast() {
   const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error('useToast deve ser usado dentro de <ToastProvider>');
+  if (!ctx)
+    throw new Error("useToast deve ser usado dentro de <ToastProvider>");
   return ctx;
 }

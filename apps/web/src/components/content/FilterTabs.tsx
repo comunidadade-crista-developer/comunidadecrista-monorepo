@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils/cn';
+import { cn } from "@/lib/utils/cn";
 
 export interface FilterTab<T extends string> {
   value: T;
@@ -19,7 +19,11 @@ export function FilterTabs<T extends string>({
   ariaLabel,
 }: FilterTabsProps<T>) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="flex gap-1 overflow-x-auto">
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="flex gap-1 overflow-x-auto"
+    >
       {tabs.map((tab) => {
         const active = tab.value === value;
         return (
@@ -29,10 +33,10 @@ export function FilterTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(tab.value)}
             className={cn(
-              'shrink-0 h-9 px-3 rounded-[var(--radius-md)] text-[length:var(--fs-sm)] whitespace-nowrap',
+              "shrink-0 h-9 px-3 rounded-[var(--radius-md)] text-[length:var(--fs-sm)] whitespace-nowrap",
               active
-                ? 'bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium'
-                : 'text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)]',
+                ? "bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium"
+                : "text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)]",
             )}
           >
             {tab.label}

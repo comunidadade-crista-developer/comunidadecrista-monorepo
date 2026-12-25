@@ -1,5 +1,5 @@
-import type { OutboxOp } from '../db/dexie';
-import { useOwnedOutbox } from './useOwnedOutbox';
+import type { OutboxOp } from "../db/dexie";
+import { useOwnedOutbox } from "./useOwnedOutbox";
 
 export interface UseOutboxResult {
   ops: OutboxOp[];
@@ -14,7 +14,8 @@ export function useOutbox(): UseOutboxResult {
 export function useOutboxCounts(): { pending: number; failed: number } {
   const { ops } = useOwnedOutbox();
   return {
-    pending: ops.filter((o) => o.status === 'pending' || o.status === 'syncing').length,
-    failed: ops.filter((o) => o.status === 'failed').length,
+    pending: ops.filter((o) => o.status === "pending" || o.status === "syncing")
+      .length,
+    failed: ops.filter((o) => o.status === "failed").length,
   };
 }

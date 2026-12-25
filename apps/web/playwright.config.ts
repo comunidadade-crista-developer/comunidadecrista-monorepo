@@ -1,53 +1,54 @@
-import { defineConfig, devices } from '@playwright/test';
-import { E2E_API_URL, E2E_REDIS_URL } from './e2e/environment';
+import { defineConfig, devices } from "@playwright/test";
+import { E2E_API_URL, E2E_REDIS_URL } from "./e2e/environment";
 
 // Também chega aos testes existentes que consultam process.env.VITE_API_URL.
 process.env.VITE_API_URL = E2E_API_URL;
 process.env.E2E_REDIS_URL = E2E_REDIS_URL;
 
 export default defineConfig({
-  testDir: './e2e',
+  testDir: "./e2e",
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? 'github' : 'list',
-  globalSetup: './e2e/global-setup.ts',
+  reporter: process.env.CI ? "github" : "list",
+  globalSetup: "./e2e/global-setup.ts",
   use: {
-    baseURL: 'http://localhost:5174',
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    baseURL: "http://localhost:5174",
+    trace: "on-first-retry",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure",
   },
   projects: [
     {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
   webServer: [
     {
-      command: 'pnpm --filter @comunidade/api e2e:serve',
+      command: "pnpm --filter @comunidade/api e2e:serve",
       url: `${E2E_API_URL}/health`,
       reuseExistingServer: false,
       timeout: 120_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
+      stdout: "pipe",
+      stderr: "pipe",
     },
     {
-      command: 'pnpm dev --port 5174 --strictPort',
-      url: 'http://localhost:5174',
+      command: "pnpm dev --port 5174 --strictPort",
+      url: "http://localhost:5174",
       reuseExistingServer: false,
       timeout: 60_000,
-      stdout: 'ignore',
-      stderr: 'pipe',
+      stdout: "ignore",
+      stderr: "pipe",
     },
     {
-      command: 'pnpm build --outDir dist-e2e --manifest && pnpm preview --outDir dist-e2e --port 4173 --strictPort',
-      url: 'http://localhost:4173',
+      command:
+        "pnpm build --outDir dist-e2e --manifest && pnpm preview --outDir dist-e2e --port 4173 --strictPort",
+      url: "http://localhost:4173",
       reuseExistingServer: false,
       timeout: 180_000,
-      stdout: 'ignore',
-      stderr: 'pipe',
+      stdout: "ignore",
+      stderr: "pipe",
     },
   ],
 });

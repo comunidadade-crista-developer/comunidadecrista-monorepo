@@ -1,10 +1,10 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { RequireAuth } from '@/lib/auth/RequireAuth';
-import { AppLayout } from '@/components/layout/AppLayout';
-import { SectionCard } from '@/components/sections/SectionCard';
-import { ExternalVideoCard } from '@/components/sections/ExternalVideoCard';
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { RequireAuth } from "@/lib/auth/RequireAuth";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { SectionCard } from "@/components/sections/SectionCard";
+import { ExternalVideoCard } from "@/components/sections/ExternalVideoCard";
 
-export const Route = createFileRoute('/home')({
+export const Route = createFileRoute("/home")({
   component: HomePageGuarded,
 });
 
@@ -21,14 +21,14 @@ function HomePage() {
     <AppLayout>
       <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6">
         <ExternalVideoCard
-          youtubeId={import.meta.env.VITE_HOME_VIDEO_ID }
+          youtubeId={import.meta.env.VITE_HOME_VIDEO_ID}
           title="O Que Satanás Fez em Cada Livro da Bíblia"
           description="Neste vídeo, você vai descobrir como o inimigo atuou em cada livro da Bíblia — corrompendo reis, destruindo famílias, tentando profetas e até enfrentando o próprio Jesus Cristo."
           href={`https://www.youtube.com/watch?v=${
             import.meta.env.VITE_HOME_VIDEO_ID
           }`}
           thumbnailSrc={import.meta.env.VITE_HOME_VIDEO_THUMB || undefined}
-         />
+        />
 
         <SectionCard
           title="Ensinamentos de Cristo"

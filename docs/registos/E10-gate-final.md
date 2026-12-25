@@ -9,16 +9,16 @@ não altera código da aplicação, schema, dependências nem infraestrutura.
 
 ## Rastreabilidade do plano de construção
 
-| Tarefa | Evidência existente (E2E) |
-| --- | --- |
-| T10.1 Composer contextual | contextual-communion.spec.ts |
-| T10.2 Composer geral | compose.spec.ts |
-| T10.3 Outbox persistente | sync.spec.ts, account-isolation.spec.ts |
-| T10.4 Sincronização e retry | sync-recovery.spec.ts, sync-final.spec.ts; gate adicional abaixo |
-| T10.5 Estados | compose.spec.ts, sync.spec.ts, share.spec.ts |
-| T10.6 Amém optimista e rollback | post-reconciliation.spec.ts, sync-final.spec.ts |
-| T10.7 Denúncias e cancelamento | report.spec.ts |
-| T10.8 Filtros e fixação | feed-filters.spec.ts, own-recent-post.spec.ts |
+| Tarefa                          | Evidência existente (E2E)                                        |
+| ------------------------------- | ---------------------------------------------------------------- |
+| T10.1 Composer contextual       | contextual-communion.spec.ts                                     |
+| T10.2 Composer geral            | compose.spec.ts                                                  |
+| T10.3 Outbox persistente        | sync.spec.ts, account-isolation.spec.ts                          |
+| T10.4 Sincronização e retry     | sync-recovery.spec.ts, sync-final.spec.ts; gate adicional abaixo |
+| T10.5 Estados                   | compose.spec.ts, sync.spec.ts, share.spec.ts                     |
+| T10.6 Amém optimista e rollback | post-reconciliation.spec.ts, sync-final.spec.ts                  |
+| T10.7 Denúncias e cancelamento  | report.spec.ts                                                   |
+| T10.8 Filtros e fixação         | feed-filters.spec.ts, own-recent-post.spec.ts                    |
 
 A E10 também inclui separação DEV/TEST/E2E, isolamento por conta, progresso
 individual e participação automática no estudo, partilha externa, contadores
@@ -48,13 +48,13 @@ Consultar os registos anteriores e o runbook de ambientes locais.
 
 ## Critérios e execução
 
-| Critério | Evidência | Estado |
-| --- | --- | --- |
+| Critério                                                                    | Evidência                       | Estado   |
+| --------------------------------------------------------------------------- | ------------------------------- | -------- |
 | Publicação offline, Aguardando envio, depois Publicado, uma linha e um card | sync.spec.ts + e10-gate.spec.ts | Validado |
-| Encerrar/reabrir durante envio | sync-recovery.spec.ts | Validado |
-| Amém offline com contador optimista | post-reconciliation.spec.ts | Validado |
-| Conflito post apagado e motivo na UI | post-reconciliation.spec.ts | Validado |
-| Rede lenta/intermitente e retry sem duplicação persistente | e10-gate.spec.ts | Validado |
+| Encerrar/reabrir durante envio                                              | sync-recovery.spec.ts           | Validado |
+| Amém offline com contador optimista                                         | post-reconciliation.spec.ts     | Validado |
+| Conflito post apagado e motivo na UI                                        | post-reconciliation.spec.ts     | Validado |
+| Rede lenta/intermitente e retry sem duplicação persistente                  | e10-gate.spec.ts                | Validado |
 
 Com a infraestrutura Docker de testes iniciada:
 

@@ -1,6 +1,6 @@
-import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
-import { Button } from '../Button';
+import { Check, Copy } from "lucide-react";
+import { useState } from "react";
+import { Button } from "../Button";
 
 export interface RecoveryCodeDisplayProps {
   code: string;
@@ -8,7 +8,11 @@ export interface RecoveryCodeDisplayProps {
   onContinue: () => void;
 }
 
-export function RecoveryCodeDisplay({ code, warning, onContinue }: RecoveryCodeDisplayProps) {
+export function RecoveryCodeDisplay({
+  code,
+  warning,
+  onContinue,
+}: RecoveryCodeDisplayProps) {
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
@@ -39,8 +43,12 @@ export function RecoveryCodeDisplay({ code, warning, onContinue }: RecoveryCodeD
         onClick={handleCopy}
         className="self-center"
       >
-        {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
-        {copied ? 'Copiado' : 'Copiar código'}
+        {copied ? (
+          <Check size={16} aria-hidden />
+        ) : (
+          <Copy size={16} aria-hidden />
+        )}
+        {copied ? "Copiado" : "Copiar código"}
       </Button>
 
       <div className="rounded-[var(--radius-md)] border border-[color:var(--color-warning)] bg-[color:var(--color-surface-2)] px-3 py-2 text-[length:var(--fs-sm)] text-[color:var(--color-text)]">
@@ -59,7 +67,12 @@ export function RecoveryCodeDisplay({ code, warning, onContinue }: RecoveryCodeD
         </span>
       </label>
 
-      <Button type="button" onClick={onContinue} disabled={!confirmed} fullWidth>
+      <Button
+        type="button"
+        onClick={onContinue}
+        disabled={!confirmed}
+        fullWidth
+      >
         Continuar
       </Button>
     </div>

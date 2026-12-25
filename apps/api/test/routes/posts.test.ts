@@ -6,7 +6,10 @@ import { users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
 import { cardsRepo } from "../../src/repositories/cards.js";
 import { postsRepo } from "../../src/repositories/posts.js";
-import { moderationLogRepo, reportsRepo } from "../../src/repositories/reports.js";
+import {
+  moderationLogRepo,
+  reportsRepo,
+} from "../../src/repositories/reports.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import {
@@ -75,46 +78,81 @@ beforeEach(async () => {
 
 async function studyCard(slug: string, orderIndex: number) {
   return cardsRepo(await getTestDb()).create({
-    slug, orderIndex, title: slug, gospelReference: "Mateus 5", summary: "Resumo.",
-    otReferences: [], ntReferences: [],
+    slug,
+    orderIndex,
+    title: slug,
+    gospelReference: "Mateus 5",
+    summary: "Resumo.",
+    otReferences: [],
+    ntReferences: [],
   });
 }
 
 describe("PATCH /users/me/username", () => {
   it("actualiza o perfil, o feed em cache e o login sem mudar o ID", async () => {
-    const { user, plainPassword } = await makeUserWithPassword({ username: "nome-antigo" });
-    const login = await request(app.server).post("/auth/login")
+    const { user, plainPassword } = await makeUserWithPassword({
+      username: "nome-antigo",
+    });
+    const login = await request(app.server)
+      .post("/auth/login")
       .send({ username: user.username, password: plainPassword });
     expect(login.status).toBe(200);
     const token = login.body.accessToken as string;
     const post = await makePost(user.id);
     const before = await request(app.server).get("/posts");
-    expect(before.body.posts.find((p: { id: string }) => p.id === post.id)?.author.username).toBe(user.username);
-    const updated = await request(app.server).patch("/users/me/username").set(bearer(token))
+    expect(
+      before.body.posts.find((p: { id: string }) => p.id === post.id)?.author
+        .username,
+    ).toBe(user.username);
+    const updated = await request(app.server)
+      .patch("/users/me/username")
+      .set(bearer(token))
       .send({ username: "nome-renovado", password: plainPassword });
     expect(updated.status).toBe(200);
-    expect(updated.body).toEqual({ user: { id: user.id, username: "nome-renovado", role: user.role } });
+    expect(updated.body).toEqual({
+      user: { id: user.id, username: "nome-renovado", role: user.role },
+    });
     expect(updated.headers["cache-control"]).toBe("no-store");
     const me = await request(app.server).get("/auth/me").set(bearer(token));
     expect(me.body.user.username).toBe("nome-renovado");
     const after = await request(app.server).get("/posts");
-    expect(after.body.posts.find((p: { id: string }) => p.id === post.id)?.author.username).toBe("nome-renovado");
-    const oldLogin = await request(app.server).post("/auth/login").send({ username: user.username, password: plainPassword });
+    expect(
+      after.body.posts.find((p: { id: string }) => p.id === post.id)?.author
+        .username,
+    ).toBe("nome-renovado");
+    const oldLogin = await request(app.server)
+      .post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
     expect(oldLogin.status).toBe(401);
-    const newLogin = await request(app.server).post("/auth/login").send({ username: "nome-renovado", password: plainPassword });
+    const newLogin = await request(app.server)
+      .post("/auth/login")
+      .send({ username: "nome-renovado", password: plainPassword });
     expect(newLogin.status).toBe(200);
     expect(newLogin.body.user.id).toBe(user.id);
   });
 
   it("recusa sem sessão, com palavra-passe errada, nome inválido ou ocupado", async () => {
-    const { user, plainPassword } = await makeUserWithPassword({ username: "nome-original" });
+    const { user, plainPassword } = await makeUserWithPassword({
+      username: "nome-original",
+    });
     await makeUserWithPassword({ username: "nome-ocupado" });
-    const login = await request(app.server).post("/auth/login").send({ username: user.username, password: plainPassword });
+    const login = await request(app.server)
+      .post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
     expect(login.status).toBe(200);
     const token = login.body.accessToken as string;
-    const change = (username: string, password = plainPassword) => request(app.server)
-      .patch("/users/me/username").set(bearer(token)).send({ username, password });
-    expect((await request(app.server).patch("/users/me/username").send({ username: "novo-nome", password: plainPassword })).status).toBe(401);
+    const change = (username: string, password = plainPassword) =>
+      request(app.server)
+        .patch("/users/me/username")
+        .set(bearer(token))
+        .send({ username, password });
+    expect(
+      (
+        await request(app.server)
+          .patch("/users/me/username")
+          .send({ username: "novo-nome", password: plainPassword })
+      ).status,
+    ).toBe(401);
     const wrong = await change("novo-nome", "incorrecta");
     expect(wrong.status).toBe(403);
     expect(wrong.body.error).toBe("invalid_credentials");
@@ -133,45 +171,108 @@ describe("GET /reports/mine", () => {
     const a = await account();
     const b = await account();
     const moderator = await account("admin");
-    const first = await makePost(author.user.id, { title: "Título reservado para teste" });
+    const first = await makePost(author.user.id, {
+      title: "Título reservado para teste",
+    });
     const second = await makePost(author.user.id);
     const third = await makePost(author.user.id);
     const fourth = await makePost(author.user.id);
-    const file = (token: string, postId: string, reason: string) => request(app.server).post(`/posts/${postId}/report`).set(bearer(token)).send({ category: "other", reason });
-    expect((await file(a.token, first.id, "Motivo privado A")).status).toBe(200);
-    expect((await file(b.token, first.id, "Motivo privado B")).status).toBe(200);
-    expect((await file(a.token, second.id, "Motivo retirado")).status).toBe(200);
+    const file = (token: string, postId: string, reason: string) =>
+      request(app.server)
+        .post(`/posts/${postId}/report`)
+        .set(bearer(token))
+        .send({ category: "other", reason });
+    expect((await file(a.token, first.id, "Motivo privado A")).status).toBe(
+      200,
+    );
+    expect((await file(b.token, first.id, "Motivo privado B")).status).toBe(
+      200,
+    );
+    expect((await file(a.token, second.id, "Motivo retirado")).status).toBe(
+      200,
+    );
     expect((await file(a.token, third.id, "Motivo mantido")).status).toBe(200);
-    expect((await file(a.token, fourth.id, "Motivo removido")).status).toBe(200);
-    expect((await request(app.server).delete(`/posts/${second.id}/report`).set(bearer(a.token))).status).toBe(200);
-    await reportsRepo(await getTestDb()).resolveAllForPost(third.id, "resolved_kept", moderator.user.id);
-    await reportsRepo(await getTestDb()).resolveAllForPost(fourth.id, "resolved_removed", moderator.user.id);
+    expect((await file(a.token, fourth.id, "Motivo removido")).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await request(app.server)
+          .delete(`/posts/${second.id}/report`)
+          .set(bearer(a.token))
+      ).status,
+    ).toBe(200);
+    await reportsRepo(await getTestDb()).resolveAllForPost(
+      third.id,
+      "resolved_kept",
+      moderator.user.id,
+    );
+    await reportsRepo(await getTestDb()).resolveAllForPost(
+      fourth.id,
+      "resolved_removed",
+      moderator.user.id,
+    );
     await postsRepo(await getTestDb()).softDelete(first.id, author.user.id);
     expect((await request(app.server).get("/reports/mine")).status).toBe(401);
-    const own = await request(app.server).get("/reports/mine").set(bearer(a.token));
+    const own = await request(app.server)
+      .get("/reports/mine")
+      .set(bearer(a.token));
     expect(own.status).toBe(200);
     expect(own.headers["cache-control"]).toBe("no-store");
     expect(own.body).toMatchObject({ open: 1, closed: 3 });
     expect(own.body.reports).toHaveLength(4);
-    expect(own.body.reports).toEqual(expect.arrayContaining([
-      expect.objectContaining({ postId: first.id, status: "open", reason: "Motivo privado A" }),
-      expect.objectContaining({ postId: second.id, status: "withdrawn" }),
-      expect.objectContaining({ postId: third.id, status: "resolved_kept" }),
-      expect.objectContaining({ postId: fourth.id, status: "resolved_removed" }),
-    ]));
+    expect(own.body.reports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          postId: first.id,
+          status: "open",
+          reason: "Motivo privado A",
+        }),
+        expect.objectContaining({ postId: second.id, status: "withdrawn" }),
+        expect.objectContaining({ postId: third.id, status: "resolved_kept" }),
+        expect.objectContaining({
+          postId: fourth.id,
+          status: "resolved_removed",
+        }),
+      ]),
+    );
     for (const report of own.body.reports) {
-      expect(Object.keys(report).sort()).toEqual(["category", "createdAt", "id", "postId", "reason", "status"]);
+      expect(Object.keys(report).sort()).toEqual([
+        "category",
+        "createdAt",
+        "id",
+        "postId",
+        "reason",
+        "status",
+      ]);
     }
     expect(JSON.stringify(own.body)).not.toContain("Motivo privado B");
-    expect(JSON.stringify(own.body)).not.toContain("Título reservado para teste");
-    const other = await request(app.server).get("/reports/mine").set(bearer(b.token));
-    expect(other.body.reports).toEqual([expect.objectContaining({ reason: "Motivo privado B" })]);
-    expect((await request(app.server).get("/reports/mine").set(bearer(author.token))).body.reports).toEqual([]);
-    const closed = await request(app.server).get("/reports/mine?filter=closed").set(bearer(a.token));
+    expect(JSON.stringify(own.body)).not.toContain(
+      "Título reservado para teste",
+    );
+    const other = await request(app.server)
+      .get("/reports/mine")
+      .set(bearer(b.token));
+    expect(other.body.reports).toEqual([
+      expect.objectContaining({ reason: "Motivo privado B" }),
+    ]);
+    expect(
+      (await request(app.server).get("/reports/mine").set(bearer(author.token)))
+        .body.reports,
+    ).toEqual([]);
+    const closed = await request(app.server)
+      .get("/reports/mine?filter=closed")
+      .set(bearer(a.token));
     expect(closed.body.reports).toHaveLength(3);
-    expect(closed.body.reports.every((r: { status: string }) => r.status !== "open")).toBe(true);
-    const open = await request(app.server).get("/reports/mine?filter=open").set(bearer(a.token));
-    expect(open.body.reports).toEqual([expect.objectContaining({ postId: first.id })]);
+    expect(
+      closed.body.reports.every((r: { status: string }) => r.status !== "open"),
+    ).toBe(true);
+    const open = await request(app.server)
+      .get("/reports/mine?filter=open")
+      .set(bearer(a.token));
+    expect(open.body.reports).toEqual([
+      expect.objectContaining({ postId: first.id }),
+    ]);
     const ids: string[] = [];
     let cursor: string | null = null;
     for (let i = 0; i < 4; i++) {
@@ -186,7 +287,13 @@ describe("GET /reports/mine", () => {
     }
     expect(cursor).toBeNull();
     expect(new Set(ids).size).toBe(4);
-    expect((await request(app.server).get("/reports/mine?cursor=bad").set(bearer(a.token))).status).toBe(400);
+    expect(
+      (
+        await request(app.server)
+          .get("/reports/mine?cursor=bad")
+          .set(bearer(a.token))
+      ).status,
+    ).toBe(400);
   });
 });
 
@@ -204,19 +311,41 @@ describe("GET /posts/mine", () => {
     const other = await makePost(b.user.id, { status: "pending_review" });
     const reason = "Motivo de moderação reservado ao autor.";
     const otherReason = "Outro motivo, reservado à segunda conta.";
-    expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`)
-      .set(bearer(moderator.token)).send({ reason })).status).toBe(200);
-    expect((await request(app.server).post(`/admin/posts/${other.id}/reject`)
-      .set(bearer(moderator.token)).send({ reason: otherReason })).status).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post(`/admin/posts/${rejected.id}/reject`)
+          .set(bearer(moderator.token))
+          .send({ reason })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post(`/admin/posts/${other.id}/reject`)
+          .set(bearer(moderator.token))
+          .send({ reason: otherReason })
+      ).status,
+    ).toBe(200);
     const log = moderationLogRepo(await getTestDb());
     expect(await log.listByPost(rejected.id)).toEqual([
-      expect.objectContaining({ postId: rejected.id, action: "rejected", reason }),
+      expect.objectContaining({
+        postId: rejected.id,
+        action: "rejected",
+        reason,
+      }),
     ]);
     expect(await log.listByPost(other.id)).toEqual([
-      expect.objectContaining({ postId: other.id, action: "rejected", reason: otherReason }),
+      expect.objectContaining({
+        postId: other.id,
+        action: "rejected",
+        reason: otherReason,
+      }),
     ]);
     expect((await request(app.server).get("/posts/mine")).status).toBe(401);
-    const own = await request(app.server).get("/posts/mine").set(bearer(a.token));
+    const own = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(a.token));
     expect(own.status).toBe(200);
     expect(
       own.headers["cache-control"]
@@ -224,32 +353,74 @@ describe("GET /posts/mine", () => {
         .map((directive: string) => directive.trim().toLowerCase()),
     ).toContain("no-store");
     expect(own.body.total).toBe(4);
-    expect(own.body.posts.map((p: { id: string }) => p.id).sort()).toEqual([published.id, review.id, rejected.id, hidden.id].sort());
-    expect(own.body.posts.find((p: { id: string }) => p.id === rejected.id)).toMatchObject({ isMine: true, status: "rejected", moderationReason: reason });
-    expect(own.body.posts.find((p: { id: string }) => p.id === published.id).moderationReason).toBeNull();
-    const otherPage = await request(app.server).get("/posts/mine").set(bearer(b.token));
+    expect(own.body.posts.map((p: { id: string }) => p.id).sort()).toEqual(
+      [published.id, review.id, rejected.id, hidden.id].sort(),
+    );
+    expect(
+      own.body.posts.find((p: { id: string }) => p.id === rejected.id),
+    ).toMatchObject({
+      isMine: true,
+      status: "rejected",
+      moderationReason: reason,
+    });
+    expect(
+      own.body.posts.find((p: { id: string }) => p.id === published.id)
+        .moderationReason,
+    ).toBeNull();
+    const otherPage = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(b.token));
     expect(otherPage.body.total).toBe(1);
     expect(otherPage.body.posts[0]).toMatchObject({
-      id: other.id, status: "rejected", moderationReason: otherReason,
+      id: other.id,
+      status: "rejected",
+      moderationReason: otherReason,
     });
     expect(JSON.stringify(otherPage.body)).not.toContain(reason);
     const publicFeed = await request(app.server).get("/posts");
-    expect(publicFeed.body.posts.every((p: object) => !("moderationReason" in p))).toBe(true);
-    const privateDetail = await request(app.server).get(`/posts/${rejected.id}`).set(bearer(a.token));
+    expect(
+      publicFeed.body.posts.every((p: object) => !("moderationReason" in p)),
+    ).toBe(true);
+    const privateDetail = await request(app.server)
+      .get(`/posts/${rejected.id}`)
+      .set(bearer(a.token));
     expect(privateDetail.body.post).not.toHaveProperty("moderationReason");
-    expect((await request(app.server).get(`/posts/${rejected.id}`).set(bearer(b.token))).status).toBe(404);
+    expect(
+      (
+        await request(app.server)
+          .get(`/posts/${rejected.id}`)
+          .set(bearer(b.token))
+      ).status,
+    ).toBe(404);
   });
 
   it("pesquisa literal por título ou conteúdo, filtra estado e pagina sem duplicados", async () => {
     const a = await account();
     const b = await account();
-    const first = await makePost(a.user.id, { title: "Graça 100%", content: "Outro texto" });
-    const second = await makePost(a.user.id, { title: "Partilha", content: "graça 100%" });
+    const first = await makePost(a.user.id, {
+      title: "Graça 100%",
+      content: "Outro texto",
+    });
+    const second = await makePost(a.user.id, {
+      title: "Partilha",
+      content: "graça 100%",
+    });
     await makePost(a.user.id, { title: "Graça 100x" });
-    await makePost(a.user.id, { title: "Graça 100%", status: "pending_review" });
+    await makePost(a.user.id, {
+      title: "Graça 100%",
+      status: "pending_review",
+    });
     await makePost(b.user.id, { title: "Graça 100%" });
-    const get = (cursor?: string) => request(app.server).get("/posts/mine").set(bearer(a.token))
-      .query({ search: "GRAÇA 100%", status: "published", limit: 1, ...(cursor ? { cursor } : {}) });
+    const get = (cursor?: string) =>
+      request(app.server)
+        .get("/posts/mine")
+        .set(bearer(a.token))
+        .query({
+          search: "GRAÇA 100%",
+          status: "published",
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        });
     const page1 = await get();
     expect(page1.status).toBe(200);
     expect(page1.body.total).toBe(4);
@@ -258,9 +429,18 @@ describe("GET /posts/mine", () => {
     const page2 = await get(page1.body.nextCursor);
     expect(page2.status).toBe(200);
     expect(page2.body.nextCursor).toBeNull();
-    expect([page1.body.posts[0].id, page2.body.posts[0].id].sort()).toEqual([first.id, second.id].sort());
+    expect([page1.body.posts[0].id, page2.body.posts[0].id].sort()).toEqual(
+      [first.id, second.id].sort(),
+    );
     expect((await get("inválido")).status).toBe(400);
-    expect((await request(app.server).get("/posts/mine").set(bearer(a.token)).query({ status: "bad" })).status).toBe(400);
+    expect(
+      (
+        await request(app.server)
+          .get("/posts/mine")
+          .set(bearer(a.token))
+          .query({ status: "bad" })
+      ).status,
+    ).toBe(400);
   });
 });
 
@@ -273,27 +453,48 @@ describe("GET /posts/study-participation", () => {
     const third = await studyCard("terceiro", 3);
     await makePost(a.user.id, { gospelCardId: first.id });
     await makePost(a.user.id, { gospelCardId: first.id });
-    const pending = await makePost(a.user.id, { gospelCardId: second.id, status: "pending_review" });
+    const pending = await makePost(a.user.id, {
+      gospelCardId: second.id,
+      status: "pending_review",
+    });
     await makePost(a.user.id, { gospelCardId: third.id, status: "rejected" });
-    await makePost(a.user.id, { gospelCardId: third.id, category: "ensinamento" });
+    await makePost(a.user.id, {
+      gospelCardId: third.id,
+      category: "ensinamento",
+    });
     await makePost(a.user.id);
     await makePost(b.user.id, { gospelCardId: third.id });
-    expect((await request(app.server).get("/posts/study-participation")).status).toBe(401);
-    const read = (token: string) => request(app.server).get("/posts/study-participation").set(bearer(token));
+    expect(
+      (await request(app.server).get("/posts/study-participation")).status,
+    ).toBe(401);
+    const read = (token: string) =>
+      request(app.server).get("/posts/study-participation").set(bearer(token));
     const asA = await read(a.token);
     expect(asA.status).toBe(200);
     expect(asA.headers["cache-control"]).toBe("no-store");
     expect(asA.body.cards).toHaveLength(2);
-    expect(asA.body.cards).toEqual(expect.arrayContaining([
-      { slug: first.slug, published: true, review: false },
-      { slug: second.slug, published: false, review: true },
-    ]));
-    expect((await read(b.token)).body.cards).toEqual([{ slug: third.slug, published: true, review: false }]);
+    expect(asA.body.cards).toEqual(
+      expect.arrayContaining([
+        { slug: first.slug, published: true, review: false },
+        { slug: second.slug, published: false, review: true },
+      ]),
+    );
+    expect((await read(b.token)).body.cards).toEqual([
+      { slug: third.slug, published: true, review: false },
+    ]);
     const repo = postsRepo(await getTestDb());
     await repo.setStatus(pending.id, "published");
-    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
+    expect((await read(a.token)).body.cards).toContainEqual({
+      slug: second.slug,
+      published: true,
+      review: false,
+    });
     await repo.softDelete(pending.id, a.user.id);
-    expect((await read(a.token)).body.cards).toContainEqual({ slug: second.slug, published: true, review: false });
+    expect((await read(a.token)).body.cards).toContainEqual({
+      slug: second.slug,
+      published: true,
+      review: false,
+    });
   });
 });
 
@@ -304,22 +505,52 @@ describe("GET /posts", () => {
     const second = await studyCard("segundo", 2);
     const included = await makePost(a.user.id, { gospelCardId: first.id });
     const other = await makePost(a.user.id, { gospelCardId: second.id });
-    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento" });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      category: "ensinamento",
+    });
     await makePost(a.user.id);
-    const bySlug = await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, category: "entendimento" });
+    const bySlug = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardSlug: first.slug, category: "entendimento" });
     expect(bySlug.status).toBe(200);
-    expect(bySlug.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
-    const byId = await request(app.server).get("/posts").query({ gospelCardId: first.id, category: "entendimento" });
-    expect(byId.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
+    expect(bySlug.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
+    const byId = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardId: first.id, category: "entendimento" });
+    expect(byId.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
     await makeLike(included.id, a.user.id);
     await makeLike(other.id, a.user.id);
-    const liked = await request(app.server).get("/posts").set(bearer(a.token)).query({ gospelCardSlug: first.slug, filter: "liked" });
+    const liked = await request(app.server)
+      .get("/posts")
+      .set(bearer(a.token))
+      .query({ gospelCardSlug: first.slug, filter: "liked" });
     expect(liked.status).toBe(200);
-    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([included.id]);
-    expect((await request(app.server).get("/posts").query({ gospelCardSlug: first.slug, gospelCardId: first.id })).status).toBe(400);
-    const unknown = await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe" });
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
+    expect(
+      (
+        await request(app.server)
+          .get("/posts")
+          .query({ gospelCardSlug: first.slug, gospelCardId: first.id })
+      ).status,
+    ).toBe(400);
+    const unknown = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardSlug: "nao-existe" });
     expect(unknown.body).toEqual({ posts: [], nextCursor: null });
-    expect((await request(app.server).get("/posts").query({ gospelCardSlug: "nao-existe", filter: "liked" })).status).toBe(401);
+    expect(
+      (
+        await request(app.server)
+          .get("/posts")
+          .query({ gospelCardSlug: "nao-existe", filter: "liked" })
+      ).status,
+    ).toBe(401);
   });
   it("anónimo: só publicados, sem authorId, isLiked/isMine a false", async () => {
     const { user } = await account();
@@ -391,22 +622,34 @@ describe("GET /posts", () => {
     const a = await account();
     const b = await account();
     const now = Date.now();
-    const older = await makePost(b.user.id, { createdAt: new Date(now - 4000) });
+    const older = await makePost(b.user.id, {
+      createdAt: new Date(now - 4000),
+    });
     const own = await makePost(a.user.id, { createdAt: new Date(now - 3000) });
-    const newer = await makePost(b.user.id, { createdAt: new Date(now - 2000) });
-    const newest = await makePost(b.user.id, { createdAt: new Date(now - 1000) });
+    const newer = await makePost(b.user.id, {
+      createdAt: new Date(now - 2000),
+    });
+    const newest = await makePost(b.user.id, {
+      createdAt: new Date(now - 1000),
+    });
     const read = (token?: string, cursor?: string) => {
-      const r = request(app.server).get("/posts").query({ limit: 1, ...(cursor ? { cursor } : {}) });
+      const r = request(app.server)
+        .get("/posts")
+        .query({ limit: 1, ...(cursor ? { cursor } : {}) });
       return token ? r.set(bearer(token)) : r;
     };
-    const ids = (response: request.Response) => response.body.posts.map((p: { id: string }) => p.id);
+    const ids = (response: request.Response) =>
+      response.body.posts.map((p: { id: string }) => p.id);
     const publicPage = await read(); // Aquecer Redis com a página pública.
     expect(publicPage.status).toBe(200);
     expect(ids(publicPage)).toEqual([newest.id]);
     const first = await read(a.token);
     expect(first.status).toBe(200);
     expect(ids(first)).toEqual([own.id, newest.id]);
-    expect(first.body.posts[0]).toMatchObject({ isMine: true, status: "published" });
+    expect(first.body.posts[0]).toMatchObject({
+      isMine: true,
+      status: "published",
+    });
     expect(first.body.nextCursor).toBeTruthy();
     const second = await read(a.token, first.body.nextCursor);
     expect(second.status).toBe(200);
@@ -432,23 +675,52 @@ describe("GET /posts", () => {
     const first = await studyCard("primeiro", 1);
     const second = await studyCard("segundo", 2);
     const now = Date.now();
-    const own = await makePost(a.user.id, { gospelCardId: first.id, createdAt: new Date(now - 5000) });
-    const other = await makePost(b.user.id, { gospelCardId: first.id, createdAt: new Date(now - 4000) });
-    await makePost(a.user.id, { gospelCardId: second.id, createdAt: new Date(now - 3000) });
-    await makePost(a.user.id, { gospelCardId: first.id, category: "ensinamento", createdAt: new Date(now - 2000) });
-    await makePost(a.user.id, { gospelCardId: first.id, status: "hidden", createdAt: new Date(now - 1000) });
+    const own = await makePost(a.user.id, {
+      gospelCardId: first.id,
+      createdAt: new Date(now - 5000),
+    });
+    const other = await makePost(b.user.id, {
+      gospelCardId: first.id,
+      createdAt: new Date(now - 4000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: second.id,
+      createdAt: new Date(now - 3000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      category: "ensinamento",
+      createdAt: new Date(now - 2000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      status: "hidden",
+      createdAt: new Date(now - 1000),
+    });
     await makeLike(other.id, a.user.id);
-    const read = (filter: string) => request(app.server).get("/posts").set(bearer(a.token))
-      .query({ filter, gospelCardSlug: first.slug, category: "entendimento" });
+    const read = (filter: string) =>
+      request(app.server).get("/posts").set(bearer(a.token)).query({
+        filter,
+        gospelCardSlug: first.slug,
+        category: "entendimento",
+      });
     const recent = await read("recent");
     expect(recent.status).toBe(200);
-    expect(recent.body.posts.map((p: { id: string }) => p.id)).toEqual([own.id, other.id]);
+    expect(recent.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      own.id,
+      other.id,
+    ]);
     const top = await read("top");
     expect(top.status).toBe(200);
-    expect(top.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id, own.id]);
+    expect(top.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      other.id,
+      own.id,
+    ]);
     const liked = await read("liked");
     expect(liked.status).toBe(200);
-    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([other.id]);
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      other.id,
+    ]);
   });
 
   it("não fixa publicados antigos ou indisponíveis; revisão continua elegível", async () => {
@@ -463,12 +735,25 @@ describe("GET /posts", () => {
     const read = () => request(app.server).get("/posts").set(bearer(a.token));
     const initial = await read();
     expect(initial.status).toBe(200);
-    expect(initial.body.posts.map((p: { id: string }) => p.id)).toEqual([newest.id, expired.id]);
-    const review = await makePost(a.user.id, { status: "pending_review", createdAt: old });
+    expect(initial.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      newest.id,
+      expired.id,
+    ]);
+    const review = await makePost(a.user.id, {
+      status: "pending_review",
+      createdAt: old,
+    });
     const pending = await read();
     expect(pending.status).toBe(200);
-    expect(pending.body.posts.map((p: { id: string }) => p.id)).toEqual([review.id, newest.id, expired.id]);
-    expect(pending.body.posts[0]).toMatchObject({ isMine: true, status: "pending_review" });
+    expect(pending.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      review.id,
+      newest.id,
+      expired.id,
+    ]);
+    expect(pending.body.posts[0]).toMatchObject({
+      isMine: true,
+      status: "pending_review",
+    });
   });
 
   it("pagina por cursor sem repetir nem saltar; limite respeitado", async () => {
@@ -582,38 +867,64 @@ describe("POST /posts", () => {
     const created = await create(author.token, {}, key);
     expect(created.status).toBe(201);
     const id = created.body.post.id as string;
-    expect(created.body.post).toMatchObject({ id, creationKey: key, isMine: true });
+    expect(created.body.post).toMatchObject({
+      id,
+      creationKey: key,
+      isMine: true,
+    });
     expect(created.body.post).not.toHaveProperty("creationRequestHash");
     const anon = await request(app.server).get("/posts");
     expect(anon.status).toBe(200);
     expect(anon.body.posts[0]).toMatchObject({ id, isMine: false });
     expect(anon.body.posts[0]).not.toHaveProperty("creationKey");
-    const own = await request(app.server).get("/posts").set(bearer(author.token));
+    const own = await request(app.server)
+      .get("/posts")
+      .set(bearer(author.token));
     expect(own.status).toBe(200);
     expect(own.headers["cache-control"]).toBe("no-store");
-    expect(own.body.posts[0]).toMatchObject({ id, isMine: true, creationKey: key });
-    const mine = await request(app.server).get("/posts/mine").set(bearer(author.token));
+    expect(own.body.posts[0]).toMatchObject({
+      id,
+      isMine: true,
+      creationKey: key,
+    });
+    const mine = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(author.token));
     expect(mine.status).toBe(200);
     expect(mine.body.posts[0]).toMatchObject({ id, creationKey: key });
-    const outsider = await request(app.server).get("/posts").set(bearer(other.token));
+    const outsider = await request(app.server)
+      .get("/posts")
+      .set(bearer(other.token));
     expect(outsider.status).toBe(200);
     expect(outsider.body.posts[0]).toMatchObject({ id, isMine: false });
     expect(outsider.body.posts[0]).not.toHaveProperty("creationKey");
     for (const token of [author.token, other.token]) {
-      const detail = await request(app.server).get(`/posts/${id}`).set(bearer(token));
+      const detail = await request(app.server)
+        .get(`/posts/${id}`)
+        .set(bearer(token));
       expect(detail.status).toBe(200);
-      if (token === author.token) expect(detail.body.post.creationKey).toBe(key);
+      if (token === author.token)
+        expect(detail.body.post.creationKey).toBe(key);
       else expect(detail.body.post).not.toHaveProperty("creationKey");
       expect(detail.body.post).not.toHaveProperty("creationRequestHash");
-      const bootstrap = await request(app.server).get("/sync/bootstrap").set(bearer(token));
+      const bootstrap = await request(app.server)
+        .get("/sync/bootstrap")
+        .set(bearer(token));
       expect(bootstrap.status).toBe(200);
-      expect(JSON.stringify(bootstrap.body)).not.toContain("creationRequestHash");
-      if (token === author.token) expect(bootstrap.body.myPosts).toContainEqual(expect.objectContaining({ id, creationKey: key }));
+      expect(JSON.stringify(bootstrap.body)).not.toContain(
+        "creationRequestHash",
+      );
+      if (token === author.token)
+        expect(bootstrap.body.myPosts).toContainEqual(
+          expect.objectContaining({ id, creationKey: key }),
+        );
       else expect(JSON.stringify(bootstrap.body)).not.toContain(key);
     }
     if (redis) {
       const keys = await redis.keys("cc:v1:feed:*");
-      const values = await Promise.all(keys.map((cacheKey) => redis!.get(cacheKey)));
+      const values = await Promise.all(
+        keys.map((cacheKey) => redis!.get(cacheKey)),
+      );
       expect(values.some((value) => value?.includes(id))).toBe(true);
       expect(JSON.stringify(values)).not.toContain(key);
       expect(JSON.stringify(values)).not.toContain("creationRequestHash");
@@ -654,19 +965,29 @@ describe("POST /posts", () => {
   it("sinal de spam → pending_review: fora do feed público, visível ao autor", async () => {
     const { token } = await account();
     const key = idem();
-    const res = await create(token, {
-      title: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      content: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-    }, key);
+    const res = await create(
+      token,
+      {
+        title: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        content: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      },
+      key,
+    );
     expect(res.status).toBe(201);
     expect(res.body.status).toBe("pending_review");
     const pub = await request(app.server).get("/posts");
     expect(pub.body.posts).toHaveLength(0);
     const mine = await request(app.server).get("/posts").set(bearer(token));
     expect(mine.body.posts).toHaveLength(1);
-    expect(mine.body.posts[0]).toMatchObject({ id: res.body.post.id, status: "pending_review", creationKey: key });
+    expect(mine.body.posts[0]).toMatchObject({
+      id: res.body.post.id,
+      status: "pending_review",
+      creationKey: key,
+    });
     const admin = await account("admin");
-    const detail = await request(app.server).get(`/posts/${res.body.post.id}`).set(bearer(admin.token));
+    const detail = await request(app.server)
+      .get(`/posts/${res.body.post.id}`)
+      .set(bearer(admin.token));
     expect(detail.status).toBe(200);
     expect(detail.body.post).not.toHaveProperty("creationKey");
   });
@@ -837,15 +1158,25 @@ describe("likes", () => {
     expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
     const mine = await request(app.server).get("/posts").set(bearer(fan.token));
     expect(mine.body.posts[0]).toMatchObject({ isLiked: true, likesCount: 1 });
-    const authorFeed = await request(app.server).get("/posts").set(bearer(author.token));
-    expect(authorFeed.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 1 });
+    const authorFeed = await request(app.server)
+      .get("/posts")
+      .set(bearer(author.token));
+    expect(authorFeed.body.posts[0]).toMatchObject({
+      isLiked: false,
+      likesCount: 1,
+    });
 
     const removed = await request(app.server)
       .delete(`/posts/${post.id}/like`)
       .set(bearer(fan.token));
     expect(removed.status).toBe(200);
-    const after = await request(app.server).get("/posts").set(bearer(fan.token));
-    expect(after.body.posts[0]).toMatchObject({ isLiked: false, likesCount: 0 });
+    const after = await request(app.server)
+      .get("/posts")
+      .set(bearer(fan.token));
+    expect(after.body.posts[0]).toMatchObject({
+      isLiked: false,
+      likesCount: 0,
+    });
   });
 });
 
@@ -921,13 +1252,34 @@ describe("denúncias", () => {
       expect(res.status).toBe(200);
       return res.body.posts.find((p: { id: string }) => p.id === post.id);
     };
-    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: null });
-    expect((await request(app.server).post(`/posts/${post.id}/report`).set(bearer(reporter.token)).send({ category: "spam" })).status).toBe(200);
-    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "open" });
-    expect(await read(author.token)).toMatchObject({ viewerReportStatus: null });
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: null,
+    });
+    expect(
+      (
+        await request(app.server)
+          .post(`/posts/${post.id}/report`)
+          .set(bearer(reporter.token))
+          .send({ category: "spam" })
+      ).status,
+    ).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: "open",
+    });
+    expect(await read(author.token)).toMatchObject({
+      viewerReportStatus: null,
+    });
     expect(await read()).not.toHaveProperty("viewerReportStatus");
-    expect((await request(app.server).delete(`/posts/${post.id}/report`).set(bearer(reporter.token))).status).toBe(200);
-    expect(await read(reporter.token)).toMatchObject({ viewerReportStatus: "withdrawn" });
+    expect(
+      (
+        await request(app.server)
+          .delete(`/posts/${post.id}/report`)
+          .set(bearer(reporter.token))
+      ).status,
+    ).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: "withdrawn",
+    });
   });
 
   it("retirar sem nunca ter denunciado → 404", async () => {

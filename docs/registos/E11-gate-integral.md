@@ -1,6 +1,6 @@
 # Gate E11 — validação integral
 
-**Estado:** etapas A, [B](E11-gate-b-sessoes.md) e [C](E11-gate-c-identidade.md) validadas; [D](E11-gate-d-integracao.md) em validação; gate integral aberto. Baseline local: 757/757 API (62 ficheiros), 71/71 E2E, 828 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+**Estado:** etapas A, [B](E11-gate-b-sessoes.md), [C](E11-gate-c-identidade.md) e [D](E11-gate-d-integracao.md) validadas; [E](E11-gate-e-seguranca.md) em revisão; gate integral aberto. Baseline local: 757/757 API (62 ficheiros), 73/73 E2E, 830 no total. Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
 
 ## Etapa A — qualidade das ferramentas
 
@@ -24,7 +24,10 @@ A etapa A passou localmente sem diagnósticos e com 63/63 E2E. O comando E2E pas
 
 Nenhum código de produção foi alterado nesta etapa A. Não foram executados typecheck integral, lint, build, PostgreSQL ou Playwright no ambiente de preparação.
 
-
 ## Etapas B e C
 
 B validada localmente em 23/12/2026, incluindo typecheck E2E, 6/6 corridas e 18/18 repetidas, 25/25 regressões web, 45/45 regressões API e os dois logs 2/2 de bloqueios. A C reutiliza a chave de criação existente na outbox, com associação duradoura em posts, exposição exclusiva ao autor e reconciliação visual não destrutiva. C validada localmente em 24/12/2026: Drizzle sem drift, 757/757 API, 71/71 E2E, 125 execuções E2E nos seis grupos após o último fix. D acrescenta cobertura de integração sem alterações de produção; E permanece pendente.
+
+## Etapas D e E
+
+D validada em 25/12/2026, com 127 execuções acumuladas após o fix textual e 73/73 E2E integrais. E em revisão; ver registo específico. Não fechar antes da validação real e revisão dos riscos.

@@ -1,6 +1,6 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 
-export type SyncStatusValue = 'idle' | 'syncing' | 'error';
+export type SyncStatusValue = "idle" | "syncing" | "error";
 
 interface SyncState {
   status: SyncStatusValue;
@@ -19,12 +19,12 @@ interface SyncState {
 }
 
 const initialState = {
-  status: 'idle' as SyncStatusValue,
+  status: "idle" as SyncStatusValue,
   pendingCount: 0,
   failedCount: 0,
   lastSyncAt: null as number | null,
   lastError: null as string | null,
-  isOnline: typeof navigator === 'undefined' ? true : navigator.onLine,
+  isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
 };
 
 export const useSyncStore = create<SyncState>((set) => ({

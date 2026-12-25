@@ -203,11 +203,13 @@ export const AdminReportListResponse = z.object({
 });
 export type AdminReportListResponse = z.infer<typeof AdminReportListResponse>;
 
-export const AdminReportGroupsQuery = z.object({
-  status: z.union([AdminReportStatus, z.literal("all")]).default("open"),
-  cursor: CursorParam.optional(),
-  limit: LimitParam,
-}).superRefine((q, ctx) => checkCursor(q, "admin_report_groups", ctx));
+export const AdminReportGroupsQuery = z
+  .object({
+    status: z.union([AdminReportStatus, z.literal("all")]).default("open"),
+    cursor: CursorParam.optional(),
+    limit: LimitParam,
+  })
+  .superRefine((q, ctx) => checkCursor(q, "admin_report_groups", ctx));
 export type AdminReportGroupsQuery = z.infer<typeof AdminReportGroupsQuery>;
 
 export const AdminReportGroup = z.object({
@@ -227,7 +229,9 @@ export const AdminReportGroupsResponse = z.object({
   groups: z.array(AdminReportGroup),
   nextCursor: z.string().nullable(),
 });
-export type AdminReportGroupsResponse = z.infer<typeof AdminReportGroupsResponse>;
+export type AdminReportGroupsResponse = z.infer<
+  typeof AdminReportGroupsResponse
+>;
 
 export const AdminModerationLogQuery = z
   .object({

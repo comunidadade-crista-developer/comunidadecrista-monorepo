@@ -25,7 +25,6 @@ Web Locks e contexto seguro são requisitos (já usados na outbox); sem lock nã
 
 A identidade estável de criação das publicações (E11.C) está aprovada e fica separada. A revisão integral da conta e restantes fronteiras da E11 permanece aberta.
 
-
 ## Validação comunicada em 23/12/2026
 
 - API: 749/749 em 60 ficheiros (200,26 s); regressões específicas 45/45; dois logs independentes de locks 2/2 (3,98 s e 5,92 s). Não se registam repetições adicionais não demonstradas.

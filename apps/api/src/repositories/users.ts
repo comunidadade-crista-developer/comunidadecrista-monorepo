@@ -61,11 +61,24 @@ export function usersRepo(db: Executor) {
     },
 
     /** Não alterar uma conta entretanto modificada, desactivada ou apagada. */
-    async renameActive(id: string, previousUsername: string, passwordHash: string, username: string): Promise<User | null> {
-      const [row] = await db.update(users)
+    async renameActive(
+      id: string,
+      previousUsername: string,
+      passwordHash: string,
+      username: string,
+    ): Promise<User | null> {
+      const [row] = await db
+        .update(users)
         .set({ username, updatedAt: new Date() })
-        .where(and(eq(users.id, id), eq(users.username, previousUsername),
-          eq(users.passwordHash, passwordHash), isNull(users.deletedAt), isNull(users.deletionRequestedAt)))
+        .where(
+          and(
+            eq(users.id, id),
+            eq(users.username, previousUsername),
+            eq(users.passwordHash, passwordHash),
+            isNull(users.deletedAt),
+            isNull(users.deletionRequestedAt),
+          ),
+        )
         .returning();
       return row ?? null;
     },
@@ -111,15 +124,29 @@ export function refreshTokensRepo(db: Database) {
     },
 
     /** Emissão de sessão só depois de revalidar o hash sob o lock da conta. */
-    async createForLogin(data: NewRefreshToken, verifiedHash: string, cancelPending = false): Promise<{ pendingRecoveryCancelled: boolean } | null> {
+    async createForLogin(
+      data: NewRefreshToken,
+      verifiedHash: string,
+      cancelPending = false,
+    ): Promise<{ pendingRecoveryCancelled: boolean } | null> {
       return db.transaction(async (tx) => {
-        const [user] = await tx.select({ passwordHash: users.passwordHash })
-          .from(users).where(and(eq(users.id, data.userId), isNull(users.deletedAt),
-            isNull(users.deletionRequestedAt))).for("update").limit(1);
+        const [user] = await tx
+          .select({ passwordHash: users.passwordHash })
+          .from(users)
+          .where(
+            and(
+              eq(users.id, data.userId),
+              isNull(users.deletedAt),
+              isNull(users.deletionRequestedAt),
+            ),
+          )
+          .for("update")
+          .limit(1);
         if (!user || user.passwordHash !== verifiedHash) return null;
         let pendingRecoveryCancelled = false;
         if (cancelPending) {
-          const removed = await tx.delete(pendingPasswordResets)
+          const removed = await tx
+            .delete(pendingPasswordResets)
             .where(eq(pendingPasswordResets.userId, data.userId))
             .returning({ userId: pendingPasswordResets.userId });
           pendingRecoveryCancelled = removed.length > 0;
@@ -150,13 +177,25 @@ export function refreshTokensRepo(db: Database) {
       graceMs = 0,
     ): Promise<RotateResult> {
       return db.transaction(async (tx) => {
-        const [candidate] = await tx.select({ userId: refreshTokens.userId })
-          .from(refreshTokens).where(eq(refreshTokens.tokenHash, oldHash)).limit(1);
+        const [candidate] = await tx
+          .select({ userId: refreshTokens.userId })
+          .from(refreshTokens)
+          .where(eq(refreshTokens.tokenHash, oldHash))
+          .limit(1);
         if (!candidate) return { status: "not_found" as const };
         // Lock da conta ANTES do token: serializa com alteração/recuperação da password.
-        const [activeUser] = await tx.select({ id: users.id }).from(users)
-          .where(and(eq(users.id, candidate.userId), isNull(users.deletedAt),
-            isNull(users.deletionRequestedAt))).for("update").limit(1);
+        const [activeUser] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.id, candidate.userId),
+              isNull(users.deletedAt),
+              isNull(users.deletionRequestedAt),
+            ),
+          )
+          .for("update")
+          .limit(1);
         if (!activeUser) return { status: "not_found" as const };
         const [row] = await tx
           .select()
@@ -251,18 +290,36 @@ export function refreshTokensRepo(db: Database) {
     /** Logout serializado com a rotação, incluindo credenciais já rodadas. */
     async logoutByHash(tokenHash: string): Promise<void> {
       await db.transaction(async (tx) => {
-        const [candidate] = await tx.select({ userId: refreshTokens.userId })
-          .from(refreshTokens).where(eq(refreshTokens.tokenHash, tokenHash)).limit(1);
+        const [candidate] = await tx
+          .select({ userId: refreshTokens.userId })
+          .from(refreshTokens)
+          .where(eq(refreshTokens.tokenHash, tokenHash))
+          .limit(1);
         if (!candidate) return;
-        const [account] = await tx.select({ id: users.id }).from(users)
-          .where(eq(users.id, candidate.userId)).for("update").limit(1);
+        const [account] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, candidate.userId))
+          .for("update")
+          .limit(1);
         if (!account) return;
-        const [row] = await tx.select().from(refreshTokens)
-          .where(eq(refreshTokens.tokenHash, tokenHash)).for("update").limit(1);
+        const [row] = await tx
+          .select()
+          .from(refreshTokens)
+          .where(eq(refreshTokens.tokenHash, tokenHash))
+          .for("update")
+          .limit(1);
         const now = new Date();
         if (!row || row.expiresAt <= now) return;
-        await tx.update(refreshTokens).set({ revokedAt: now })
-          .where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
+        await tx
+          .update(refreshTokens)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(refreshTokens.familyId, row.familyId),
+              isNull(refreshTokens.revokedAt),
+            ),
+          );
       });
     },
 

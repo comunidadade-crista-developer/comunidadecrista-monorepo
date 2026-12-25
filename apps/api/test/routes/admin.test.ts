@@ -70,15 +70,29 @@ const ID = "0190a0a0-0000-7000-8000-000000000001";
 it("GET /admin/session revalida o papel actual, sem conteúdo nem cache", async () => {
   expect((await request(app.server).get("/admin/session")).status).toBe(401);
   const brother = await loginAs(app, "user");
-  expect((await request(app.server).get("/admin/session").set(bearer(brother.token))).status).toBe(403);
+  expect(
+    (await request(app.server).get("/admin/session").set(bearer(brother.token)))
+      .status,
+  ).toBe(403);
   const moderator = await admin();
-  const allowed = await request(app.server).get("/admin/session").set(bearer(moderator.token));
+  const allowed = await request(app.server)
+    .get("/admin/session")
+    .set(bearer(moderator.token));
   expect(allowed.status).toBe(204);
   expect(allowed.text).toBe("");
   expect(allowed.headers["cache-control"]).toBe("no-store");
   const db = await getTestDb();
-  await db.update(users).set({ role: "user" }).where(eq(users.id, moderator.user.id));
-  expect((await request(app.server).get("/admin/session").set(bearer(moderator.token))).status).toBe(403);
+  await db
+    .update(users)
+    .set({ role: "user" })
+    .where(eq(users.id, moderator.user.id));
+  expect(
+    (
+      await request(app.server)
+        .get("/admin/session")
+        .set(bearer(moderator.token))
+    ).status,
+  ).toBe(403);
 });
 
 describe("autenticação e autorização", () => {
@@ -446,62 +460,151 @@ describe("GET /admin/reports/groups", () => {
   it("agrega todas as denúncias por ID antes de paginar, filtra sem truncar os totais e preserva o histórico individual", async () => {
     const a = await admin();
     const author = await makeUser();
-    const first = await makePost(author.id, { title: "Mesmo título", createdAt: new Date("2026-01-02T00:00:00Z"), status: "pending_review" });
-    const second = await makePost(author.id, { title: "Mesmo título", createdAt: new Date("2026-01-01T00:00:00Z") });
+    const first = await makePost(author.id, {
+      title: "Mesmo título",
+      createdAt: new Date("2026-01-02T00:00:00Z"),
+      status: "pending_review",
+    });
+    const second = await makePost(author.id, {
+      title: "Mesmo título",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
     await makePost(author.id, { title: "Sem denúncias" });
-    for (let i = 0; i < 23; i++) await makeReport(first.id, (await makeUser()).id, { category: "doctrine" });
-    await makeReport(first.id, (await makeUser()).id, { category: "offensive" });
+    for (let i = 0; i < 23; i++)
+      await makeReport(first.id, (await makeUser()).id, {
+        category: "doctrine",
+      });
+    await makeReport(first.id, (await makeUser()).id, {
+      category: "offensive",
+    });
     await makeReport(first.id, (await makeUser()).id, { status: "withdrawn" });
-    await makeReport(second.id, (await makeUser()).id, { status: "resolved_kept" });
-    const get = (url: string) => request(app.server).get(url).set(bearer(a.token));
+    await makeReport(second.id, (await makeUser()).id, {
+      status: "resolved_kept",
+    });
+    const get = (url: string) =>
+      request(app.server).get(url).set(bearer(a.token));
     const page = await get("/admin/reports/groups?status=all&limit=1");
     expect(page.status).toBe(200);
     expect(page.headers["cache-control"]).toBe("no-store");
     expect(page.body.groups).toHaveLength(1);
-    expect(page.body.groups[0]).toMatchObject({ postId: first.id, postTitle: "Mesmo título", postStatus: "pending_review", total: 25, matching: 25, open: 24, openByCategory: { doctrine: 23, offensive: 1, spam: 0, off_topic: 0, other: 0 } });
+    expect(page.body.groups[0]).toMatchObject({
+      postId: first.id,
+      postTitle: "Mesmo título",
+      postStatus: "pending_review",
+      total: 25,
+      matching: 25,
+      open: 24,
+      openByCategory: {
+        doctrine: 23,
+        offensive: 1,
+        spam: 0,
+        off_topic: 0,
+        other: 0,
+      },
+    });
     expect(page.body.groups[0]).not.toHaveProperty("authorId");
     expect(page.body.nextCursor).toBeTruthy();
-    const next = await get(`/admin/reports/groups?status=all&limit=1&cursor=${page.body.nextCursor}`);
+    const next = await get(
+      `/admin/reports/groups?status=all&limit=1&cursor=${page.body.nextCursor}`,
+    );
     expect(next.status).toBe(200);
     expect(next.body.groups).toHaveLength(1);
-    expect(next.body.groups[0]).toMatchObject({ postId: second.id, total: 1, open: 0 });
+    expect(next.body.groups[0]).toMatchObject({
+      postId: second.id,
+      total: 1,
+      open: 0,
+    });
     expect(next.body.nextCursor).toBeNull();
     const filtered = await get("/admin/reports/groups?status=withdrawn");
     expect(filtered.status).toBe(200);
     expect(filtered.body.groups).toHaveLength(1);
-    expect(filtered.body.groups[0]).toMatchObject({ postId: first.id, total: 25, matching: 1, open: 24 });
+    expect(filtered.body.groups[0]).toMatchObject({
+      postId: first.id,
+      total: 25,
+      matching: 1,
+      open: 24,
+    });
     const defaultOpen = await get("/admin/reports/groups");
     expect(defaultOpen.body.groups).toHaveLength(1);
-    expect(defaultOpen.body.groups[0]).toMatchObject({ postId: first.id, matching: 24 });
-    const individual = await get(`/admin/reports?status=all&postId=${first.id}&limit=20`);
+    expect(defaultOpen.body.groups[0]).toMatchObject({
+      postId: first.id,
+      matching: 24,
+    });
+    const individual = await get(
+      `/admin/reports?status=all&postId=${first.id}&limit=20`,
+    );
     expect(individual.status).toBe(200);
     expect(individual.body.reports).toHaveLength(20);
-    const rest = await get(`/admin/reports?status=all&postId=${first.id}&limit=20&cursor=${individual.body.nextCursor}`);
+    const rest = await get(
+      `/admin/reports?status=all&postId=${first.id}&limit=20&cursor=${individual.body.nextCursor}`,
+    );
     expect(rest.status).toBe(200);
     const rows = [...individual.body.reports, ...rest.body.reports];
     expect(rows).toHaveLength(25);
     expect(new Set(rows.map((r: { id: string }) => r.id)).size).toBe(25);
-    expect(rows.every((r: { postId: string }) => r.postId === first.id)).toBe(true);
+    expect(rows.every((r: { postId: string }) => r.postId === first.id)).toBe(
+      true,
+    );
     expect(rest.body.nextCursor).toBeNull();
-    expect((await get(`/admin/reports/groups?cursor=${individual.body.nextCursor}`)).status).toBe(400);
-    expect((await get(`/admin/reports?cursor=${page.body.nextCursor}`)).status).toBe(400);
+    expect(
+      (await get(`/admin/reports/groups?cursor=${individual.body.nextCursor}`))
+        .status,
+    ).toBe(400);
+    expect(
+      (await get(`/admin/reports?cursor=${page.body.nextCursor}`)).status,
+    ).toBe(400);
     // A decisão muda o conjunto das abertas, mas mantém o total histórico.
-    expect((await request(app.server).post(`/admin/posts/${first.id}/approve`).set(bearer(a.token)).send({})).status).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post(`/admin/posts/${first.id}/approve`)
+          .set(bearer(a.token))
+          .send({})
+      ).status,
+    ).toBe(200);
     const after = await get("/admin/reports/groups?status=resolved_kept");
-    expect(after.body.groups.find((r: { postId: string }) => r.postId === first.id)).toMatchObject({ postStatus: "published", total: 25, matching: 24, open: 0 });
+    expect(
+      after.body.groups.find((r: { postId: string }) => r.postId === first.id),
+    ).toMatchObject({
+      postStatus: "published",
+      total: 25,
+      matching: 24,
+      open: 0,
+    });
   });
 
   it("protege a agregação, recusa filtros inválidos e revalida a despromoção", async () => {
-    expect((await request(app.server).get("/admin/reports/groups?status=invalid")).status).toBe(401);
+    expect(
+      (await request(app.server).get("/admin/reports/groups?status=invalid"))
+        .status,
+    ).toBe(401);
     const brother = await loginAs(app, "user");
-    expect((await request(app.server).get("/admin/reports/groups?status=invalid").set(bearer(brother.token))).status).toBe(403);
+    expect(
+      (
+        await request(app.server)
+          .get("/admin/reports/groups?status=invalid")
+          .set(bearer(brother.token))
+      ).status,
+    ).toBe(403);
     const a = await admin();
     for (const query of ["status=invalid", "limit=51", "cursor=YWJj"]) {
-      expect((await request(app.server).get(`/admin/reports/groups?${query}`).set(bearer(a.token))).status).toBe(400);
+      expect(
+        (
+          await request(app.server)
+            .get(`/admin/reports/groups?${query}`)
+            .set(bearer(a.token))
+        ).status,
+      ).toBe(400);
     }
     const db = await getTestDb();
     await db.update(users).set({ role: "user" }).where(eq(users.id, a.user.id));
-    expect((await request(app.server).get("/admin/reports/groups").set(bearer(a.token))).status).toBe(403);
+    expect(
+      (
+        await request(app.server)
+          .get("/admin/reports/groups")
+          .set(bearer(a.token))
+      ).status,
+    ).toBe(403);
   });
 });
 
@@ -561,26 +664,54 @@ it("GET /admin/moderation-log preserva histórico após purga, pagina e não exp
   const rejected = await makePost(author.id, { status: "pending_review" });
   const note = "Nota interna exclusiva da auditoria.";
   const reason = "Motivo privado de rejeição para o autor.";
-  const get = (url: string) => request(app.server).get(url).set(bearer(viewer.token));
+  const get = (url: string) =>
+    request(app.server).get(url).set(bearer(viewer.token));
   expect((await promoteAdmin(db, target.username)).ok).toBe(true);
   expect((await demoteAdmin(db, target.username)).ok).toBe(true);
-  expect((await request(app.server).post(`/admin/posts/${approved.id}/approve`).set(bearer(moderator.token)).send({ note })).status).toBe(200);
-  expect((await request(app.server).post(`/admin/posts/${rejected.id}/reject`).set(bearer(moderator.token)).send({ reason })).status).toBe(200);
+  expect(
+    (
+      await request(app.server)
+        .post(`/admin/posts/${approved.id}/approve`)
+        .set(bearer(moderator.token))
+        .send({ note })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await request(app.server)
+        .post(`/admin/posts/${rejected.id}/reject`)
+        .set(bearer(moderator.token))
+        .send({ reason })
+    ).status,
+  ).toBe(200);
   const first = await get("/admin/moderation-log?limit=2");
   expect(first.status).toBe(200);
   expect(first.headers["cache-control"]).toBe("no-store");
   expect(first.body.entries).toHaveLength(2);
   expect(first.body.nextCursor).toBeTruthy();
-  const second = await get(`/admin/moderation-log?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`);
+  const second = await get(
+    `/admin/moderation-log?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`,
+  );
   expect(second.status).toBe(200);
   expect(second.body.entries).toHaveLength(2);
   expect(second.body.nextCursor).toBeNull();
   const entries = [...first.body.entries, ...second.body.entries];
-  expect(new Set(entries.map(e => e.id)).size).toBe(4);
-  expect(entries.map(e => e.action)).toEqual(["rejected", "approved", "admin.demoted", "admin.promoted"]);
-  const filtered = await get(`/admin/moderation-log?action=approved&postId=${approved.id}`);
+  expect(new Set(entries.map((e) => e.id)).size).toBe(4);
+  expect(entries.map((e) => e.action)).toEqual([
+    "rejected",
+    "approved",
+    "admin.demoted",
+    "admin.promoted",
+  ]);
+  const filtered = await get(
+    `/admin/moderation-log?action=approved&postId=${approved.id}`,
+  );
   expect(filtered.body.entries).toHaveLength(1);
-  expect(filtered.body.entries[0]).toMatchObject({ reason: note, moderator: { username: moderator.user.username }, postId: approved.id });
+  expect(filtered.body.entries[0]).toMatchObject({
+    reason: note,
+    moderator: { username: moderator.user.username },
+    postId: approved.id,
+  });
   const publicDetail = await request(app.server).get(`/posts/${approved.id}`);
   expect(publicDetail.status).toBe(200);
   expect(publicDetail.text).not.toContain(note);
@@ -588,8 +719,13 @@ it("GET /admin/moderation-log preserva histórico após purga, pagina e não exp
   expect(publicFeed.status).toBe(200);
   expect(publicFeed.text).not.toContain(note);
   expect(publicFeed.text).not.toContain(reason);
-  await db.update(posts).set({ deletedAt: new Date() }).where(eq(posts.id, approved.id));
-  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries[0]).toMatchObject({ postId: approved.id, postTitle: approved.title });
+  await db
+    .update(posts)
+    .set({ deletedAt: new Date() })
+    .where(eq(posts.id, approved.id));
+  expect(
+    (await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries[0],
+  ).toMatchObject({ postId: approved.id, postTitle: approved.title });
   expect((await get(`/admin/posts/${approved.id}`)).status).toBe(404);
   await db.delete(posts).where(eq(posts.id, approved.id));
   await db.delete(users).where(eq(users.id, moderator.user.id));
@@ -597,11 +733,34 @@ it("GET /admin/moderation-log preserva histórico após purga, pagina e não exp
   const historical = await get("/admin/moderation-log");
   expect(historical.status).toBe(200);
   expect(historical.body.entries).toHaveLength(4);
-  expect(historical.body.entries).toEqual(expect.arrayContaining([
-    expect.objectContaining({ action: "approved", postId: null, postTitle: null, moderator: null, reason: note }),
-    expect.objectContaining({ action: "rejected", postId: rejected.id, moderator: null, reason }),
-    expect.objectContaining({ action: "admin.promoted", target: null, moderator: null }),
-    expect.objectContaining({ action: "admin.demoted", target: null, moderator: null }),
-  ]));
-  expect((await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries).toHaveLength(0);
+  expect(historical.body.entries).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        action: "approved",
+        postId: null,
+        postTitle: null,
+        moderator: null,
+        reason: note,
+      }),
+      expect.objectContaining({
+        action: "rejected",
+        postId: rejected.id,
+        moderator: null,
+        reason,
+      }),
+      expect.objectContaining({
+        action: "admin.promoted",
+        target: null,
+        moderator: null,
+      }),
+      expect.objectContaining({
+        action: "admin.demoted",
+        target: null,
+        moderator: null,
+      }),
+    ]),
+  );
+  expect(
+    (await get(`/admin/moderation-log?postId=${approved.id}`)).body.entries,
+  ).toHaveLength(0);
 });
