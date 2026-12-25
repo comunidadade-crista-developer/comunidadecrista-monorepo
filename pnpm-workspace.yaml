@@ -6,10 +6,13 @@ packages:
 # esbuild <=0.24.2 (via drizzle-kit > @esbuild-kit) e 0.27.3–0.28.0 (via tsup).
 overrides:
   esbuild: "^0.28.1"
-  # E11.E: correcções dentro da mesma versão principal; preservar semver 6 e minimatch 5/10.
+  # E11.E: correcções das dependências vulneráveis.
   "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
   "semver@>=7.0.0 <7.8.6": "7.8.6"
   "minimatch@>=11.0.6 <=11.0.9": "11.0.10"
+  # E11.E: compatibilidade Workbox/Glob validada
+  # para a série 14 nos cenários de integração.
+  "workbox-build@7.4.1>glob": "14.0.8"
 
 # Supply-chain: não instalar versões publicadas há menos de 3 dias (valor em minutos).
 # A maioria dos pacotes npm comprometidos é detectada e retirada nesse prazo.
