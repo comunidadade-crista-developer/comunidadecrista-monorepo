@@ -23,7 +23,7 @@
     "db:setup": "pnpm --filter @comunidade/api db:migrate && pnpm --filter @comunidade/api db:seed"
   },
   "devDependencies": {
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "^5.7.0"
   }
 }
