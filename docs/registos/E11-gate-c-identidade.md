@@ -1,6 +1,6 @@
 # Gate E11.C — identidade estável das publicações e reconciliação
 
-**Estado:** backend validado; frontend em validação, correcção do cenário de reabertura preparada. Baseline E11.B comunicada em 23/12/2026: 749/749 API (60 ficheiros), 69/69 E2E, 818 no total. Decisão aprovada: resolver a janela visual E10 sem comparar título/conteúdo e estender a idempotência de criação enquanto existir a associação.
+**Estado:** validado localmente em 24/12/2026 (757/757 API, 71/71 E2E). Baseline E11.B comunicada em 23/12/2026: 749/749 API (60 ficheiros), 69/69 E2E, 818 no total. Decisão aprovada: resolver a janela visual E10 sem comparar título/conteúdo e estender a idempotência de criação enquanto existir a associação.
 
 ## Implementação
 
@@ -44,3 +44,9 @@ A segunda correcção passou inicialmente segundo o relato, mas voltou a falhar:
 Terceira correcção apenas de teste: para a variante antes de aceitação, confirmar Debugger.paused após Runtime.evaluate com debugger, abortar sem route.fetch, confirmar ausência de Debugger.resumed até esse ponto, terminar o renderer por Page.crash e aguardar o evento crash antes de fechar a página/libertar o handler. O comando pode rejeitar quando o target termina; a confirmação é o evento, não a resolução do comando. Preservar a variante após aceitação já validada. Continuar a exigir zero posts antes da recuperação, estado syncing, identidade original, attempts=1, lock libertado, retry real applied (duplicate após aceitação), attempts=2 e um único post final. Não alterar a outbox nem aceitar pending como equivalente a uma interrupção. Um crash simulado do renderer é distinto do fecho normal de um separador.
 
 Verificação auxiliar neste ambiente: Python Playwright + Chromium 144, três ensaios isolados numa página inerte confirmaram Debugger.paused e evento crash, seguidos de fecho. Um ensaio auxiliar com servidor HTTP local foi impedido por ERR_BLOCKED_BY_ADMINISTRATOR; não foi validado o aborto da rota, a persistência IndexedDB ou o Web Lock no ensaio auxiliar. Não equivale a executar Playwright do monorepo. Typecheck real e suites continuam pendentes. Backend inalterado, 757/757. Repetir primeiro antes de aceitação, depois ambas variantes e regressão integral; se falhar, distinguir pausa, crash, estado persistido e retry.
+
+## Fecho comunicado em 24/12/2026
+
+Após a terceira correcção: antes de aceitação 5/5 (1,3 min); ambas variantes 6/6 (1,2 min); recovery 5/5 (2,0 min); grupo crítico 12/12 (4,9 min); regressões transversais 26/26 (3,2 min); integral 71/71 (6,7 min). Total 125 execuções E2E nestes seis grupos, não testes distintos. Backend 757/757 em 62 ficheiros, sem alterações de produção nos três fixes. Baseline 828 testes. A validação real do Drizzle não detectou drift. Os logs finais não incluem saída autónoma do typecheck E2E; não inventar esse resultado.
+
+Aceitação local: a recuperação antes/depois de commit e a reconciliação foram verificadas sem flexibilizar syncing, sem alterar o estado local artificialmente e sem alterar timeouts de produção. O crash controlado é um cenário Chromium, não prova de todos os modos de fecho nem de todos os browsers. Manter a observação independente do IndexedDB e dos locks antes de iniciar a aplicação. Riscos de rollout, retenção histórica, caches antigas e Preview remoto continuam pendentes.
