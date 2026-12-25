@@ -3,3 +3,8 @@ dist
 dist-e2e
 coverage
 pnpm-lock.yaml
+# TanStack Router — código gerado automaticamente
+/apps/web/src/routeTree.gen.ts
+
+# Relatórios de auditoria de dependências
+/audit-E11*.json
