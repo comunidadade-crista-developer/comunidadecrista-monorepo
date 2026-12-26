@@ -37,3 +37,9 @@ pnpm --filter @comunidade/web test:e2e
 Objectivos: 1/1 novo teste, 3/3 repetições, 7/7 regressões específicas e 75/75 E2E integrais (832 testes da suite combinada, preservando os 757 API). O hook de compilação tem timeout próprio de 300 s, o teste de browser 120 s. Os dois builds acrescentam custo à execução; não se compilam para os outros ficheiros de testes. Não declarar resultados enquanto não forem executados. Se a ferramenta de formatação detectar os novos ficheiros, formatar apenas os afectados, sem reformatação global. O ambiente de preparação não dispõe de pnpm, dependências do monorepo, Node 24 ou Docker; não executou a compilação real nem o cenário Playwright.
 
 E11.E.4 (autorização/configuração de produção), Preview remoto e fecho integral continuam abertos.
+
+## Validação local — 26/12/2026
+
+Formatação, tipos normal/E2E e lint comunicados limpos. Novo cenário 1/1 (2,5 min), repetição 3/3 (4,3 min), regressões específicas 7/7 (2,9 min, terceira tentativa), repetidas 21/21 (7,9 min). Primeira suite integral: 74 aprovados e 1 falha em `pwa-update.spec.ts:139`, `readE2ePosts` em `postgres-e2e.ts:16`, `spawnSync docker ETIMEDOUT` (9,4 min). Segunda suite: 75/75 (10,0 min). Total de aprovações comunicadas: 181, sem contar as duas tentativas de regressão cujo detalhe não foi fornecido. São execuções acumuladas, não testes distintos.
+
+E11.E.3 funcionalmente validada em Chromium. Baseline: 757 API (última validação E11.E.2) + 75 E2E = 832. Não foi demonstrada falha funcional de actualização; o timeout conhecido ocorreu na consulta auxiliar Docker. Pressão de memória é uma hipótese do operador, não diagnóstico confirmado; manter timeouts e asserções, registar recorrências e considerar acesso directo assíncrono ao PostgreSQL E2E se se justificar. Os limites de cobertura acima permanecem. Preview remoto e E11.E.4/E11.E.5 continuam abertos.

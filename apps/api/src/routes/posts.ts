@@ -93,6 +93,7 @@ export async function postsRoutes(
           200: ListPostsResponse,
           400: ErrorResponse,
           401: ErrorResponse,
+          403: ErrorResponse,
           429: ErrorResponse,
         },
       },
@@ -101,6 +102,14 @@ export async function postsRoutes(
       const viewerId = request.user?.id;
       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
       if (!rl.allowed) return tooMany(reply, rl);
+      // Um JWT ainda válido não mantém o acesso personalizado após apagar a conta.
+      if (viewerId) {
+        const user = await users.findById(viewerId);
+        if (!user) return sendError(reply, 401, "invalid_token");
+        if (user.deletionRequestedAt) {
+          return sendError(reply, 403, "account_inactive");
+        }
+      }
 
       const { gospelCardSlug, category, filter, cursor, limit } = request.query;
       if (filter === "liked" && !viewerId) {
@@ -274,6 +283,7 @@ export async function postsRoutes(
         response: {
           200: SinglePostResponse,
           401: ErrorResponse,
+          403: ErrorResponse,
           404: ErrorResponse,
           429: ErrorResponse,
         },
@@ -283,6 +293,12 @@ export async function postsRoutes(
       const viewer = request.user;
       const rl = await limiters.checkReadFeed(request.clientIp, viewer?.id);
       if (!rl.allowed) return tooMany(reply, rl);
+      const activeViewer = viewer ? await users.findById(viewer.id) : null;
+      if (viewer && !activeViewer)
+        return sendError(reply, 401, "invalid_token");
+      if (activeViewer?.deletionRequestedAt) {
+        return sendError(reply, 403, "account_inactive");
+      }
 
       // `findById` nunca devolve posts apagados pelo autor.
       const post = await posts.findById(request.params.id);
@@ -292,12 +308,7 @@ export async function postsRoutes(
         let allowed = viewer !== undefined && post.authorId === viewer.id;
         if (!allowed && viewer?.role === "admin") {
           // O papel do JWT pode estar desactualizado: revalida-se na base de dados.
-          const user = await users.findById(viewer.id);
-          allowed =
-            user !== null &&
-            user.role === "admin" &&
-            user.deletedAt === null &&
-            user.deletionRequestedAt === null;
+          allowed = activeViewer?.role === "admin";
         }
         if (!allowed) return sendError(reply, 404, "not_found");
       }

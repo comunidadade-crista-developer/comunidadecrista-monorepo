@@ -815,6 +815,50 @@ describe("GET /posts", () => {
     expect(res.body.posts[0].isLiked).toBe(true);
   });
 
+  it.each(["pending", "deleted"] as const)(
+    "JWT ainda válido de conta %s não devolve leituras personalizadas",
+    async (state) => {
+      const a = await account();
+      const b = await account();
+      const pending = await makePost(a.user.id, { status: "pending_review" });
+      const published = await makePost(b.user.id);
+      await makeLike(published.id, a.user.id);
+      const paths = [
+        "/posts",
+        "/posts?filter=liked",
+        `/posts/${pending.id}`,
+        `/posts/${published.id}`,
+      ];
+      for (const path of paths) {
+        const res = await request(app.server).get(path).set(bearer(a.token));
+        expect(res.status).toBe(200);
+      }
+      const db = await getTestDb();
+      await db
+        .update(users)
+        .set(
+          state === "pending"
+            ? { deletionRequestedAt: new Date() }
+            : { deletedAt: new Date() },
+        )
+        .where(eq(users.id, a.user.id));
+      for (const path of paths) {
+        const res = await request(app.server).get(path).set(bearer(a.token));
+        expect(res.status).toBe(state === "pending" ? 403 : 401);
+        expect(res.body).toEqual({
+          error: state === "pending" ? "account_inactive" : "invalid_token",
+        });
+        expect(res.headers["cache-control"]).toBe("no-store");
+      }
+      const anonymous = await request(app.server).get(`/posts/${published.id}`);
+      expect(anonymous.status).toBe(200);
+      expect(anonymous.body.post.isMine).toBe(false);
+      expect(
+        (await request(app.server).get(`/posts/${pending.id}`)).status,
+      ).toBe(404);
+    },
+  );
+
   it("autor com conta em apagamento aparece como [removido] (author null)", async () => {
     const a = await account();
     await makePost(a.user.id);

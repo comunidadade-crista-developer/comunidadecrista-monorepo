@@ -172,6 +172,29 @@ describe("rotação de chaves JWT (kid)", () => {
     await expect(noPrevious.verifyAccessToken(legacy)).rejects.toThrow();
   });
 
+  it.each(["actual", "anterior"] as const)(
+    "recusa access token assinado pela chave %s sem exp",
+    async (which) => {
+      const jwt = await createJwtService(
+        envFor(newPair, {
+          JWT_PUBLIC_JWK_PREVIOUS: JSON.stringify(oldPair.publicJwk),
+        }),
+      );
+      const pair = which === "actual" ? newPair : oldPair;
+      const token = await new SignJWT({ role: "user" })
+        .setProtectedHeader({ alg: "EdDSA", kid: pair.kid })
+        .setSubject(USER)
+        .setIssuedAt()
+        .setIssuer("comunidade-crista")
+        .setAudience("comunidade-crista-api")
+        .sign(pair.privateKey);
+      await expect(jwt.verifyAccessToken(token)).rejects.toMatchObject({
+        code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
+        claim: "exp",
+      });
+    },
+  );
+
   it("recusa algoritmos diferentes de EdDSA", async () => {
     const jwt = await createJwtService(envFor(oldPair));
     const hs = await new SignJWT({ role: "admin" })

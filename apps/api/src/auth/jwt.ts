@@ -129,6 +129,7 @@ export async function createJwtService(env: Env): Promise<JwtService> {
         const { payload } = await jwtVerify(token, candidate.key, {
           ...opts,
           algorithms: ["EdDSA"],
+          requiredClaims: ["exp"],
         });
         return payload;
       } catch (err) {

@@ -16,6 +16,7 @@ const CLEAN = {
 const PROD = {
   ...CLEAN,
   NODE_ENV: "production",
+  CORS_ORIGIN: "https://comunidade.example",
   IP_HASH_SECRET: LONG,
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
   REDIS_URL: "redis://localhost:6379",
@@ -99,6 +100,29 @@ describe("loadEnv — modo Cloudflare e produção", () => {
 
   it("produção completa → ok", () => {
     expect(loadEnv({ ...PROD }).NODE_ENV).toBe("production");
+  });
+
+  it("produção aceita origens HTTPS exactas e loopback de smoke", () => {
+    const origins = "https://comunidade.example, http://localhost:5173";
+    expect(loadEnv({ ...PROD, CORS_ORIGIN: origins }).CORS_ORIGIN).toBe(
+      origins,
+    );
+  });
+
+  it.each([
+    "*",
+    "null",
+    "",
+    "https://comunidade.example/",
+    "https://comunidade.example/path",
+    "https://comunidade.example?x=1",
+    "https://user:pass@comunidade.example",
+    "http://comunidade.example",
+    "https://comunidade.example,",
+  ])("produção recusa CORS_ORIGIN inválido: %s", (origin) => {
+    expect(() => loadEnv({ ...PROD, CORS_ORIGIN: origin })).toThrow(
+      "Invalid environment variables",
+    );
   });
 
   it.each([

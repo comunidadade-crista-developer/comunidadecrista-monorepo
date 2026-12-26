@@ -214,6 +214,19 @@ const BaseEnvSchema = z.object({
 const ARGON2_MIN_MEMORY_KB = 19_456;
 const ARGON2_MIN_TIME_COST = 2;
 
+// O CORS compara origens serializadas pelo browser, não URLs de páginas.
+function isProductionCorsOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (origin !== url.origin) return false;
+    // Excepção explícita para o smoke local do backend remoto (runbook Render).
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return url.protocol === "https:" || (url.protocol === "http:" && loopback);
+  } catch {
+    return false;
+  }
+}
+
 const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
   if (env.EDGE_MODE === "cloudflare" && !env.CF_ORIGIN_SECRET) {
     ctx.addIssue({
@@ -230,6 +243,16 @@ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
     });
   }
   if (env.NODE_ENV === "production") {
+    if (
+      !env.CORS_ORIGIN.split(",").every((s) => isProductionCorsOrigin(s.trim()))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CORS_ORIGIN"],
+        message:
+          "usar origens HTTPS exactas, sem caminho; HTTP apenas em loopback",
+      });
+    }
     // Sem estes, a API arrancaria «a meio»: sem base de dados as rotas de auth não existem e
     // sem Redis o rate limit fica só em memória (por instância).
     for (const key of [

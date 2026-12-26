@@ -1,0 +1,350 @@
+diff --git a/apps/api/src/auth/jwt.ts b/apps/api/src/auth/jwt.ts
+index d9bdbb2..9aa9d0c 100644
+--- a/apps/api/src/auth/jwt.ts
++++ b/apps/api/src/auth/jwt.ts
+@@ -129,6 +129,7 @@ export async function createJwtService(env: Env): Promise<JwtService> {
+         const { payload } = await jwtVerify(token, candidate.key, {
+           ...opts,
+           algorithms: ["EdDSA"],
++          requiredClaims: ["exp"],
+         });
+         return payload;
+       } catch (err) {
+diff --git a/apps/api/src/env.ts b/apps/api/src/env.ts
+index 11c4a42..9875859 100644
+--- a/apps/api/src/env.ts
++++ b/apps/api/src/env.ts
+@@ -214,6 +214,19 @@ const BaseEnvSchema = z.object({
+ const ARGON2_MIN_MEMORY_KB = 19_456;
+ const ARGON2_MIN_TIME_COST = 2;
+ 
++// O CORS compara origens serializadas pelo browser, não URLs de páginas.
++function isProductionCorsOrigin(origin: string): boolean {
++  try {
++    const url = new URL(origin);
++    if (origin !== url.origin) return false;
++    // Excepção explícita para o smoke local do backend remoto (runbook Render).
++    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
++    return url.protocol === "https:" || (url.protocol === "http:" && loopback);
++  } catch {
++    return false;
++  }
++}
++
+ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
+   if (env.EDGE_MODE === "cloudflare" && !env.CF_ORIGIN_SECRET) {
+     ctx.addIssue({
+@@ -230,6 +243,13 @@ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
+     });
+   }
+   if (env.NODE_ENV === "production") {
++    if (!env.CORS_ORIGIN.split(",").every((s) => isProductionCorsOrigin(s.trim()))) {
++      ctx.addIssue({
++        code: "custom",
++        path: ["CORS_ORIGIN"],
++        message: "usar origens HTTPS exactas, sem caminho; HTTP apenas em loopback",
++      });
++    }
+     // Sem estes, a API arrancaria «a meio»: sem base de dados as rotas de auth não existem e
+     // sem Redis o rate limit fica só em memória (por instância).
+     for (const key of [
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index 9e285db..41609e2 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -93,6 +93,7 @@ export async function postsRoutes(
+           200: ListPostsResponse,
+           400: ErrorResponse,
+           401: ErrorResponse,
++          403: ErrorResponse,
+           429: ErrorResponse,
+         },
+       },
+@@ -101,6 +102,14 @@ export async function postsRoutes(
+       const viewerId = request.user?.id;
+       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
+       if (!rl.allowed) return tooMany(reply, rl);
++      // Um JWT ainda válido não mantém o acesso personalizado após apagar a conta.
++      if (viewerId) {
++        const user = await users.findById(viewerId);
++        if (!user) return sendError(reply, 401, "invalid_token");
++        if (user.deletionRequestedAt) {
++          return sendError(reply, 403, "account_inactive");
++        }
++      }
+ 
+       const { gospelCardSlug, category, filter, cursor, limit } = request.query;
+       if (filter === "liked" && !viewerId) {
+@@ -274,6 +283,7 @@ export async function postsRoutes(
+         response: {
+           200: SinglePostResponse,
+           401: ErrorResponse,
++          403: ErrorResponse,
+           404: ErrorResponse,
+           429: ErrorResponse,
+         },
+@@ -283,6 +293,11 @@ export async function postsRoutes(
+       const viewer = request.user;
+       const rl = await limiters.checkReadFeed(request.clientIp, viewer?.id);
+       if (!rl.allowed) return tooMany(reply, rl);
++      const activeViewer = viewer ? await users.findById(viewer.id) : null;
++      if (viewer && !activeViewer) return sendError(reply, 401, "invalid_token");
++      if (activeViewer?.deletionRequestedAt) {
++        return sendError(reply, 403, "account_inactive");
++      }
+ 
+       // `findById` nunca devolve posts apagados pelo autor.
+       const post = await posts.findById(request.params.id);
+@@ -292,12 +307,7 @@ export async function postsRoutes(
+         let allowed = viewer !== undefined && post.authorId === viewer.id;
+         if (!allowed && viewer?.role === "admin") {
+           // O papel do JWT pode estar desactualizado: revalida-se na base de dados.
+-          const user = await users.findById(viewer.id);
+-          allowed =
+-            user !== null &&
+-            user.role === "admin" &&
+-            user.deletedAt === null &&
+-            user.deletionRequestedAt === null;
++          allowed = activeViewer?.role === "admin";
+         }
+         if (!allowed) return sendError(reply, 404, "not_found");
+       }
+diff --git a/apps/api/test/auth/jwt-rotation.test.ts b/apps/api/test/auth/jwt-rotation.test.ts
+index 5016176..4ef67a0 100644
+--- a/apps/api/test/auth/jwt-rotation.test.ts
++++ b/apps/api/test/auth/jwt-rotation.test.ts
+@@ -172,6 +172,29 @@ describe("rotação de chaves JWT (kid)", () => {
+     await expect(noPrevious.verifyAccessToken(legacy)).rejects.toThrow();
+   });
+ 
++  it.each(["actual", "anterior"] as const)(
++    "recusa access token assinado pela chave %s sem exp",
++    async (which) => {
++      const jwt = await createJwtService(
++        envFor(newPair, {
++          JWT_PUBLIC_JWK_PREVIOUS: JSON.stringify(oldPair.publicJwk),
++        }),
++      );
++      const pair = which === "actual" ? newPair : oldPair;
++      const token = await new SignJWT({ role: "user" })
++        .setProtectedHeader({ alg: "EdDSA", kid: pair.kid })
++        .setSubject(USER)
++        .setIssuedAt()
++        .setIssuer("comunidade-crista")
++        .setAudience("comunidade-crista-api")
++        .sign(pair.privateKey);
++      await expect(jwt.verifyAccessToken(token)).rejects.toMatchObject({
++        code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
++        claim: "exp",
++      });
++    },
++  );
++
+   it("recusa algoritmos diferentes de EdDSA", async () => {
+     const jwt = await createJwtService(envFor(oldPair));
+     const hs = await new SignJWT({ role: "admin" })
+diff --git a/apps/api/test/env.test.ts b/apps/api/test/env.test.ts
+index 976427a..3c0b058 100644
+--- a/apps/api/test/env.test.ts
++++ b/apps/api/test/env.test.ts
+@@ -16,6 +16,7 @@ const CLEAN = {
+ const PROD = {
+   ...CLEAN,
+   NODE_ENV: "production",
++  CORS_ORIGIN: "https://comunidade.example",
+   IP_HASH_SECRET: LONG,
+   DATABASE_URL: "postgres://u:p@localhost:5432/db",
+   REDIS_URL: "redis://localhost:6379",
+@@ -101,6 +102,27 @@ describe("loadEnv — modo Cloudflare e produção", () => {
+     expect(loadEnv({ ...PROD }).NODE_ENV).toBe("production");
+   });
+ 
++  it("produção aceita origens HTTPS exactas e loopback de smoke", () => {
++    const origins = "https://comunidade.example, http://localhost:5173";
++    expect(loadEnv({ ...PROD, CORS_ORIGIN: origins }).CORS_ORIGIN).toBe(origins);
++  });
++
++  it.each([
++    "*",
++    "null",
++    "",
++    "https://comunidade.example/",
++    "https://comunidade.example/path",
++    "https://comunidade.example?x=1",
++    "https://user:pass@comunidade.example",
++    "http://comunidade.example",
++    "https://comunidade.example,",
++  ])("produção recusa CORS_ORIGIN inválido: %s", (origin) => {
++    expect(() => loadEnv({ ...PROD, CORS_ORIGIN: origin })).toThrow(
++      "Invalid environment variables",
++    );
++  });
++
+   it.each([
+     "IP_HASH_SECRET",
+     "DATABASE_URL",
+diff --git a/apps/api/test/routes/posts.test.ts b/apps/api/test/routes/posts.test.ts
+index 287bb70..6979a2b 100644
+--- a/apps/api/test/routes/posts.test.ts
++++ b/apps/api/test/routes/posts.test.ts
+@@ -815,6 +815,48 @@ describe("GET /posts", () => {
+     expect(res.body.posts[0].isLiked).toBe(true);
+   });
+ 
++  it.each(["pending", "deleted"] as const)(
++    "JWT ainda válido de conta %s não devolve leituras personalizadas",
++    async (state) => {
++      const a = await account();
++      const b = await account();
++      const pending = await makePost(a.user.id, { status: "pending_review" });
++      const published = await makePost(b.user.id);
++      await makeLike(published.id, a.user.id);
++      const paths = [
++        "/posts",
++        "/posts?filter=liked",
++        `/posts/${pending.id}`,
++        `/posts/${published.id}`,
++      ];
++      for (const path of paths) {
++        const res = await request(app.server).get(path).set(bearer(a.token));
++        expect(res.status).toBe(200);
++      }
++      const db = await getTestDb();
++      await db
++        .update(users)
++        .set(
++          state === "pending"
++            ? { deletionRequestedAt: new Date() }
++            : { deletedAt: new Date() },
++        )
++        .where(eq(users.id, a.user.id));
++      for (const path of paths) {
++        const res = await request(app.server).get(path).set(bearer(a.token));
++        expect(res.status).toBe(state === "pending" ? 403 : 401);
++        expect(res.body).toEqual({
++          error: state === "pending" ? "account_inactive" : "invalid_token",
++        });
++        expect(res.headers["cache-control"]).toBe("no-store");
++      }
++      const anonymous = await request(app.server).get(`/posts/${published.id}`);
++      expect(anonymous.status).toBe(200);
++      expect(anonymous.body.post.isMine).toBe(false);
++      expect((await request(app.server).get(`/posts/${pending.id}`)).status).toBe(404);
++    },
++  );
++
+   it("autor com conta em apagamento aparece como [removido] (author null)", async () => {
+     const a = await account();
+     await makePost(a.user.id);
+diff --git a/apps/api/test/server.limits.test.ts b/apps/api/test/server.limits.test.ts
+index 16e65f1..3dfd12d 100644
+--- a/apps/api/test/server.limits.test.ts
++++ b/apps/api/test/server.limits.test.ts
+@@ -39,6 +39,27 @@ describe("limites e CORS do servidor", () => {
+     expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+   });
+ 
++  it("preflight da origem autorizada permite Authorization sem cookies", async () => {
++    const res = await request(app.server)
++      .options("/posts")
++      .set("Origin", "http://localhost:5173")
++      .set("Access-Control-Request-Method", "GET")
++      .set("Access-Control-Request-Headers", "authorization");
++    expect(res.status).toBe(204);
++    expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
++    expect(res.headers["access-control-allow-headers"]).toContain("authorization");
++    expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
++  });
++
++  it.each(["https://untrusted.example", "null"])(
++    "CORS não autoriza a origem %s",
++    async (origin) => {
++      const res = await request(app.server).get("/health").set("Origin", origin);
++      expect(res.headers["access-control-allow-origin"]).toBeUndefined();
++      expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
++    },
++  );
++
+   it("/health/deep tem limite próprio (30/min) e devolve 429 ao exceder", async () => {
+     let last = 200;
+     for (let i = 0; i < 31; i++) {
+diff --git a/docs/registos/E11-gate-e-autorizacao-producao.md b/docs/registos/E11-gate-e-autorizacao-producao.md
+new file mode 100644
+index 0000000..33ce1bf
+--- /dev/null
++++ b/docs/registos/E11-gate-e-autorizacao-producao.md
+@@ -0,0 +1,42 @@
++# E11.E.4 — Autorização e configuração de produção
++
++**Estado:** implementação local preparada, testes pendentes. Baseline validada anterior: 757 API + 75 E2E = 832; última auditoria E11.E.2 sem avisos conhecidos. A E11.E.3 tem [registo próprio](E11-gate-e-pwa-update.md), incluindo timeout Docker. Não modificar dependências, lockfile, migrations ou PWA nesta intervenção.
++
++## Achados e decisões
++
++| Fronteira | Inspecção e alteração |
++| --- | --- |
++| Feed e detalhe (`GET /posts`, `GET /posts/:id`) | `optionalAuth` validava assinatura mas não estado da conta. O token de conta em apagamento podia continuar a identificar autor, pedir lista de likes e obter dados personalizados ou publicação não pública. Revalidar conta depois do rate limit e antes de consultar/personalizar; 401 `invalid_token` se ausente/apagada, 403 `account_inactive` se em apagamento. Acrescentar resposta 403 ao schema. Anónimos não fazem esta consulta; não converter credencial inválida silenciosamente em anónimo. |
++| JWT | `jwtVerify` verificava expiração quando presente, mas não exigia `exp`. Exigir `exp` na verificação comum (access e recovery); os emissores já a acrescentam, incluindo tokens legados sem kid. Não alterar TTL, assinatura, rotação, audiência ou logout. Não é demonstração de possibilidade de forjar assinatura. |
++| CORS | A lista era dividida por vírgula sem validação de formato. Em produção, exigir origens HTTPS serializadas exactamente, sem caminho, credenciais, query, fragmento, wildcard ou origem opaca. HTTP só em localhost/127.0.0.1/[::1] para smoke temporário já documentado. O default local permanece compatível com o arranque remoto anterior ao frontend. Remover loopback do ambiente real antes de abertura pública. Não aceitar previews arbitrários por wildcard. |
++| Admin | `requireAuth` + `requireAdmin` em preValidation, papel e estado revalidados na BD; `findById` exclui contas definitivamente apagadas. As decisões revalidam actor sob lock (gate anterior). Não mudar. No detalhe de post, conservar também o requisito de role admin no JWT e na BD. |
++| Conta, perfil e sync | As rotas de conta, histórico próprio e bootstrap verificam estado; os serviços de escrita verificam actor, e sync reutiliza os serviços. Manter sem alterações nesta intervenção. Não declarar todas as condições concorrentes cobertas pela inspecção. |
++| Cache e edge | `onSend` aplica no-store salvo resposta 200/304 explicitamente pública; feed personalizado não é escrito no cache Redis público. Edge Cloudflare valida segredo e IP; modo proxy genérico depende da topologia real. Helmet API desliga CSP, que deve ser aplicada ao documento frontend no alojamento. |
++
++A revalidação acrescenta uma leitura BD por pedido autenticado ao feed/detalhe (já havia leitura admin no detalhe não público). Sem consulta adicional para anónimos. Medir latência e consumo Neon em Preview; não cachear estado de autorização entre pedidos. Esta verificação é um snapshot de leitura, não uma garantia de revogação atómica de pedidos já iniciados. JWT de sessão terminada ou palavra-passe alterada continua com TTL existente para conta activa; não introduzir revogação imediata global nesta etapa. Os testes de conta alteram estado directamente na BD para isolar a fronteira, não simulam todo o fluxo de eliminação (já coberto noutros testes).
++
++## Testes novos
++
++- `test/routes/posts.test.ts`: duas variantes de conta inactiva; antes da alteração de estado as quatro leituras autenticadas devolvem 200, depois 403/401, corpo sem dados privados e no-store. Detalhe público anónimo continua 200, privado anónimo 404.
++- `test/auth/jwt-rotation.test.ts`: token assinado correctamente, sem exp, com chave actual e anterior, é recusado pela verificação de claims. Os testes de rotação e legado existentes continuam a exigir aceitação de tokens válidos.
++- `test/env.test.ts`: lista válida HTTPS/loopback e nove entradas inválidas (wildcard, null, vazia, caminho, query, credenciais, HTTP externo e separador final).
++- `test/server.limits.test.ts`: preflight autorizado com Authorization e sem credentials, e origem não autorizada/null sem cabeçalho de autorização CORS. CORS não substitui autenticação: clientes não-browser continuam a poder chamar API pública.
++
++17 novos casos (10 env, 2 JWT, 2 posts, 3 CORS). Objectivo API 774/774 e E2E 75/75, total 849. Executar com TEST/E2E isolados, não DEV. Formatar apenas ficheiros alterados. Validar `pnpm typecheck`, `pnpm lint`, `pnpm --filter @comunidade/web typecheck:e2e`, `pnpm build`, `pnpm format:check`, `git diff --check`, Drizzle check/generate sem drift, auditoria completa e produção. Executar API dirigida (env, jwt-rotation, posts, server.limits), depois suite integral; E2E integral, sem paralelizar suites DB. Não se executaram estes testes no ambiente de preparação.
++
++## Verificação obrigatória no alojamento (Preview e antes da abertura pública)
++
++A topologia documentada é Cloudflare Pages (frontend), Render (API), Neon e Upstash. O repositório não confirma a configuração efectiva remota actual. Ver [runbook](../runbooks/runbook.md) e [deploy backend](../runbooks/deploy-backend.md). Não enviar credenciais para logs ou partilhar `.env` real.
++
++| Controlo | Evidência a recolher |
++| --- | --- |
++| HTTPS/TLS | Confirmar certificado válido e redireccionamento HTTP do frontend/API; HSTS efectivo no HTTPS público. Nunca usar tokens por HTTP externo. |
++| Frontend CSP | Cabeçalho no HTML e nas navegações SPA, primeiro Report-Only em Preview. Restringir scripts, objectos e base; `frame-ancestors 'none'` em cabeçalho; `connect-src` inclui somente API HTTPS real e self; imagens incluem origens efectivamente usadas (ex.: `img.youtube.com`), vídeo/fontes/worker conforme inventário. Existem estilos inline React; testar antes de restringir. Não usar um wildcard genérico ou `unsafe-eval` para resolver erros. Verificar consola e flows antes de impor CSP. |
++| Cache do frontend | HTML e SW revalidáveis, bundles com hash podem ser imutáveis. Verificar `sw.js` no URL estável, MIME JS, escopo, versões A/B e CDN. Não cachear `/api` como HTML. |
++| API CORS | Configurar origem exacta do Pages e somente previews aprovados; preflight com Authorization e Idempotency-Key; origem não autorizada não recebe ACAO; sem cookies. Remover HTTP loopback de produção quando o smoke local deixar de ser necessário. |
++| Proxy e IP | Render: runbook regista EDGE_MODE=none, TRUST_PROXY=true, TRUST_PROXY_HOPS=3 anteriormente verificados. Revalidar cadeia real e que cabeçalho injectado pelo cliente não altera IP resolvido; Cloudflare quando adoptada: segredo de origem, cabeçalho substituído no edge, origem directa bloqueada excepto `/health`. Não confiar em hops de uma topologia diferente. |
++| API cache | Auth, perfil, histórico, feed, sync e admin no-store; cards públicos conforme política existente; confirmar que CDN não substitui. Não usar token real em comando partilhado. |
++| Ambiente e segredos | NODE_ENV=production, URLs e chaves obrigatórias, DB/Redis com TLS conforme fornecedor, credenciais mínimas e rotacionáveis, JWT privada só no backend, nenhum segredo em VITE_*. `VITE_API_URL` deve apontar para API HTTPS real no build Pages. |
++| Deploy | CI verde, backup/restauro, migration 0008 antes de activar novos escritores e sem coexistência prolongada de escritores antigos; rollback ensaiado; publicar assets e SW de forma consistente, observar primeira sincronização offline após upgrade. |
++
++Não introduzir cabeçalhos estáticos com domínio fictício, alterar configuração Render/Pages ou declarar CSP activa sem conhecer origem real e validar no browser. Esta tabela é um gate operacional pendente, não prova de configuração já aplicada. Registar excepções, resultados reais e aprovação antes da abertura pública.
+diff --git a/docs/registos/E11-gate-e-pwa-update.md b/docs/registos/E11-gate-e-pwa-update.md
+index 870584f..8d9c26a 100644
+--- a/docs/registos/E11-gate-e-pwa-update.md
++++ b/docs/registos/E11-gate-e-pwa-update.md
+@@ -37,3 +37,9 @@ pnpm --filter @comunidade/web test:e2e
+ Objectivos: 1/1 novo teste, 3/3 repetições, 7/7 regressões específicas e 75/75 E2E integrais (832 testes da suite combinada, preservando os 757 API). O hook de compilação tem timeout próprio de 300 s, o teste de browser 120 s. Os dois builds acrescentam custo à execução; não se compilam para os outros ficheiros de testes. Não declarar resultados enquanto não forem executados. Se a ferramenta de formatação detectar os novos ficheiros, formatar apenas os afectados, sem reformatação global. O ambiente de preparação não dispõe de pnpm, dependências do monorepo, Node 24 ou Docker; não executou a compilação real nem o cenário Playwright.
+ 
+ E11.E.4 (autorização/configuração de produção), Preview remoto e fecho integral continuam abertos.
++
++## Validação local — 26/12/2026
++
++Formatação, tipos normal/E2E e lint comunicados limpos. Novo cenário 1/1 (2,5 min), repetição 3/3 (4,3 min), regressões específicas 7/7 (2,9 min, terceira tentativa), repetidas 21/21 (7,9 min). Primeira suite integral: 74 aprovados e 1 falha em `pwa-update.spec.ts:139`, `readE2ePosts` em `postgres-e2e.ts:16`, `spawnSync docker ETIMEDOUT` (9,4 min). Segunda suite: 75/75 (10,0 min). Total de aprovações comunicadas: 181, sem contar as duas tentativas de regressão cujo detalhe não foi fornecido. São execuções acumuladas, não testes distintos.
++
++E11.E.3 funcionalmente validada em Chromium. Baseline: 757 API (última validação E11.E.2) + 75 E2E = 832. Não foi demonstrada falha funcional de actualização; o timeout conhecido ocorreu na consulta auxiliar Docker. Pressão de memória é uma hipótese do operador, não diagnóstico confirmado; manter timeouts e asserções, registar recorrências e considerar acesso directo assíncrono ao PostgreSQL E2E se se justificar. Os limites de cobertura acima permanecem. Preview remoto e E11.E.4/E11.E.5 continuam abertos.
+diff --git a/docs/registos/E11-gate-integral.md b/docs/registos/E11-gate-integral.md
+index 7998a03..d9503b4 100644
+--- a/docs/registos/E11-gate-integral.md
++++ b/docs/registos/E11-gate-integral.md
+@@ -1,6 +1,6 @@
+ # Gate E11 — validação integral
+ 
+-**Estado:** etapas A, [B](E11-gate-b-sessoes.md), [C](E11-gate-c-identidade.md) e [D](E11-gate-d-integracao.md) validadas; [E](E11-gate-e-seguranca.md) em revisão; gate integral aberto. Baseline local: 757/757 API (62 ficheiros), 74/74 E2E, 831 no total (E11.E.2). Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
++**Estado:** etapas A, [B](E11-gate-b-sessoes.md), [C](E11-gate-c-identidade.md) e [D](E11-gate-d-integracao.md) validadas; [E](E11-gate-e-seguranca.md) em revisão; gate integral aberto. Baseline local: 757/757 API (62 ficheiros), 75/75 E2E, 832 no total (E11.E.3). Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+ 
+ ## Etapa A — qualidade das ferramentas
+ 
+@@ -33,3 +33,5 @@ B validada localmente em 23/12/2026, incluindo typecheck E2E, 6/6 corridas e 18/
+ D validada em 25/12/2026, com 127 execuções acumuladas após o fix textual e 73/73 E2E integrais. E em revisão; ver registo específico. Não fechar antes da validação real e revisão dos riscos.
+ 
+ E11.E.1 e E11.E.2 validadas localmente: 831 testes (757 API, 74 E2E), auditorias completa e de produção sem avisos conhecidos detectados com Glob 14.0.8. Ver [registo de segurança e metodologia de dependências](E11-gate-e-seguranca.md). [E11.E.3 — actualização PWA](E11-gate-e-pwa-update.md) preparada, aguardando validação local; objectivo de 75 E2E. E11.E.4, configuração efectiva e Preview remoto, revisão dos riscos e fecho integral continuam pendentes.
++
++E11.E.3 validada localmente em 26/12/2026 (1/1, 3/3, 7/7, 21/21, suite integral 74 aprovados + 1 timeout Docker, depois 75/75). Ver [actualização PWA](E11-gate-e-pwa-update.md) para os limites e risco de infraestrutura. [E11.E.4](E11-gate-e-autorizacao-producao.md) em validação: endurecimento das leituras personalizadas, expiração JWT e configuração CORS, e roteiro de verificação no alojamento. Não declarar CI/Preview ou produção validados sem evidências.
