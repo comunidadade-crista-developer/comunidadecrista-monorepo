@@ -5,10 +5,14 @@ import { CONTACT_EMAIL } from "@/lib/constants";
 
 const mailto = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Suporte — Comunidade Cristã")}`;
 
-export function SupportContact() {
+export function SupportContact({
+  accessOnly = false,
+}: {
+  accessOnly?: boolean;
+}) {
   return (
     <section
-      aria-label="Contacto e contribuição"
+      aria-label={accessOnly ? "Contacto" : "Contacto e contribuição"}
       className="flex flex-col gap-3"
     >
       <Card className="flex flex-col gap-3">
@@ -21,8 +25,9 @@ export function SupportContact() {
           Fala connosco
         </h2>
         <p className="text-[length:var(--fs-sm)] leading-relaxed">
-          Tens uma dúvida, encontraste um problema ou precisas de
-          esclarecimentos sobre a moderação? Escreve-nos.
+          {accessOnly
+            ? "Tens dificuldades em entrar na tua conta? Escreve-nos."
+            : "Tens uma dúvida, encontraste um problema ou precisas de esclarecimentos sobre a moderação? Escreve-nos."}
         </p>
         <a
           href={mailto}
@@ -42,23 +47,25 @@ export function SupportContact() {
           recuperação ou respostas de segurança.
         </p>
       </Card>
-      <Link
-        to="/contribute"
-        className="flex min-h-16 items-center gap-3 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] p-4"
-      >
-        <HandHeart
-          size={24}
-          aria-hidden
-          className="shrink-0 text-[color:var(--color-primary)]"
-        />
-        <span className="flex-1">
-          <strong>Ajuda a contribuir com o projecto</strong>
-          <span className="block text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-            Descobre outras formas de ajudar.
+      {!accessOnly && (
+        <Link
+          to="/contribute"
+          className="flex min-h-16 items-center gap-3 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] p-4"
+        >
+          <HandHeart
+            size={24}
+            aria-hidden
+            className="shrink-0 text-[color:var(--color-primary)]"
+          />
+          <span className="flex-1">
+            <strong>Ajuda a contribuir com o projecto</strong>
+            <span className="block text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+              Descobre outras formas de ajudar.
+            </span>
           </span>
-        </span>
-        <ChevronRight size={20} aria-hidden className="shrink-0" />
-      </Link>
+          <ChevronRight size={20} aria-hidden className="shrink-0" />
+        </Link>
+      )}
     </section>
   );
 }

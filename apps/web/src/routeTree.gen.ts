@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AuthHelpRouteImport } from './routes/auth-help'
 import { Route as ComposeRouteImport } from './routes/compose'
 import { Route as ContributeRouteImport } from './routes/contribute'
 import { Route as DevRouteImport } from './routes/dev'
@@ -51,6 +52,11 @@ const AboutRoute = AboutRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthHelpRoute = AuthHelpRouteImport.update({
+  id: '/auth-help',
+  path: '/auth-help',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComposeRoute = ComposeRouteImport.update({
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
+  '/auth-help': typeof AuthHelpRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
@@ -212,6 +219,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/auth-help': typeof AuthHelpRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
+  '/auth-help': typeof AuthHelpRoute
   '/compose': typeof ComposeRoute
   '/contribute': typeof ContributeRoute
   '/dev': typeof DevRoute
@@ -274,6 +283,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/auth-help'
     | '/compose'
     | '/contribute'
     | '/dev'
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/auth-help'
     | '/compose'
     | '/contribute'
     | '/dev'
@@ -332,6 +343,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/auth-help'
     | '/compose'
     | '/contribute'
     | '/dev'
@@ -363,6 +375,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRouteWithChildren
+  AuthHelpRoute: typeof AuthHelpRoute
   ComposeRoute: typeof ComposeRoute
   ContributeRoute: typeof ContributeRoute
   DevRoute: typeof DevRoute
@@ -403,6 +416,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth-help': {
+      id: '/auth-help'
+      path: '/auth-help'
+      fullPath: '/auth-help'
+      preLoaderRoute: typeof AuthHelpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compose': {
@@ -620,6 +640,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRouteWithChildren,
+  AuthHelpRoute: AuthHelpRoute,
   ComposeRoute: ComposeRoute,
   ContributeRoute: ContributeRoute,
   DevRoute: DevRoute,

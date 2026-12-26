@@ -48,25 +48,27 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             error
               ? "border-[color:var(--color-danger)]"
               : "border-[color:var(--color-border)]",
-            rightElement && "pr-11",
+            rightElement && "pr-14",
             className,
           )}
           {...rest}
         />
         {rightElement && (
-          <div className="absolute inset-y-0 right-1 flex items-center">
+          <div className="absolute inset-y-0 right-0 flex items-center">
             {rightElement}
           </div>
         )}
       </div>
-      {error && (
-        <p
-          id={`${inputId}-error`}
-          className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
-        >
-          {error}
-        </p>
-      )}
+      <p
+        id={`${inputId}-error`}
+        aria-live="polite"
+        className={cn(
+          "text-[length:var(--fs-sm)] text-[color:var(--color-danger)]",
+          !error && "sr-only",
+        )}
+      >
+        {error ?? ""}
+      </p>
       {!error && hint && (
         <p
           id={`${inputId}-hint`}

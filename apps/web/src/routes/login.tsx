@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { LoginRequest } from "@comunidade/shared";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { PasswordField } from "@/components/auth/PasswordField";
@@ -23,9 +23,14 @@ function LoginPage() {
     (s) => s.setPendingRecoveryCode,
   );
 
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<
+    "username" | "password" | null
+  >(null);
   const [submitting, setSubmitting] = useState(false);
 
   const loadingText = useLoadingMessage(submitting);
@@ -33,10 +38,15 @@ function LoginPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setInvalidField(null);
 
     const parsed = LoginRequest.safeParse({ username, password });
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Dados inválidos");
+      const issue = parsed.error.issues[0];
+      const field = issue?.path[0] === "password" ? "password" : "username";
+      setError(issue?.message ?? "Dados inválidos");
+      setInvalidField(field);
+      (field === "password" ? passwordRef : usernameRef).current?.focus();
       return;
     }
 
@@ -72,7 +82,9 @@ function LoginPage() {
           setError("Não foi possível iniciar sessão.");
         }
       } else {
-        setError("Não foi possível contactar o servidor.");
+        setError(
+          "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
+        );
       }
     } finally {
       setSubmitting(false);
@@ -80,20 +92,31 @@ function LoginPage() {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout requiresOnline>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <Input
+          ref={usernameRef}
           label="Nome de utilizador"
           autoComplete="username"
+          aria-invalid={invalidField === "username" || undefined}
+          aria-describedby={
+            invalidField === "username" ? "login-error" : undefined
+          }
+          autoCapitalize="none"
+          spellCheck={false}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           disabled={submitting}
-          autoFocus
           required
         />
         <PasswordField
+          ref={passwordRef}
           label="Palavra-passe"
           autoComplete="current-password"
+          aria-invalid={invalidField === "password" || undefined}
+          aria-describedby={
+            invalidField === "password" ? "login-error" : undefined
+          }
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           disabled={submitting}
@@ -102,6 +125,7 @@ function LoginPage() {
 
         {error && (
           <p
+            id="login-error"
             role="alert"
             className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
           >
@@ -115,7 +139,7 @@ function LoginPage() {
 
         <div className="flex flex-col items-center gap-2 text-[length:var(--fs-sm)]">
           <Link to="/recover">Esqueceste a palavra-passe?</Link>
-          <Link to="/support">Precisas de ajuda?</Link>
+          <Link to="/auth-help">Precisas de ajuda?</Link>
           <p>
             Ainda não tens conta?{" "}
             <Link to="/register" className="font-medium">

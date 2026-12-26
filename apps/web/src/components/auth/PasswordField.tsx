@@ -15,11 +15,12 @@ export const PasswordField = forwardRef<
       rightElement={
         <button
           type="button"
+          disabled={props.disabled}
           onClick={() => setVisible((v) => !v)}
           aria-label={
             visible ? "Ocultar palavra-passe" : "Mostrar palavra-passe"
           }
-          className="p-2 rounded-[var(--radius-sm)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] hover:bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]"
         >
           {visible ? (
             <EyeOff size={16} aria-hidden />

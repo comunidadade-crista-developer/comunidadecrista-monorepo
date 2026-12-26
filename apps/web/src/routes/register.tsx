@@ -101,7 +101,9 @@ function RegisterPage() {
           setGlobalError("Não foi possível criar a conta.");
         }
       } else {
-        setGlobalError("Não foi possível contactar o servidor.");
+        setGlobalError(
+          "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
+        );
       }
     } finally {
       setSubmitting(false);
@@ -109,7 +111,7 @@ function RegisterPage() {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout requiresOnline>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <Input
           label="Nome de utilizador"

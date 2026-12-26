@@ -95,7 +95,7 @@ function IdentifyStep({
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout requiresOnline>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <header className="flex flex-col gap-1">
           <h2 className="font-serif text-[length:var(--fs-2xl)]">
@@ -221,7 +221,9 @@ function VerifyStep({
           setError("Não foi possível validar.");
         }
       } else {
-        setError("Não foi possível contactar o servidor.");
+        setError(
+          "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
+        );
       }
     } finally {
       setSubmitting(false);
@@ -229,7 +231,7 @@ function VerifyStep({
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout requiresOnline>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <header className="flex flex-col gap-1">
           <h2 className="font-serif text-[length:var(--fs-2xl)]">
@@ -356,7 +358,9 @@ function ResetStep({
           setError("Não foi possível aplicar a nova palavra-passe.");
         }
       } else {
-        setError("Não foi possível contactar o servidor.");
+        setError(
+          "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
+        );
       }
     } finally {
       setSubmitting(false);
@@ -364,7 +368,7 @@ function ResetStep({
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout requiresOnline>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <header className="flex flex-col gap-1">
           <h2 className="font-serif text-[length:var(--fs-2xl)]">

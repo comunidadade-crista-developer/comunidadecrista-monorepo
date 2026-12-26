@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { IntroVideo } from "@/components/auth/IntroVideo";
 import { markIntroSeen } from "@/lib/hooks/useIntroSeen";
 import { useAuth } from "@/lib/hooks/useAuth";
@@ -19,11 +19,6 @@ function IntroPage() {
       replace: true,
     });
   }, [navigate, status]);
-
-  // Se o utilizador chegar aqui autenticado (via URL manual), respeita
-  useEffect(() => {
-    if (status === "idle" || status === "loading") return;
-  }, [status]);
 
   return <IntroVideo src="/intro.mp4" onDone={finish} />;
 }

@@ -66,3 +66,27 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Escopo da autenticação: não alterar a identidade visual das restantes páginas. */
+.auth-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  --color-text-muted: #6b625c;
+  --color-border: #817970;
+}
+
+[data-theme="dark"] .auth-layout {
+  --color-text-muted: #b5aea8;
+  --color-border: #817970;
+}
+
+.auth-layout button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.auth-layout form a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
