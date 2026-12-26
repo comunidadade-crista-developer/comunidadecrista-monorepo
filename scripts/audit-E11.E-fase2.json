@@ -4,9 +4,7 @@
       "findings": [
         {
           "version": "14.0.0",
-          "paths": [
-            "apps__web>vite-plugin-pwa>workbox-build>glob"
-          ],
+          "paths": ["apps__web>vite-plugin-pwa>workbox-build>glob"],
           "dev": true,
           "optional": false,
           "bundled": false
@@ -26,9 +24,7 @@
       "findings": [
         {
           "version": "14.0.0",
-          "paths": [
-            "apps__web>vite-plugin-pwa>workbox-build>glob"
-          ],
+          "paths": ["apps__web>vite-plugin-pwa>workbox-build>glob"],
           "dev": true,
           "optional": false,
           "bundled": false
@@ -48,9 +44,7 @@
       "findings": [
         {
           "version": "14.0.0",
-          "paths": [
-            "apps__web>vite-plugin-pwa>workbox-build>glob"
-          ],
+          "paths": ["apps__web>vite-plugin-pwa>workbox-build>glob"],
           "dev": true,
           "optional": false,
           "bundled": false

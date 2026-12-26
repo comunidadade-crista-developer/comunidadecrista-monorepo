@@ -33,9 +33,7 @@
       "findings": [
         {
           "version": "11.1.0",
-          "paths": [
-            "apps__web>vite-plugin-pwa>workbox-build>glob"
-          ],
+          "paths": ["apps__web>vite-plugin-pwa>workbox-build>glob"],
           "dev": true,
           "optional": false,
           "bundled": false
