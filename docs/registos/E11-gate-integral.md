@@ -1,6 +1,6 @@
 # Gate E11 — validação integral
 
-**Estado:** etapas A, [B](E11-gate-b-sessoes.md), [C](E11-gate-c-identidade.md) e [D](E11-gate-d-integracao.md) validadas; [E](E11-gate-e-seguranca.md) em revisão; gate integral aberto. Baseline local: 757/757 API (62 ficheiros), 75/75 E2E, 832 no total (E11.E.3). Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
+**Estado:** etapas A, [B](E11-gate-b-sessoes.md), [C](E11-gate-c-identidade.md) e [D](E11-gate-d-integracao.md) validadas; [E](E11-gate-e-seguranca.md) em revisão; gate integral aberto para a [regressão final E11.E.5](E11-gate-e-fecho.md). Baseline local: 774/774 API (62 ficheiros), 75/75 E2E, 849 no total (E11.E.4). Gate administrativo fechado com os riscos residuais registados no [complementar](E11.6-gate-complementar.md).
 
 ## Etapa A — qualidade das ferramentas
 
@@ -35,3 +35,5 @@ D validada em 25/12/2026, com 127 execuções acumuladas após o fix textual e 7
 E11.E.1 e E11.E.2 validadas localmente: 831 testes (757 API, 74 E2E), auditorias completa e de produção sem avisos conhecidos detectados com Glob 14.0.8. Ver [registo de segurança e metodologia de dependências](E11-gate-e-seguranca.md). [E11.E.3 — actualização PWA](E11-gate-e-pwa-update.md) preparada, aguardando validação local; objectivo de 75 E2E. E11.E.4, configuração efectiva e Preview remoto, revisão dos riscos e fecho integral continuam pendentes.
 
 E11.E.3 validada localmente em 26/12/2026 (1/1, 3/3, 7/7, 21/21, suite integral 74 aprovados + 1 timeout Docker, depois 75/75). Ver [actualização PWA](E11-gate-e-pwa-update.md) para os limites e risco de infraestrutura. [E11.E.4](E11-gate-e-autorizacao-producao.md) em validação: endurecimento das leituras personalizadas, expiração JWT e configuração CORS, e roteiro de verificação no alojamento. Não declarar CI/Preview ou produção validados sem evidências.
+
+E11.E.4 validada funcionalmente em 26/12/2026: 99/99 dirigidos, 774/774 API, 75/75 E2E, Drizzle sem drift, auditorias sem avisos conhecidos. Ver [autorização e produção](E11-gate-e-autorizacao-producao.md). E11.E.5 preparada para fecho local, não ainda executada; a aprovação operacional do Preview e a abertura pública são gates distintos.

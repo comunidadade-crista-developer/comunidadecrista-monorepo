@@ -1,6 +1,6 @@
 # Gate E11.E — segurança transversal (primeira intervenção)
 
-**Estado:** em validação; não encerra o Gate E11. Baseline local comunicada: 757/757 API, 73/73 E2E. E11.D fechada documentalmente.
+**Estado:** E11.E.1–E11.E.4 validadas funcionalmente; [E11.E.5](E11-gate-e-fecho.md) preparada para regressão final. Baseline local comunicada: 774/774 API, 75/75 E2E. Alojamento por validar.
 
 ## Achados e decisões
 
@@ -53,3 +53,5 @@ Versões finais comunicadas: Node 24.22.3, pnpm 12.23.0, ESLint 10.15.0, TypeScr
 - Confirmar compilação e execução offline: API 226,01 KB (source map 484,45 KB), PWA generateSW com 16 entradas/812,54 KiB; diagnóstico textual do SW encontrou 15 URLs distintas e zero ficheiros ausentes, com favicon repetido. A configuração inclui `favicon.svg` explicitamente e via glob; não foi comparada a revisão das duas ocorrências, nem é necessário alterar isso nesta intervenção. `INEFFECTIVE_DYNAMIC_IMPORT` e tempos de plugins são observações de build, não vulnerabilidades confirmadas. Excluir `apps/web/src/routeTree.gen.ts` e relatórios `audit-E11*.json` da formatação evita conflitos com geradores; formatação limpa após build confirmada localmente.
 
 E11.E.2 validada localmente. A E11.E.3 tem [registo próprio](E11-gate-e-pwa-update.md); autorização transversal, configuração efectiva de produção, Preview remoto e fecho integral continuam pendentes. Os resultados da fase 2C não equivalem a validação de uma actualização entre dois builds.
+
+Actualização de estado (26/12/2026): E11.E.3 validada localmente; E11.E.4 aprovada funcionalmente (849 testes, auditorias limpas). Ver [fecho E11.E.5](E11-gate-e-fecho.md) para os critérios restantes e limites da validação.

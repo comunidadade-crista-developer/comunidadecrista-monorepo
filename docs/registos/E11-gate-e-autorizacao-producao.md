@@ -1,6 +1,6 @@
 # E11.E.4 — Autorização e configuração de produção
 
-**Estado:** implementação local preparada, testes pendentes. Baseline validada anterior: 757 API + 75 E2E = 832; última auditoria E11.E.2 sem avisos conhecidos. A E11.E.3 tem [registo próprio](E11-gate-e-pwa-update.md), incluindo timeout Docker. Não modificar dependências, lockfile, migrations ou PWA nesta intervenção.
+**Estado:** validada funcionalmente em 26/12/2026: 774 API + 75 E2E = 849; auditorias completa e de produção sem avisos conhecidos. Verificações estáticas finais e alojamento ainda por confirmar. A E11.E.3 tem [registo próprio](E11-gate-e-pwa-update.md), incluindo timeout Docker. Não modificar dependências, lockfile, migrations ou PWA nesta intervenção.
 
 ## Achados e decisões
 
@@ -40,3 +40,19 @@ A topologia documentada é Cloudflare Pages (frontend), Render (API), Neon e Ups
 | Deploy              | CI verde, backup/restauro, migration 0008 antes de activar novos escritores e sem coexistência prolongada de escritores antigos; rollback ensaiado; publicar assets e SW de forma consistente, observar primeira sincronização offline após upgrade.                                                                                                                                                                                                                                                 |
 
 Não introduzir cabeçalhos estáticos com domínio fictício, alterar configuração Render/Pages ou declarar CSP activa sem conhecer origem real e validar no browser. Esta tabela é um gate operacional pendente, não prova de configuração já aplicada. Registar excepções, resultados reais e aprovação antes da abertura pública.
+
+## Evidência local de 26/12/2026
+
+| Verificação    | Resultado                                                  |
+| -------------- | ---------------------------------------------------------- |
+| Posts          | 44/44                                                      |
+| Limites/CORS   | 6/6                                                        |
+| Rotação JWT    | 20/20                                                      |
+| Ambiente       | 29/29                                                      |
+| Total dirigido | 99/99 (29,35 s)                                            |
+| API integral   | 774/774 em 62 ficheiros (157,55 s)                         |
+| E2E integral   | 75/75 (9,2 min)                                            |
+| Drizzle        | Check aprovado; 11 tabelas, sem drift nem migrations novas |
+| Auditorias     | Produção e completa: nenhum aviso conhecido detectado      |
+
+Resultados comunicados pelo operador; não representam execução independente neste ambiente. Os 17 casos novos estão incluídos nos 774, e os 99 dirigidos não são adicionados à baseline. As verificações estáticas da E11.E.4 não foram explicitamente comunicadas. O fecho local depende da [regressão final E11.E.5](E11-gate-e-fecho.md); os controlos de alojamento acima permanecem obrigatórios antes da abertura pública.

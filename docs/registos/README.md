@@ -71,4 +71,7 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | Gate E11.B              | [Sessões concorrentes](E11-gate-b-sessoes.md)                                                             | Validado: 749/749 API, 69/69 E2E           |
 | Gate E11.C              | [Identidade estável de criação](E11-gate-c-identidade.md)                                                 | Validado: 757/757 API, 71/71 E2E           |
 | Gate E11.D              | [Integração funcional](E11-gate-d-integracao.md)                                                          | Validada localmente (73/73 E2E)            |
-| Gate E11.E              | [Segurança transversal](E11-gate-e-seguranca.md)                                                          | Em revisão                                 |
+| Gate E11.E              | [Segurança transversal](E11-gate-e-seguranca.md)                                                          | E1–E4 validadas funcionalmente             |
+| Gate E11.E.3            | [Actualização real da PWA](E11-gate-e-pwa-update.md)                                                      | Validada localmente (75/75 E2E)            |
+| Gate E11.E.4            | [Autorização e produção](E11-gate-e-autorizacao-producao.md)                                              | Validada funcionalmente (774 API, 75 E2E)  |
+| Gate E11.E.5            | [Regressão final e fecho local](E11-gate-e-fecho.md)                                                      | Preparada; validação pendente              |
