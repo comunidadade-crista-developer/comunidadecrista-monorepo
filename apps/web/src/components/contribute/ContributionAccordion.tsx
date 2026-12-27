@@ -8,7 +8,7 @@ export function ContributionAccordion({
   children: ReactNode;
 }) {
   return (
-    <details className="group border border-[color:var(--color-border)] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]">
+    <details className="group border border-[#817970] rounded-[var(--radius-lg)] bg-[color:var(--color-surface)]">
       <summary className="cursor-pointer list-none min-h-11 px-4 py-3 flex items-center justify-between gap-2">
         <span className="font-semibold text-[length:var(--fs-base)]">
           {title}

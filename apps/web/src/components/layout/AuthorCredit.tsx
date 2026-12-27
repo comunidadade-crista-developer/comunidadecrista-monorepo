@@ -18,7 +18,7 @@ export function AuthorCredit() {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-inherit cursor-pointer hover:underline"
+      className="text-inherit cursor-pointer hover:underline focus-visible:underline"
       aria-label={`Por ${APP_AUTHOR} (abre numa nova aba)`}
     >
       Por {APP_AUTHOR}

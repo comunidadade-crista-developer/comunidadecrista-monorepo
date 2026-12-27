@@ -4,13 +4,20 @@ const STORAGE_KEY = "cc:sidebar-collapsed";
 
 export function useSidebar() {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored !== "false";
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
   });
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, String(collapsed));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, String(collapsed));
+    } catch {
+      // A navegação continua funcional sem armazenamento de preferências.
+    }
   }, [collapsed]);
 
   const toggle = useCallback(() => setCollapsed((c) => !c), []);

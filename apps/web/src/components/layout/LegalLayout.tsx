@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { APP_NAME, CONTACT_EMAIL } from "@/lib/constants";
+import { AuthorCredit } from "./AuthorCredit";
 
 export interface LegalLayoutProps {
   title: string;
@@ -70,7 +71,7 @@ export function LegalLayout({
             <a href={`mailto:${CONTACT_EMAIL}`}>Contacto</a>
           </nav>
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
-            {APP_NAME} — Por Gekko Dreamers
+            {APP_NAME} — <AuthorCredit />
           </p>
         </div>
       </footer>

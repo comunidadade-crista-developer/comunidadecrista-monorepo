@@ -348,7 +348,12 @@ function FoundStep({
         >
           Iniciar sessão
         </Link>
-        <Button onClick={onReset} fullWidth>
+        <Button
+          variant="secondary"
+          onClick={onReset}
+          fullWidth
+          className="border-[color:var(--color-primary)] text-[color:var(--color-primary)]"
+        >
           Redefinir palavra-passe
         </Button>
         <button type="button" onClick={onBack} className="min-h-11 underline">

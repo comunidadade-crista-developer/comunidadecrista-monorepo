@@ -4,6 +4,12 @@ import { E2E_API_URL, E2E_REDIS_URL } from "./e2e/environment";
 // Também chega aos testes existentes que consultam process.env.VITE_API_URL.
 process.env.VITE_API_URL = E2E_API_URL;
 process.env.E2E_REDIS_URL = E2E_REDIS_URL;
+// Valores exclusivamente E2E: verificamos href/segurança, nunca visitamos estes sites.
+process.env.VITE_HOME_VIDEO_ID = "9-O5sx1YWTM";
+process.env.VITE_HOME_VIDEO_THUMB = "/home-video-thumb.webp";
+process.env.VITE_FACEBOOK_URL = "https://www.facebook.com/";
+process.env.VITE_YOUTUBE_URL = "https://www.youtube.com/";
+process.env.VITE_GEKKO_DREAMERS_URL = "https://example.com/";
 
 export default defineConfig({
   testDir: "./e2e",

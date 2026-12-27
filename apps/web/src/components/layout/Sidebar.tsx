@@ -9,7 +9,6 @@ import {
   User,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { useSidebar } from "@/lib/hooks/useSidebar";
 
 const items = [
   { to: "/home", label: "Início", icon: Home },
@@ -19,34 +18,25 @@ const items = [
   { to: "/contribute", label: "Contribuir", icon: Heart },
 ] as const;
 
-export function Sidebar() {
-  const { collapsed, toggle } = useSidebar();
-
+export function Sidebar({
+  collapsed,
+  toggle,
+}: {
+  collapsed: boolean;
+  toggle: () => void;
+}) {
   return (
     <aside
       className={cn(
-        "hidden lg:flex flex-col fixed left-0 top-0 bottom-0 z-30 border-r border-[color:var(--color-border)] bg-[color:var(--color-surface)] transition-[width] duration-200",
+        "hidden lg:flex flex-col fixed left-0 top-[var(--header-h)] bottom-0 z-30 border-r border-[color:var(--color-border)] bg-[color:var(--color-surface)] transition-[width] duration-200",
         collapsed
           ? "w-[var(--sidebar-w-collapsed)]"
           : "w-[var(--sidebar-w-expanded)]",
       )}
     >
-      <div className="h-[var(--header-h)] flex items-center px-3 border-b border-[color:var(--color-border)]">
-        <Link to="/home" className="flex items-center gap-2 min-w-0">
-          <span
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[color:var(--color-primary)]"
-            aria-hidden
-          >
-            <img src="/favicon.png" alt="Logo" className="w-full h-full" />
-          </span>
-          {!collapsed && (
-            <span className="truncate font-medium">Comunidade Cristã</span>
-          )}
-        </Link>
-      </div>
-
       <nav
-        className="flex-1 flex flex-col py-3 gap-1 px-2"
+        id="desktop-navigation"
+        className="flex-1 flex flex-col py-4 gap-2 px-2 overflow-y-auto"
         aria-label="Navegação principal"
       >
         {items.map(({ to, label, icon: Icon }) => (
@@ -54,13 +44,14 @@ export function Sidebar() {
             key={to}
             to={to}
             className={cn(
-              "flex items-center gap-3 px-3 h-11 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)]",
+              "flex items-center gap-3 px-3 h-11 shrink-0 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text)]",
               collapsed && "justify-center px-0",
             )}
             activeProps={{
               className:
                 "bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)] font-medium",
             }}
+            aria-label={label}
             title={collapsed ? label : undefined}
           >
             <Icon size={20} aria-hidden />
@@ -72,10 +63,12 @@ export function Sidebar() {
       <div className="p-2 border-t border-[color:var(--color-border)]">
         <button
           onClick={toggle}
+          aria-expanded={!collapsed}
+          aria-controls="desktop-navigation"
           aria-label={
             collapsed ? "Expandir menu lateral" : "Colapsar menu lateral"
           }
-          className="w-full h-10 flex items-center justify-center rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)]"
+          className="w-full h-11 flex items-center justify-center rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)]"
         >
           {collapsed ? (
             <ChevronRight size={18} aria-hidden />

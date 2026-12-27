@@ -4,6 +4,7 @@ import { ProfileHeader } from "@/components/profile/ProfileHeader";
 import { StudyProgressCard } from "@/components/profile/StudyProgressCard";
 import { AccountSecurityCard } from "@/components/profile/AccountSecurityCard";
 import { LogoutSection } from "@/components/profile/LogoutSection";
+import { AuthorCredit } from "@/components/layout/AuthorCredit";
 import { useAuth } from "@/lib/hooks/useAuth";
 
 export const Route = createFileRoute("/profile/")({
@@ -74,7 +75,7 @@ function ProfilePage() {
       )}
       <LogoutSection />
       <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
-        Por Gekko Dreamers
+        <AuthorCredit />
       </p>
     </div>
   );

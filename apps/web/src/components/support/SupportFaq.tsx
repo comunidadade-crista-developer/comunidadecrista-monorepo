@@ -12,7 +12,7 @@ export function SupportFaq({ accessOnly = false }: { accessOnly?: boolean }) {
         ({ id, question, answer }) => (
           <details
             key={id}
-            className="group rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
+            className="group rounded-[var(--radius-lg)] border border-[#817970] bg-[color:var(--color-surface)]"
           >
             <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--radius-lg)] p-4 font-medium focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]">
               {question}
@@ -27,22 +27,34 @@ export function SupportFaq({ accessOnly = false }: { accessOnly?: boolean }) {
                 <p key={paragraph}>{paragraph}</p>
               ))}
               {id === "reports" && (
-                <Link className="underline" to="/profile/reports">
+                <Link
+                  className="inline-flex min-h-11 items-center underline"
+                  to="/profile/reports"
+                >
                   As minhas denúncias
                 </Link>
               )}
               {id === "links" && (
-                <Link className="underline" to="/terms">
+                <Link
+                  className="inline-flex min-h-11 items-center underline"
+                  to="/terms"
+                >
                   Consultar as regras da comunidade
                 </Link>
               )}
               {id === "recovery" && (
-                <Link className="underline" to="/recover">
+                <Link
+                  className="inline-flex min-h-11 items-center underline"
+                  to="/recover"
+                >
                   Recuperar a minha conta
                 </Link>
               )}
               {id === "privacy" && (
-                <Link className="underline" to="/privacy">
+                <Link
+                  className="inline-flex min-h-11 items-center underline"
+                  to="/privacy"
+                >
                   Consultar a Política de Privacidade
                 </Link>
               )}
