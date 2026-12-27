@@ -272,6 +272,21 @@ test("admin: fila paginada, detalhe integral e histórico real de leitura", asyn
     page.getByRole("heading", { name: "Detalhe da publicação" }),
   ).toBeVisible();
   await expect(page.getByTestId("admin-post-detail")).toBeVisible();
+  for (const width of [1440, 393]) {
+    await page.setViewportSize({ width, height: 960 });
+    const columns = await page
+      .locator(".admin-detail-grid")
+      .evaluate(
+        (node) => getComputedStyle(node).gridTemplateColumns.split(" ").length,
+      );
+    expect(columns).toBe(width === 1440 ? 2 : 1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.getByRole("link", { name: "Voltar à fila de revisão" }).click();
   await expect(page).toHaveURL(/\/admin\/review\/?$/);
   await page.goto(`/admin/posts/${pending}`);
@@ -1226,4 +1241,72 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
   }, marker);
   expect(persisted, "Dados privados em Cache Storage").toBe(false);
   await assertEmptyOutbox(page);
+});
+
+test("E12.A.4: navegação responsiva, tema e auditoria acessível", async ({
+  page,
+  context,
+}) => {
+  const moderator = await createTestUser();
+  changeRole("promote", moderator.username);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await signIn(page, moderator);
+  await openProfile(page);
+  await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: /Administração/ }).click();
+  const nav = page.getByRole("navigation", {
+    name: "Navegação administrativa",
+  });
+  await expect(nav).toBeVisible();
+  await page
+    .getByRole("button", { name: "Recolher menu administrativo" })
+    .click();
+  const audit = nav.getByRole("link", { name: "Auditoria", exact: true });
+  await audit.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Auditoria");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Auditoria", exact: true }),
+  ).toBeVisible();
+  await expect(audit).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Tipo de acção", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Registos de auditoria" }),
+  ).toBeVisible();
+  const theme = await page.locator("html").getAttribute("data-theme");
+  await page
+    .getByRole("button", {
+      name: theme === "dark" ? "Activar modo claro" : "Activar modo escuro",
+    })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-theme",
+    theme === "dark" ? "light" : "dark",
+  );
+  for (const size of [
+    { width: 393, height: 878 },
+    { width: 320, height: 800 },
+    { width: 640, height: 400 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(audit).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Expandir menu administrativo" }),
+    ).toBeHidden();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await context.setOffline(true);
+  await expect(
+    page.getByText(/Administração indisponível offline/),
+  ).toBeVisible();
+  await expect(page.getByTestId("admin-audit-entry")).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(nav).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Registos de auditoria" }),
+  ).toBeVisible();
 });

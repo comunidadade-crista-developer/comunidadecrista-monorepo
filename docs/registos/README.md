@@ -74,4 +74,18 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | Gate E11.E              | [Segurança transversal](E11-gate-e-seguranca.md)                                                          | E1–E4 validadas funcionalmente             |
 | Gate E11.E.3            | [Actualização real da PWA](E11-gate-e-pwa-update.md)                                                      | Validada localmente (75/75 E2E)            |
 | Gate E11.E.4            | [Autorização e produção](E11-gate-e-autorizacao-producao.md)                                              | Validada funcionalmente (774 API, 75 E2E)  |
-| Gate E11.E.5            | [Regressão final e fecho local](E11-gate-e-fecho.md)                                                      | Preparada; validação pendente              |
+| Gate E11.E.5            | [Regressão final e fecho local](E11-gate-e-fecho.md)                                                      | Validada localmente (774 API / 75 E2E)     |
+
+## E12 — Polimento e entrega
+
+- [E12.A.1a — Experiência de autenticação](E12-a1a-experiencia-auth.md).
+- [E12.A.1b — Registo por etapas](E12-a1b-registo-etapas.md).
+- [E12.A.1c — Recuperação sem nome](E12-a1c-recuperacao-sem-nome.md).
+- [E12.A.2a — Início, suporte e contribuir](E12-a2a-home-suporte-contribuir.md).
+- [E12.A.2b — Ensinamentos](E12-a2b-ensinamentos.md).
+- [E12.A.2c — Comunhão](E12-a2c-comunhao.md).
+- [E12.A.3a — Perfil](E12-a3a-perfil.md).
+- [E12.A.3b — Apagamento de conta](E12-a3b-apagamento-conta.md).
+- [E12.A.4 — Administração](E12-a4-administracao.md): validada, 106/106 E2E.
+- [E12.B — Comunicação e documentação](E12-b-comunicacao-documentacao.md): em curso.
+- [Colaboração assistida por IA](../equipa-sintetica/README.md).

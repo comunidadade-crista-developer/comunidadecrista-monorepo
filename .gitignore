@@ -12,6 +12,3 @@ coverage/
 .playwright/
 test-results/
 playwright-report/
-
-# Video apenas para testes
-apps/web/public/intro.mp4

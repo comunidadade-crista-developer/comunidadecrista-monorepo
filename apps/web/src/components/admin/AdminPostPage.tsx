@@ -83,95 +83,101 @@ function PostDetail({ ownerId, id }: { ownerId: string; id: string }) {
   }
   const { post, reports, moderation } = query.data;
   return (
-    <>
-      <Card className="flex flex-col gap-3" data-testid="admin-post-detail">
-        <div className="flex flex-wrap gap-2 items-center">
-          <AdminStatus status={post.status} />
-          <time dateTime={post.createdAt}>{dateLabel(post.createdAt)}</time>
-        </div>
-        <h2 className="text-xl font-semibold">{post.title}</h2>
-        <p>
-          Por {post.author?.username ?? "[removido]"} ·{" "}
-          {categoryLabels[post.category]}
-        </p>
-        {post.gospelCardSlug && (
+    <div className="admin-detail-grid">
+      <div className="admin-evidence flex flex-col gap-4">
+        <Card className="flex flex-col gap-3" data-testid="admin-post-detail">
+          <div className="flex flex-wrap gap-2 items-center">
+            <AdminStatus status={post.status} />
+            <time dateTime={post.createdAt}>{dateLabel(post.createdAt)}</time>
+          </div>
+          <h2 className="text-xl font-semibold">{post.title}</h2>
           <p>
-            Ensinamento associado:{" "}
-            <Link
-              to="/gospel/$slug"
-              params={{ slug: post.gospelCardSlug }}
-              className="underline"
-            >
-              {post.gospelCardSlug}
-            </Link>
+            Por {post.author?.username ?? "[removido]"} ·{" "}
+            {categoryLabels[post.category]}
           </p>
-        )}
-        <p className="whitespace-pre-wrap" data-testid="admin-post-content">
-          {post.content}
-        </p>
-        <ReviewSignals flags={post.reviewFlags} />
-        <ReportCounts
-          counts={post.reportsByCategory}
-          total={post.reportsCount}
+          {post.gospelCardSlug && (
+            <p>
+              Ensinamento associado:{" "}
+              <Link
+                to="/gospel/$slug"
+                params={{ slug: post.gospelCardSlug }}
+                className="underline"
+              >
+                {post.gospelCardSlug}
+              </Link>
+            </p>
+          )}
+          <p className="whitespace-pre-wrap" data-testid="admin-post-content">
+            {post.content}
+          </p>
+          <ReviewSignals flags={post.reviewFlags} />
+          <ReportCounts
+            counts={post.reportsByCategory}
+            total={post.reportsCount}
+          />
+          <p>
+            {post.likesCount} Amém
+            {post.publishedAt
+              ? ` · Publicado em ${dateLabel(post.publishedAt)}`
+              : ""}
+          </p>
+        </Card>
+        <section className="flex flex-col gap-2">
+          <h2 className="font-semibold text-lg">
+            Denúncias associadas ({reports.length})
+          </h2>
+          {reports.length === 0 && <p>Nenhuma denúncia associada.</p>}
+          {reports.map((report) => (
+            <Card
+              key={report.id}
+              className="flex flex-col gap-1"
+              data-testid="admin-report-detail"
+            >
+              <strong>{reportLabels[report.category]}</strong>
+              <p>
+                {reportStatus[report.status]} · Gravidade:{" "}
+                {severities[report.severity]}
+              </p>
+              <p>
+                Por {report.reporter?.username ?? "[removido]"} ·{" "}
+                {dateLabel(report.createdAt)}
+              </p>
+              {report.reason && (
+                <p className="whitespace-pre-wrap">{report.reason}</p>
+              )}
+              {report.resolvedAt && (
+                <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
+              )}
+            </Card>
+          ))}
+        </section>
+        <section className="flex flex-col gap-2">
+          <h2 className="font-semibold text-lg">Decisões anteriores</h2>
+          {moderation.length === 0 && <p>Sem decisões registadas.</p>}
+          {moderation.map((entry) => (
+            <Card key={entry.id} className="flex flex-col gap-1">
+              <strong>{actions[entry.action]}</strong>
+              <p>
+                Por{" "}
+                {entry.moderator?.username ?? "Sistema ou moderador removido"} ·{" "}
+                {dateLabel(entry.createdAt)}
+              </p>
+              {entry.reason && (
+                <p className="whitespace-pre-wrap">{entry.reason}</p>
+              )}
+            </Card>
+          ))}
+        </section>
+      </div>
+      <div className="admin-decision">
+        <AdminDecisionPanel
+          ownerId={ownerId}
+          id={id}
+          title={post.title}
+          status={post.status}
+          refreshing={query.isFetching}
         />
-        <p>
-          {post.likesCount} Amém
-          {post.publishedAt
-            ? ` · Publicado em ${dateLabel(post.publishedAt)}`
-            : ""}
-        </p>
-      </Card>
-      <section className="flex flex-col gap-2">
-        <h2 className="font-semibold text-lg">
-          Denúncias associadas ({reports.length})
-        </h2>
-        {reports.length === 0 && <p>Nenhuma denúncia associada.</p>}
-        {reports.map((report) => (
-          <Card
-            key={report.id}
-            className="flex flex-col gap-1"
-            data-testid="admin-report-detail"
-          >
-            <strong>{reportLabels[report.category]}</strong>
-            <p>
-              {reportStatus[report.status]} · Gravidade:{" "}
-              {severities[report.severity]}
-            </p>
-            <p>
-              Por {report.reporter?.username ?? "[removido]"} ·{" "}
-              {dateLabel(report.createdAt)}
-            </p>
-            {report.reason && (
-              <p className="whitespace-pre-wrap">{report.reason}</p>
-            )}
-            {report.resolvedAt && (
-              <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
-            )}
-          </Card>
-        ))}
-      </section>
-      <section className="flex flex-col gap-2">
-        <h2 className="font-semibold text-lg">Decisões anteriores</h2>
-        {moderation.length === 0 && <p>Sem decisões registadas.</p>}
-        {moderation.map((entry) => (
-          <Card key={entry.id} className="flex flex-col gap-1">
-            <strong>{actions[entry.action]}</strong>
-            <p>
-              Por {entry.moderator?.username ?? "Sistema ou moderador removido"}{" "}
-              · {dateLabel(entry.createdAt)}
-            </p>
-            {entry.reason && (
-              <p className="whitespace-pre-wrap">{entry.reason}</p>
-            )}
-          </Card>
-        ))}
-      </section>
-      <AdminDecisionPanel
-        ownerId={ownerId}
-        id={id}
-        status={post.status}
-        refreshing={query.isFetching}
-      />
-    </>
+      </div>
+    </div>
   );
 }

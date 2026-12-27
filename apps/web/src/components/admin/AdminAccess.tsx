@@ -1,3 +1,4 @@
+import { ShieldCheck, WifiOff } from "lucide-react";
 import { Link, Navigate } from "@tanstack/react-router";
 import {
   useCallback,
@@ -47,7 +48,12 @@ function AccessMessage({
   retry?: () => void;
 }) {
   return (
-    <main className="max-w-lg mx-auto p-6 flex flex-col gap-4">
+    <main className="max-w-lg mx-auto min-h-[70dvh] p-6 flex flex-col justify-center items-center text-center gap-4">
+      {message.includes("offline") ? (
+        <WifiOff aria-hidden size={40} />
+      ) : (
+        <ShieldCheck aria-hidden size={40} />
+      )}
       <h1 className="font-serif text-2xl">Administração</h1>
       <p role="status">{message}</p>
       {retry && (

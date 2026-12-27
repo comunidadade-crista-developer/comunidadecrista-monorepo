@@ -83,7 +83,9 @@ export function ReportCounts({
   ).filter((category) => counts[category] > 0);
   return (
     <div className="flex flex-col gap-1">
-      <strong>{total} denúncias abertas</strong>
+      <strong>
+        {total} {total === 1 ? "denúncia aberta" : "denúncias abertas"}
+      </strong>
       {categories.length > 0 && (
         <ul className="text-sm">
           {categories.map((category) => (

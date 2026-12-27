@@ -26,6 +26,7 @@ function ProfilePage() {
             key={user.id}
             ownerId={user.id}
             username={user.username}
+            isAdmin={isAdmin}
           />
           <StudyProgressCard />
         </div>

@@ -61,3 +61,13 @@ de autenticação/cache/perfil/sync, repetições de concorrência e E2E, suites
 integrais e auditorias. Testar DEV apenas depois de confirmar base e
 migration. A execução real está pendente; a transpilação sintáctica e a
 verificação estrutural do snapshot não substituem estas verificações.
+
+## Validação local comunicada em 27/12/2026
+
+Drizzle check e geração sem alterações: 11 tabelas, users com 18 colunas e
+4 índices. Regresso backend 150/150; locks 6/6 em três repetições; novos
+E2E 4/4 e 12/12 em repetição. Suites integrais 811/811 (64 ficheiros,
+230,67 s) e 105/105 (12,6 min). Três auditorias pnpm sem vulnerabilidades
+conhecidas. Migration aplicada em DEV e revisão manual 17/17 aprovada.
+Baseline funcional: 916 testes. Medições operacionais e riscos residuais
+continuam em aberto.

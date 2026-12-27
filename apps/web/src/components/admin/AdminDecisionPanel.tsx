@@ -26,11 +26,13 @@ type Outcome =
 export function AdminDecisionPanel({
   ownerId,
   id,
+  title,
   status,
   refreshing,
 }: {
   ownerId: string;
   id: string;
+  title: string;
   status: PostStatus;
   refreshing: boolean;
 }) {
@@ -223,6 +225,7 @@ export function AdminDecisionPanel({
           </Button>
           <Button
             variant="danger"
+            className="bg-[#991b1b] text-white"
             disabled={busy || refreshing}
             onClick={() => setAction("reject")}
           >
@@ -256,12 +259,15 @@ export function AdminDecisionPanel({
               void run();
             }}
           >
+            <p className="break-words text-sm">
+              Publicação: <strong>{title}</strong>
+            </p>
             <label className="flex flex-col gap-2">
               {action === "approve"
                 ? "Nota interna (opcional)"
                 : "Motivo da rejeição (obrigatório)"}
               <textarea
-                className="border rounded p-2"
+                className="border rounded p-2 bg-[color:var(--color-surface)] w-full"
                 rows={4}
                 maxLength={ADMIN_NOTE_MAX}
                 value={text}
@@ -287,6 +293,11 @@ export function AdminDecisionPanel({
               <Button
                 type="submit"
                 variant={action === "reject" ? "danger" : "primary"}
+                className={
+                  action === "reject"
+                    ? "bg-[#991b1b] text-white"
+                    : "bg-[#166534] text-white"
+                }
                 disabled={!valid || refreshing || status !== "pending_review"}
                 loading={busy}
               >

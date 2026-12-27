@@ -1,3 +1,4 @@
+import { CheckCircle, ShieldCheck, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -48,9 +49,10 @@ function AuditPage({ ownerId }: { ownerId: string }) {
         Histórico das decisões de moderação e alterações de papel
         administrativo. Consulta exclusivamente de leitura.
       </p>
-      <label className="flex flex-col gap-1">
-        Tipo de acção
+      <div className="flex flex-col gap-1">
+        <label htmlFor="admin-audit-action">Tipo de acção</label>
         <select
+          id="admin-audit-action"
           className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]"
           value={action}
           onChange={(e) => {
@@ -64,7 +66,7 @@ function AuditPage({ ownerId }: { ownerId: string }) {
             </option>
           ))}
         </select>
-      </label>
+      </div>
       <form
         className="flex flex-col gap-2"
         onSubmit={(e) => {
@@ -156,7 +158,9 @@ function AuditList({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p role="status">
-          {entries.length} registos carregados · Mais recentes primeiro
+          {entries.length}{" "}
+          {entries.length === 1 ? "registo carregado" : "registos carregados"} ·
+          Mais recentes primeiro
         </p>
         <Button
           variant="secondary"
@@ -168,31 +172,38 @@ function AuditList({
           Actualizar auditoria
         </Button>
       </div>
-      {!entries.length && <Card>Sem registos neste filtro.</Card>}
-      <ol className="flex flex-col gap-3">
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <AuditEntry entry={entry} onPost={onPost} />
-          </li>
-        ))}
-      </ol>
-      {query.isFetchNextPageError && (
-        <p role="alert">
-          Não foi possível carregar mais registos. Tenta novamente.
-        </p>
-      )}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          disabled={query.isFetching}
-          loading={query.isFetchingNextPage}
-          onClick={() => {
-            void query.fetchNextPage();
-          }}
-        >
-          Carregar mais
-        </Button>
-      )}
+      <div
+        className="admin-list flex flex-col gap-3"
+        role="region"
+        aria-label="Registos de auditoria"
+        tabIndex={0}
+      >
+        {!entries.length && <Card>Sem registos neste filtro.</Card>}
+        <ol className="admin-timeline flex flex-col gap-3">
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <AuditEntry entry={entry} onPost={onPost} />
+            </li>
+          ))}
+        </ol>
+        {query.isFetchNextPageError && (
+          <p role="alert">
+            Não foi possível carregar mais registos. Tenta novamente.
+          </p>
+        )}
+        {query.hasNextPage && (
+          <Button
+            variant="secondary"
+            disabled={query.isFetching}
+            loading={query.isFetchingNextPage}
+            onClick={() => {
+              void query.fetchNextPage();
+            }}
+          >
+            Carregar mais
+          </Button>
+        )}
+      </div>
     </>
   );
 }
@@ -209,7 +220,16 @@ function AuditEntry({
   return (
     <Card data-testid="admin-audit-entry" className="flex flex-col gap-2">
       <time dateTime={entry.createdAt}>{dateLabel(entry.createdAt)}</time>
-      <h2 className="font-semibold text-lg">{actions[entry.action]}</h2>
+      <h2 className="font-semibold text-lg flex items-center gap-2">
+        {entry.action === "approved" ? (
+          <CheckCircle aria-hidden className="shrink-0" size={20} />
+        ) : entry.action === "rejected" ? (
+          <XCircle aria-hidden className="shrink-0" size={20} />
+        ) : (
+          <ShieldCheck aria-hidden className="shrink-0" size={20} />
+        )}
+        {actions[entry.action]}
+      </h2>
       {accountAction ? (
         <p>Conta: {entry.target?.username ?? "Conta indisponível"}</p>
       ) : (

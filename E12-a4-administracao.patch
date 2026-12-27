@@ -1,0 +1,1249 @@
+diff --git a/apps/web/e2e/admin-access.spec.ts b/apps/web/e2e/admin-access.spec.ts
+index ce100f9..bc1d9db 100644
+--- a/apps/web/e2e/admin-access.spec.ts
++++ b/apps/web/e2e/admin-access.spec.ts
+@@ -272,6 +272,13 @@ test("admin: fila paginada, detalhe integral e histórico real de leitura", asyn
+     page.getByRole("heading", { name: "Detalhe da publicação" }),
+   ).toBeVisible();
+   await expect(page.getByTestId("admin-post-detail")).toBeVisible();
++  for (const width of [1440, 393]) {
++    await page.setViewportSize({ width, height: 960 });
++    const columns = await page.locator(".admin-detail-grid").evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
++    expect(columns).toBe(width === 1440 ? 2 : 1);
++    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
++  }
++  await page.setViewportSize({ width: 1440, height: 960 });
+   await page.getByRole("link", { name: "Voltar à fila de revisão" }).click();
+   await expect(page).toHaveURL(/\/admin\/review\/?$/);
+   await page.goto(`/admin/posts/${pending}`);
+@@ -1227,3 +1234,42 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
+   expect(persisted, "Dados privados em Cache Storage").toBe(false);
+   await assertEmptyOutbox(page);
+ });
++
++test("E12.A.4: navegação responsiva, tema e auditoria acessível", async ({
++  page,
++  context,
++}) => {
++  const moderator = await createTestUser();
++  changeRole("promote", moderator.username);
++  await page.setViewportSize({ width: 1440, height: 960 });
++  await signIn(page, moderator);
++  await openProfile(page);
++  await expect(page.getByText("Administrador", { exact: true })).toBeVisible();
++  await page.getByRole("link", { name: /Administração/ }).click();
++  const nav = page.getByRole("navigation", { name: "Navegação administrativa" });
++  await expect(nav).toBeVisible();
++  await page.getByRole("button", { name: "Recolher menu administrativo" }).click();
++  const audit = nav.getByRole("link", { name: "Auditoria", exact: true });
++  await audit.focus();
++  await expect(page.getByRole("tooltip")).toHaveText("Auditoria");
++  await page.keyboard.press("Enter");
++  await expect(page.getByRole("heading", { name: "Auditoria", exact: true })).toBeVisible();
++  await expect(audit).toHaveAttribute("aria-current", "page");
++  await expect(page.getByLabel("Tipo de acção", { exact: true })).toBeVisible();
++  await expect(page.getByRole("region", { name: "Registos de auditoria" })).toBeVisible();
++  const theme = await page.locator("html").getAttribute("data-theme");
++  await page.getByRole("button", { name: theme === "dark" ? "Activar modo claro" : "Activar modo escuro" }).click();
++  await expect(page.locator("html")).toHaveAttribute("data-theme", theme === "dark" ? "light" : "dark");
++  for (const size of [{ width: 393, height: 878 }, { width: 320, height: 800 }, { width: 640, height: 400 }]) {
++    await page.setViewportSize(size);
++    await expect(audit).toBeVisible();
++    await expect(page.getByRole("button", { name: "Expandir menu administrativo" })).toBeHidden();
++    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
++  }
++  await context.setOffline(true);
++  await expect(page.getByText(/Administração indisponível offline/)).toBeVisible();
++  await expect(page.getByTestId("admin-audit-entry")).toHaveCount(0);
++  await context.setOffline(false);
++  await expect(nav).toBeVisible();
++  await expect(page.getByRole("region", { name: "Registos de auditoria" })).toBeVisible();
++});
+diff --git a/apps/web/src/components/admin/AdminAccess.tsx b/apps/web/src/components/admin/AdminAccess.tsx
+index 0ceb02e..f9ca077 100644
+--- a/apps/web/src/components/admin/AdminAccess.tsx
++++ b/apps/web/src/components/admin/AdminAccess.tsx
+@@ -1,3 +1,4 @@
++import { ShieldCheck, WifiOff } from "lucide-react";
+ import { Link, Navigate } from "@tanstack/react-router";
+ import {
+   useCallback,
+@@ -47,7 +48,8 @@ function AccessMessage({
+   retry?: () => void;
+ }) {
+   return (
+-    <main className="max-w-lg mx-auto p-6 flex flex-col gap-4">
++    <main className="max-w-lg mx-auto min-h-[70dvh] p-6 flex flex-col justify-center items-center text-center gap-4">
++      {message.includes("offline") ? <WifiOff aria-hidden size={40} /> : <ShieldCheck aria-hidden size={40} />}
+       <h1 className="font-serif text-2xl">Administração</h1>
+       <p role="status">{message}</p>
+       {retry && (
+diff --git a/apps/web/src/components/admin/AdminAuditPage.tsx b/apps/web/src/components/admin/AdminAuditPage.tsx
+index 542929e..8953eb4 100644
+--- a/apps/web/src/components/admin/AdminAuditPage.tsx
++++ b/apps/web/src/components/admin/AdminAuditPage.tsx
+@@ -1,3 +1,4 @@
++import { CheckCircle, ShieldCheck, XCircle } from "lucide-react";
+ import { useState } from "react";
+ import { Link } from "@tanstack/react-router";
+ import {
+@@ -48,9 +49,10 @@ function AuditPage({ ownerId }: { ownerId: string }) {
+         Histórico das decisões de moderação e alterações de papel
+         administrativo. Consulta exclusivamente de leitura.
+       </p>
+-      <label className="flex flex-col gap-1">
+-        Tipo de acção
++      <div className="flex flex-col gap-1">
++        <label htmlFor="admin-audit-action">Tipo de acção</label>
+         <select
++          id="admin-audit-action"
+           className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]"
+           value={action}
+           onChange={(e) => {
+@@ -64,7 +66,7 @@ function AuditPage({ ownerId }: { ownerId: string }) {
+             </option>
+           ))}
+         </select>
+-      </label>
++      </div>
+       <form
+         className="flex flex-col gap-2"
+         onSubmit={(e) => {
+@@ -156,7 +158,7 @@ function AuditList({
+     <>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+         <p role="status">
+-          {entries.length} registos carregados · Mais recentes primeiro
++          {entries.length} {entries.length === 1 ? "registo carregado" : "registos carregados"} · Mais recentes primeiro
+         </p>
+         <Button
+           variant="secondary"
+@@ -168,31 +170,33 @@ function AuditList({
+           Actualizar auditoria
+         </Button>
+       </div>
+-      {!entries.length && <Card>Sem registos neste filtro.</Card>}
+-      <ol className="flex flex-col gap-3">
+-        {entries.map((entry) => (
+-          <li key={entry.id}>
+-            <AuditEntry entry={entry} onPost={onPost} />
+-          </li>
+-        ))}
+-      </ol>
+-      {query.isFetchNextPageError && (
+-        <p role="alert">
+-          Não foi possível carregar mais registos. Tenta novamente.
+-        </p>
+-      )}
+-      {query.hasNextPage && (
+-        <Button
+-          variant="secondary"
+-          disabled={query.isFetching}
+-          loading={query.isFetchingNextPage}
+-          onClick={() => {
+-            void query.fetchNextPage();
+-          }}
+-        >
+-          Carregar mais
+-        </Button>
+-      )}
++      <div className="admin-list flex flex-col gap-3" role="region" aria-label="Registos de auditoria" tabIndex={0}>
++        {!entries.length && <Card>Sem registos neste filtro.</Card>}
++        <ol className="admin-timeline flex flex-col gap-3">
++          {entries.map((entry) => (
++            <li key={entry.id}>
++              <AuditEntry entry={entry} onPost={onPost} />
++            </li>
++          ))}
++        </ol>
++        {query.isFetchNextPageError && (
++          <p role="alert">
++            Não foi possível carregar mais registos. Tenta novamente.
++          </p>
++        )}
++        {query.hasNextPage && (
++          <Button
++            variant="secondary"
++            disabled={query.isFetching}
++            loading={query.isFetchingNextPage}
++            onClick={() => {
++              void query.fetchNextPage();
++            }}
++          >
++            Carregar mais
++          </Button>
++        )}
++      </div>
+     </>
+   );
+ }
+@@ -209,7 +213,10 @@ function AuditEntry({
+   return (
+     <Card data-testid="admin-audit-entry" className="flex flex-col gap-2">
+       <time dateTime={entry.createdAt}>{dateLabel(entry.createdAt)}</time>
+-      <h2 className="font-semibold text-lg">{actions[entry.action]}</h2>
++      <h2 className="font-semibold text-lg flex items-center gap-2">
++        {entry.action === "approved" ? <CheckCircle aria-hidden className="shrink-0" size={20} /> : entry.action === "rejected" ? <XCircle aria-hidden className="shrink-0" size={20} /> : <ShieldCheck aria-hidden className="shrink-0" size={20} />}
++        {actions[entry.action]}
++      </h2>
+       {accountAction ? (
+         <p>Conta: {entry.target?.username ?? "Conta indisponível"}</p>
+       ) : (
+diff --git a/apps/web/src/components/admin/AdminDecisionPanel.tsx b/apps/web/src/components/admin/AdminDecisionPanel.tsx
+index aef4e36..414213d 100644
+--- a/apps/web/src/components/admin/AdminDecisionPanel.tsx
++++ b/apps/web/src/components/admin/AdminDecisionPanel.tsx
+@@ -26,11 +26,13 @@ type Outcome =
+ export function AdminDecisionPanel({
+   ownerId,
+   id,
++  title,
+   status,
+   refreshing,
+ }: {
+   ownerId: string;
+   id: string;
++  title: string;
+   status: PostStatus;
+   refreshing: boolean;
+ }) {
+@@ -223,6 +225,7 @@ export function AdminDecisionPanel({
+           </Button>
+           <Button
+             variant="danger"
++            className="bg-[#991b1b] text-white"
+             disabled={busy || refreshing}
+             onClick={() => setAction("reject")}
+           >
+@@ -256,12 +259,13 @@ export function AdminDecisionPanel({
+               void run();
+             }}
+           >
++            <p className="break-words text-sm">Publicação: <strong>{title}</strong></p>
+             <label className="flex flex-col gap-2">
+               {action === "approve"
+                 ? "Nota interna (opcional)"
+                 : "Motivo da rejeição (obrigatório)"}
+               <textarea
+-                className="border rounded p-2"
++                className="border rounded p-2 bg-[color:var(--color-surface)] w-full"
+                 rows={4}
+                 maxLength={ADMIN_NOTE_MAX}
+                 value={text}
+@@ -287,6 +291,7 @@ export function AdminDecisionPanel({
+               <Button
+                 type="submit"
+                 variant={action === "reject" ? "danger" : "primary"}
++                className={action === "reject" ? "bg-[#991b1b] text-white" : "bg-[#166534] text-white"}
+                 disabled={!valid || refreshing || status !== "pending_review"}
+                 loading={busy}
+               >
+diff --git a/apps/web/src/components/admin/AdminLayout.tsx b/apps/web/src/components/admin/AdminLayout.tsx
+index c5f8e9f..74d08d6 100644
+--- a/apps/web/src/components/admin/AdminLayout.tsx
++++ b/apps/web/src/components/admin/AdminLayout.tsx
+@@ -1,48 +1,64 @@
++import { useState } from "react";
+ import { Link, Outlet } from "@tanstack/react-router";
+-import { ArrowLeft, ShieldCheck } from "lucide-react";
++import {
++  ArrowLeft,
++  ChevronLeft,
++  ChevronRight,
++  ClipboardList,
++  Flag,
++  History,
++  Moon,
++  ShieldCheck,
++  Sun,
++} from "lucide-react";
++import { Tooltip } from "@/components/Tooltip";
++import { useTheme } from "@/lib/hooks/useTheme";
++import "@/styles/admin.css";
++
++const items = [
++  { to: "/admin/review", label: "Fila de revisão", icon: ClipboardList },
++  { to: "/admin/reports", label: "Denúncias", icon: Flag },
++  { to: "/admin/audit", label: "Auditoria", icon: History },
++] as const;
+ 
+ export default function AdminLayout() {
++  const [collapsed, setCollapsed] = useState(false);
++  const { theme, toggle } = useTheme();
+   return (
+-    <div className="min-h-screen bg-[color:var(--color-bg)]">
+-      <header className="border-b border-[color:var(--color-border)] bg-[color:var(--color-surface)]">
+-        <div className="max-w-5xl mx-auto p-4 flex flex-wrap items-center justify-between gap-3">
+-          <div className="flex items-center gap-2">
+-            <ShieldCheck aria-hidden />
+-            <strong>Comunidade Cristã · Administração</strong>
+-          </div>
+-          <Link
+-            to="/profile"
+-            className="inline-flex items-center gap-2 min-h-11 underline"
+-          >
++    <div className="admin-shell" data-collapsed={collapsed}>
++      <header className="admin-header">
++        <div className="flex items-center gap-2 min-w-0">
++          <ShieldCheck aria-hidden className="shrink-0 text-[color:var(--color-primary)]" />
++          <strong>Comunidade Cristã · Administração</strong>
++        </div>
++        <div className="flex flex-wrap items-center gap-3">
++          <Tooltip content={theme === "dark" ? "Modo claro" : "Modo escuro"}>
++            <button type="button" className="admin-icon-button" onClick={toggle} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo escuro"}>
++              {theme === "dark" ? <Sun aria-hidden size={20} /> : <Moon aria-hidden size={20} />}
++            </button>
++          </Tooltip>
++          <Link to="/profile" className="inline-flex items-center gap-2 min-h-11 underline">
+             <ArrowLeft aria-hidden size={18} />
+             Voltar à comunidade
+           </Link>
+         </div>
+-        <nav
+-          aria-label="Navegação administrativa"
+-          className="max-w-5xl mx-auto px-4 flex flex-wrap gap-2"
+-        >
+-          <Link
+-            to="/admin/review"
+-            className="p-3 min-h-11 [&[data-status=active]]:font-bold [&[data-status=active]]:underline"
+-          >
+-            Fila de revisão
+-          </Link>
+-          <Link
+-            to="/admin/reports"
+-            className="p-3 min-h-11 [&[data-status=active]]:font-bold [&[data-status=active]]:underline"
+-          >
+-            Denúncias
+-          </Link>
+-          <Link
+-            to="/admin/audit"
+-            className="p-3 min-h-11 [&[data-status=active]]:font-bold [&[data-status=active]]:underline"
+-          >
+-            Auditoria
+-          </Link>
+-        </nav>
+       </header>
+-      <main className="max-w-5xl mx-auto p-4 py-6">
++      <aside className="admin-sidebar">
++        <nav id="admin-navigation" aria-label="Navegação administrativa">
++          {items.map(({ to, label, icon: Icon }) => (
++            <Tooltip key={to} content={label} side="right">
++              <Link to={to} aria-label={label} className="admin-nav-link" activeProps={{ "aria-current": "page" }}>
++                <Icon aria-hidden size={20} className="shrink-0" />
++                <span className="admin-nav-label">{label}</span>
++              </Link>
++            </Tooltip>
++          ))}
++        </nav>
++        <button type="button" className="admin-sidebar-toggle admin-icon-button" aria-controls="admin-navigation" aria-expanded={!collapsed} aria-label={collapsed ? "Expandir menu administrativo" : "Recolher menu administrativo"} onClick={() => setCollapsed((value) => !value)}>
++          {collapsed ? <ChevronRight aria-hidden size={20} /> : <ChevronLeft aria-hidden size={20} />}
++        </button>
++      </aside>
++      <main className="admin-main">
+         <Outlet />
+       </main>
+     </div>
+diff --git a/apps/web/src/components/admin/AdminPostPage.tsx b/apps/web/src/components/admin/AdminPostPage.tsx
+index 993dbcf..e2d6782 100644
+--- a/apps/web/src/components/admin/AdminPostPage.tsx
++++ b/apps/web/src/components/admin/AdminPostPage.tsx
+@@ -83,95 +83,100 @@ function PostDetail({ ownerId, id }: { ownerId: string; id: string }) {
+   }
+   const { post, reports, moderation } = query.data;
+   return (
+-    <>
+-      <Card className="flex flex-col gap-3" data-testid="admin-post-detail">
+-        <div className="flex flex-wrap gap-2 items-center">
+-          <AdminStatus status={post.status} />
+-          <time dateTime={post.createdAt}>{dateLabel(post.createdAt)}</time>
+-        </div>
+-        <h2 className="text-xl font-semibold">{post.title}</h2>
+-        <p>
+-          Por {post.author?.username ?? "[removido]"} ·{" "}
+-          {categoryLabels[post.category]}
+-        </p>
+-        {post.gospelCardSlug && (
++    <div className="admin-detail-grid">
++      <div className="admin-evidence flex flex-col gap-4">
++        <Card className="flex flex-col gap-3" data-testid="admin-post-detail">
++          <div className="flex flex-wrap gap-2 items-center">
++            <AdminStatus status={post.status} />
++            <time dateTime={post.createdAt}>{dateLabel(post.createdAt)}</time>
++          </div>
++          <h2 className="text-xl font-semibold">{post.title}</h2>
+           <p>
+-            Ensinamento associado:{" "}
+-            <Link
+-              to="/gospel/$slug"
+-              params={{ slug: post.gospelCardSlug }}
+-              className="underline"
+-            >
+-              {post.gospelCardSlug}
+-            </Link>
++            Por {post.author?.username ?? "[removido]"} ·{" "}
++            {categoryLabels[post.category]}
+           </p>
+-        )}
+-        <p className="whitespace-pre-wrap" data-testid="admin-post-content">
+-          {post.content}
+-        </p>
+-        <ReviewSignals flags={post.reviewFlags} />
+-        <ReportCounts
+-          counts={post.reportsByCategory}
+-          total={post.reportsCount}
+-        />
+-        <p>
+-          {post.likesCount} Amém
+-          {post.publishedAt
+-            ? ` · Publicado em ${dateLabel(post.publishedAt)}`
+-            : ""}
+-        </p>
+-      </Card>
+-      <section className="flex flex-col gap-2">
+-        <h2 className="font-semibold text-lg">
+-          Denúncias associadas ({reports.length})
+-        </h2>
+-        {reports.length === 0 && <p>Nenhuma denúncia associada.</p>}
+-        {reports.map((report) => (
+-          <Card
+-            key={report.id}
+-            className="flex flex-col gap-1"
+-            data-testid="admin-report-detail"
+-          >
+-            <strong>{reportLabels[report.category]}</strong>
+-            <p>
+-              {reportStatus[report.status]} · Gravidade:{" "}
+-              {severities[report.severity]}
+-            </p>
+-            <p>
+-              Por {report.reporter?.username ?? "[removido]"} ·{" "}
+-              {dateLabel(report.createdAt)}
+-            </p>
+-            {report.reason && (
+-              <p className="whitespace-pre-wrap">{report.reason}</p>
+-            )}
+-            {report.resolvedAt && (
+-              <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
+-            )}
+-          </Card>
+-        ))}
+-      </section>
+-      <section className="flex flex-col gap-2">
+-        <h2 className="font-semibold text-lg">Decisões anteriores</h2>
+-        {moderation.length === 0 && <p>Sem decisões registadas.</p>}
+-        {moderation.map((entry) => (
+-          <Card key={entry.id} className="flex flex-col gap-1">
+-            <strong>{actions[entry.action]}</strong>
++          {post.gospelCardSlug && (
+             <p>
+-              Por {entry.moderator?.username ?? "Sistema ou moderador removido"}{" "}
+-              · {dateLabel(entry.createdAt)}
++              Ensinamento associado:{" "}
++              <Link
++                to="/gospel/$slug"
++                params={{ slug: post.gospelCardSlug }}
++                className="underline"
++              >
++                {post.gospelCardSlug}
++              </Link>
+             </p>
+-            {entry.reason && (
+-              <p className="whitespace-pre-wrap">{entry.reason}</p>
+-            )}
+-          </Card>
+-        ))}
+-      </section>
+-      <AdminDecisionPanel
+-        ownerId={ownerId}
+-        id={id}
+-        status={post.status}
+-        refreshing={query.isFetching}
+-      />
+-    </>
++          )}
++          <p className="whitespace-pre-wrap" data-testid="admin-post-content">
++            {post.content}
++          </p>
++          <ReviewSignals flags={post.reviewFlags} />
++          <ReportCounts
++            counts={post.reportsByCategory}
++            total={post.reportsCount}
++          />
++          <p>
++            {post.likesCount} Amém
++            {post.publishedAt
++              ? ` · Publicado em ${dateLabel(post.publishedAt)}`
++              : ""}
++          </p>
++        </Card>
++        <section className="flex flex-col gap-2">
++          <h2 className="font-semibold text-lg">
++            Denúncias associadas ({reports.length})
++          </h2>
++          {reports.length === 0 && <p>Nenhuma denúncia associada.</p>}
++          {reports.map((report) => (
++            <Card
++              key={report.id}
++              className="flex flex-col gap-1"
++              data-testid="admin-report-detail"
++            >
++              <strong>{reportLabels[report.category]}</strong>
++              <p>
++                {reportStatus[report.status]} · Gravidade:{" "}
++                {severities[report.severity]}
++              </p>
++              <p>
++                Por {report.reporter?.username ?? "[removido]"} ·{" "}
++                {dateLabel(report.createdAt)}
++              </p>
++              {report.reason && (
++                <p className="whitespace-pre-wrap">{report.reason}</p>
++              )}
++              {report.resolvedAt && (
++                <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
++              )}
++            </Card>
++          ))}
++        </section>
++        <section className="flex flex-col gap-2">
++          <h2 className="font-semibold text-lg">Decisões anteriores</h2>
++          {moderation.length === 0 && <p>Sem decisões registadas.</p>}
++          {moderation.map((entry) => (
++            <Card key={entry.id} className="flex flex-col gap-1">
++              <strong>{actions[entry.action]}</strong>
++              <p>
++                Por {entry.moderator?.username ?? "Sistema ou moderador removido"}{" "}
++                · {dateLabel(entry.createdAt)}
++              </p>
++              {entry.reason && (
++                <p className="whitespace-pre-wrap">{entry.reason}</p>
++              )}
++            </Card>
++          ))}
++        </section>
++      </div>
++      <div className="admin-decision">
++        <AdminDecisionPanel
++          ownerId={ownerId}
++          id={id}
++          title={post.title}
++          status={post.status}
++          refreshing={query.isFetching}
++        />
++      </div>
++    </div>
+   );
+ }
+diff --git a/apps/web/src/components/admin/AdminPostSummary.tsx b/apps/web/src/components/admin/AdminPostSummary.tsx
+index 0dfb0af..8ad1208 100644
+--- a/apps/web/src/components/admin/AdminPostSummary.tsx
++++ b/apps/web/src/components/admin/AdminPostSummary.tsx
+@@ -83,7 +83,7 @@ export function ReportCounts({
+   ).filter((category) => counts[category] > 0);
+   return (
+     <div className="flex flex-col gap-1">
+-      <strong>{total} denúncias abertas</strong>
++      <strong>{total} {total === 1 ? "denúncia aberta" : "denúncias abertas"}</strong>
+       {categories.length > 0 && (
+         <ul className="text-sm">
+           {categories.map((category) => (
+diff --git a/apps/web/src/components/admin/AdminReportsPage.tsx b/apps/web/src/components/admin/AdminReportsPage.tsx
+index b2c0d49..9f4c684 100644
+--- a/apps/web/src/components/admin/AdminReportsPage.tsx
++++ b/apps/web/src/components/admin/AdminReportsPage.tsx
+@@ -71,9 +71,10 @@ function ReportsPage({ ownerId }: { ownerId: string }) {
+           Individual
+         </Button>
+       </div>
+-      <label className="flex flex-col gap-1">
+-        Estado da denúncia
++      <div className="flex flex-col gap-1">
++        <label htmlFor="admin-report-status">Estado da denúncia</label>
+         <select
++          id="admin-report-status"
+           className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]"
+           value={status}
+           onChange={(e) => {
+@@ -87,7 +88,7 @@ function ReportsPage({ ownerId }: { ownerId: string }) {
+             </option>
+           ))}
+         </select>
+-      </label>
++      </div>
+       {selected && (
+         <div className="flex flex-col gap-2">
+           <p>Denúncias de: {selected.title}</p>
+@@ -149,7 +150,7 @@ function Groups({
+   return (
+     <>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+-        <p role="status">{groups.length} publicações carregadas</p>
++        <p role="status">{groups.length} {groups.length === 1 ? "publicação carregada" : "publicações carregadas"}</p>
+         <Button
+           variant="secondary"
+           disabled={query.isFetching}
+@@ -164,74 +165,74 @@ function Groups({
+         Da publicação mais recente à mais antiga. Os totais incluem todas as
+         denúncias de cada publicação, independentemente do filtro.
+       </p>
+-      {!groups.length && <Card>Sem denúncias neste filtro.</Card>}
+-      {groups.map((group) => (
+-        <Card
+-          key={group.postId}
+-          data-testid="admin-report-group"
+-          className="flex flex-col gap-3"
+-        >
+-          <div className="flex flex-wrap gap-2 items-center">
+-            {group.postDeleted ? (
+-              <span>Publicação apagada</span>
+-            ) : (
+-              <AdminStatus status={group.postStatus} />
+-            )}
+-            <time dateTime={group.createdAt}>{dateLabel(group.createdAt)}</time>
+-          </div>
+-          <h2 className="font-semibold text-lg">{group.postTitle}</h2>
+-          <p>Por {group.author?.username ?? "[removido]"}</p>
+-          <p>
+-            {group.total} denúncias no total · {group.matching} neste filtro
+-          </p>
+-          <ReportCounts counts={group.openByCategory} total={group.open} />
+-          <p className="text-sm">
+-            Gravidade alta: {group.openByCategory.doctrine} · média:{" "}
+-            {group.openByCategory.offensive} · básica:{" "}
+-            {group.openByCategory.spam +
+-              group.openByCategory.off_topic +
+-              group.openByCategory.other}
+-          </p>
+-          <p className="text-sm">
+-            Contagem de denúncias abertas, não de denunciantes elegíveis para
+-            escalonamento.
+-          </p>
+-          {!group.postDeleted && group.postStatus !== "pending_review" && (
++      <div className="admin-list flex flex-col gap-3" role="region" aria-label="Publicações denunciadas" tabIndex={0}>
++        {!groups.length && <Card>Sem denúncias neste filtro.</Card>}
++        {groups.map((group) => (
++          <Card
++            key={group.postId}
++            data-testid="admin-report-group"
++            className="flex flex-col gap-3"
++          >
++            <div className="flex flex-wrap gap-2 items-center">
++              {group.postDeleted ? (
++                <span>Publicação apagada</span>
++              ) : (
++                <AdminStatus status={group.postStatus} />
++              )}
++              <time dateTime={group.createdAt}>{dateLabel(group.createdAt)}</time>
++            </div>
++            <h2 className="font-semibold text-lg">{group.postTitle}</h2>
++            <p>Por {group.author?.username ?? "[removido]"}</p>
++            <p>
++              {group.total} {group.total === 1 ? "denúncia" : "denúncias"} no total · {group.matching} neste filtro
++            </p>
++            <ReportCounts counts={group.openByCategory} total={group.open} />
++            <div className="grid grid-cols-3 gap-2 text-sm" aria-label="Gravidade das denúncias abertas">
++              <div className="admin-stat">Alta <strong>{group.openByCategory.doctrine}</strong></div>
++              <div className="admin-stat">Média <strong>{group.openByCategory.offensive}</strong></div>
++              <div className="admin-stat">Básica <strong>{group.openByCategory.spam + group.openByCategory.off_topic + group.openByCategory.other}</strong></div>
++            </div>
+             <p className="text-sm">
+-              Não é possível aprovar ou rejeitar neste estado.
++              Contagem de denúncias abertas, não de denunciantes elegíveis para
++              escalonamento.
+             </p>
+-          )}
++            {!group.postDeleted && group.postStatus !== "pending_review" && (
++              <p className="text-sm">
++                Não é possível aprovar ou rejeitar neste estado.
++              </p>
++            )}
++            <Button
++              variant="secondary"
++              onClick={() => onSelect(group.postId, group.postTitle)}
++            >
++              Consultar denúncias
++              <span className="sr-only">: {group.postTitle}</span>
++            </Button>
++            {!group.postDeleted && (
++              <Link
++                className="underline min-h-11 inline-flex items-center"
++                to="/admin/posts/$id"
++                params={{ id: group.postId }}
++              >
++                Analisar publicação
++                <span className="sr-only">: {group.postTitle}</span>
++              </Link>
++            )}
++          </Card>
++        ))}
++        {query.hasNextPage && (
+           <Button
+             variant="secondary"
+-            onClick={() => onSelect(group.postId, group.postTitle)}
++            disabled={query.isFetching}
++            loading={query.isFetchingNextPage}
++            onClick={() => {
++              void query.fetchNextPage();
++            }}
+           >
+-            Consultar denúncias
+-            <span className="sr-only">: {group.postTitle}</span>
++            Carregar mais
+           </Button>
+-          {!group.postDeleted && (
+-            <Link
+-              className="underline min-h-11 inline-flex items-center"
+-              to="/admin/posts/$id"
+-              params={{ id: group.postId }}
+-            >
+-              Analisar publicação
+-              <span className="sr-only">: {group.postTitle}</span>
+-            </Link>
+-          )}
+-        </Card>
+-      ))}
+-      {query.hasNextPage && (
+-        <Button
+-          variant="secondary"
+-          disabled={query.isFetching}
+-          loading={query.isFetchingNextPage}
+-          onClick={() => {
+-            void query.fetchNextPage();
+-          }}
+-        >
+-          Carregar mais
+-        </Button>
+-      )}
++        )}
++      </div>
+     </>
+   );
+ }
+@@ -266,7 +267,7 @@ function Individuals({
+   return (
+     <>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+-        <p role="status">{reports.length} denúncias carregadas</p>
++        <p role="status">{reports.length} {reports.length === 1 ? "denúncia carregada" : "denúncias carregadas"}</p>
+         <Button
+           variant="secondary"
+           disabled={query.isFetching}
+@@ -277,55 +278,57 @@ function Individuals({
+           Actualizar denúncias
+         </Button>
+       </div>
+-      {!reports.length && <Card>Sem denúncias neste filtro.</Card>}
+-      {reports.map((report) => (
+-        <Card
+-          key={report.id}
+-          data-testid="admin-report-item"
+-          className="flex flex-col gap-2"
+-        >
+-          <strong>{statuses[report.status]}</strong>
+-          <h2 className="font-semibold">
+-            {report.postTitle ?? "Publicação indisponível"}
+-          </h2>
+-          <p>
+-            {reportLabels[report.category]} · Gravidade:{" "}
+-            {severities[report.severity]}
+-          </p>
+-          <p>
+-            Por {report.reporter?.username ?? "[removido]"} ·{" "}
+-            {dateLabel(report.createdAt)}
+-          </p>
+-          {report.reason && (
+-            <p className="whitespace-pre-wrap">{report.reason}</p>
+-          )}
+-          {report.resolvedAt && (
+-            <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
+-          )}
+-          <Link
+-            className="underline min-h-11 inline-flex items-center"
+-            to="/admin/posts/$id"
+-            params={{ id: report.postId }}
++      <div className="admin-list flex flex-col gap-3" role="region" aria-label="Denúncias individuais" tabIndex={0}>
++        {!reports.length && <Card>Sem denúncias neste filtro.</Card>}
++        {reports.map((report) => (
++          <Card
++            key={report.id}
++            data-testid="admin-report-item"
++            className="flex flex-col gap-2"
+           >
+-            Consultar publicação
+-            <span className="sr-only">
+-              : {report.postTitle ?? report.postId}
+-            </span>
+-          </Link>
+-        </Card>
+-      ))}
+-      {query.hasNextPage && (
+-        <Button
+-          variant="secondary"
+-          disabled={query.isFetching}
+-          loading={query.isFetchingNextPage}
+-          onClick={() => {
+-            void query.fetchNextPage();
+-          }}
+-        >
+-          Carregar mais
+-        </Button>
+-      )}
++            <strong>{statuses[report.status]}</strong>
++            <h2 className="font-semibold">
++              {report.postTitle ?? "Publicação indisponível"}
++            </h2>
++            <p>
++              {reportLabels[report.category]} · Gravidade:{" "}
++              {severities[report.severity]}
++            </p>
++            <p>
++              Por {report.reporter?.username ?? "[removido]"} ·{" "}
++              {dateLabel(report.createdAt)}
++            </p>
++            {report.reason && (
++              <p className="whitespace-pre-wrap">{report.reason}</p>
++            )}
++            {report.resolvedAt && (
++              <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
++            )}
++            <Link
++              className="underline min-h-11 inline-flex items-center"
++              to="/admin/posts/$id"
++              params={{ id: report.postId }}
++            >
++              Consultar publicação
++              <span className="sr-only">
++                : {report.postTitle ?? report.postId}
++              </span>
++            </Link>
++          </Card>
++        ))}
++        {query.hasNextPage && (
++          <Button
++            variant="secondary"
++            disabled={query.isFetching}
++            loading={query.isFetchingNextPage}
++            onClick={() => {
++              void query.fetchNextPage();
++            }}
++          >
++            Carregar mais
++          </Button>
++        )}
++      </div>
+     </>
+   );
+ }
+diff --git a/apps/web/src/components/admin/AdminReviewPage.tsx b/apps/web/src/components/admin/AdminReviewPage.tsx
+index 72c6a4a..4c2b8b5 100644
+--- a/apps/web/src/components/admin/AdminReviewPage.tsx
++++ b/apps/web/src/components/admin/AdminReviewPage.tsx
+@@ -1,3 +1,4 @@
++import { ClipboardCheck } from "lucide-react";
+ import { Link } from "@tanstack/react-router";
+ import { Card } from "@/components/Card";
+ import { Button } from "@/components/Button";
+@@ -45,7 +46,7 @@ function ReviewList({ ownerId }: { ownerId: string }) {
+       ) : (
+         <>
+           <div className="flex flex-wrap items-center justify-between gap-2">
+-            <p role="status">{posts.length} publicações carregadas</p>
++            <p role="status">{posts.length} {posts.length === 1 ? "publicação carregada" : "publicações carregadas"}</p>
+             <Button
+               variant="secondary"
+               disabled={query.isFetching}
+@@ -56,64 +57,68 @@ function ReviewList({ ownerId }: { ownerId: string }) {
+               Actualizar fila
+             </Button>
+           </div>
+-          {posts.length === 0 && (
+-            <Card>
+-              <p>Não existem publicações em revisão nesta consulta.</p>
+-            </Card>
+-          )}
+-          {posts.map((post) => (
+-            <Card
+-              key={post.id}
+-              data-testid="admin-review-post"
+-              className="flex flex-col gap-3 break-words"
+-            >
+-              <div className="flex flex-wrap items-center gap-2">
+-                <AdminStatus status={post.status} />
+-                <time dateTime={post.createdAt} className="text-sm">
+-                  {dateLabel(post.createdAt)}
+-                </time>
+-              </div>
+-              <h2 className="font-semibold text-lg">
++          <div className="admin-list flex flex-col gap-3" role="region" aria-label="Publicações em revisão" tabIndex={0}>
++            {posts.length === 0 && (
++              <Card className="flex flex-col items-center gap-3 py-10 text-center">
++                <ClipboardCheck aria-hidden size={32} className="text-[color:var(--color-primary)]" />
++                <strong>Fila de revisão vazia</strong>
++                <p>Não existem publicações em revisão nesta consulta.</p>
++              </Card>
++            )}
++            {posts.map((post) => (
++              <Card
++                key={post.id}
++                data-testid="admin-review-post"
++                className="flex flex-col gap-3 break-words"
++              >
++                <div className="flex flex-wrap items-center gap-2">
++                  <AdminStatus status={post.status} />
++                  <time dateTime={post.createdAt} className="text-sm">
++                    {dateLabel(post.createdAt)}
++                  </time>
++                </div>
++                <h2 className="font-semibold text-lg">
++                  <Link
++                    className="underline"
++                    to="/admin/posts/$id"
++                    params={{ id: post.id }}
++                  >
++                    {post.title}
++                  </Link>
++                </h2>
++                <p className="text-sm">
++                  Por {post.author?.username ?? "[removido]"} ·{" "}
++                  {categoryLabels[post.category]}
++                </p>
++                <p className="whitespace-pre-wrap">{post.excerpt}</p>
++                <ReviewSignals flags={post.reviewFlags} />
++                <ReportCounts
++                  counts={post.reportsByCategory}
++                  total={post.reportsCount}
++                />
+                 <Link
+-                  className="underline"
++                  className="underline min-h-11 inline-flex items-center self-start"
+                   to="/admin/posts/$id"
+                   params={{ id: post.id }}
+                 >
+-                  {post.title}
++                  Analisar publicação
++                  <span className="sr-only">: {post.title}</span>
+                 </Link>
+-              </h2>
+-              <p className="text-sm">
+-                Por {post.author?.username ?? "[removido]"} ·{" "}
+-                {categoryLabels[post.category]}
+-              </p>
+-              <p className="whitespace-pre-wrap">{post.excerpt}</p>
+-              <ReviewSignals flags={post.reviewFlags} />
+-              <ReportCounts
+-                counts={post.reportsByCategory}
+-                total={post.reportsCount}
+-              />
+-              <Link
+-                className="underline min-h-11 inline-flex items-center self-start"
+-                to="/admin/posts/$id"
+-                params={{ id: post.id }}
++              </Card>
++            ))}
++            {query.hasNextPage && (
++              <Button
++                variant="secondary"
++                disabled={query.isFetching}
++                loading={query.isFetchingNextPage}
++                onClick={() => {
++                  void query.fetchNextPage();
++                }}
+               >
+-                Analisar publicação
+-                <span className="sr-only">: {post.title}</span>
+-              </Link>
+-            </Card>
+-          ))}
+-          {query.hasNextPage && (
+-            <Button
+-              variant="secondary"
+-              disabled={query.isFetching}
+-              loading={query.isFetchingNextPage}
+-              onClick={() => {
+-                void query.fetchNextPage();
+-              }}
+-            >
+-              Carregar mais
+-            </Button>
+-          )}
++                Carregar mais
++              </Button>
++            )}
++          </div>
+         </>
+       )}
+     </section>
+diff --git a/apps/web/src/components/profile/ProfileHeader.tsx b/apps/web/src/components/profile/ProfileHeader.tsx
+index 38ae04e..2b927ec 100644
+--- a/apps/web/src/components/profile/ProfileHeader.tsx
++++ b/apps/web/src/components/profile/ProfileHeader.tsx
+@@ -8,9 +8,11 @@ import { Card } from "@/components/Card";
+ export function ProfileHeader({
+   username,
+   ownerId,
++  isAdmin = false,
+ }: {
+   username: string;
+   ownerId: string;
++  isAdmin?: boolean;
+ }) {
+   const [editing, setEditing] = useState(false);
+   const online = useOnline();
+@@ -24,7 +26,7 @@ export function ProfileHeader({
+           {username}
+         </h2>
+         <p className="text-[color:var(--color-text-muted)] text-[length:var(--fs-sm)]">
+-          Membro da comunidade
++          {isAdmin && online ? "Administrador" : "Membro da comunidade"}
+         </p>
+       </div>
+       <Button
+diff --git a/apps/web/src/routes/profile.index.tsx b/apps/web/src/routes/profile.index.tsx
+index e83b3fa..625c9d5 100644
+--- a/apps/web/src/routes/profile.index.tsx
++++ b/apps/web/src/routes/profile.index.tsx
+@@ -26,6 +26,7 @@ function ProfilePage() {
+             key={user.id}
+             ownerId={user.id}
+             username={user.username}
++            isAdmin={isAdmin}
+           />
+           <StudyProgressCard />
+         </div>
+diff --git a/apps/web/src/styles/admin.css b/apps/web/src/styles/admin.css
+new file mode 100644
+index 0000000..f0198a7
+--- /dev/null
++++ b/apps/web/src/styles/admin.css
+@@ -0,0 +1,170 @@
++/* Layout privado: não altera a fronteira AdminAccess nem as queries. */
++.admin-shell {
++  --color-border: #817970;
++  --color-text-muted: #6b625c;
++  min-height: 100dvh;
++  background: var(--color-bg);
++  overflow-wrap: anywhere;
++}
++[data-theme="dark"] .admin-shell {
++  --color-text-muted: #b5aea8;
++}
++.admin-header {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 0.5rem;
++  padding: 0.75rem 1rem;
++  background: var(--color-surface);
++  border-bottom: 1px solid var(--color-border);
++}
++.admin-sidebar {
++  background: var(--color-surface);
++  border-bottom: 1px solid var(--color-border);
++  padding: 0.5rem;
++}
++.admin-sidebar nav {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.25rem;
++}
++.admin-nav-link,
++.admin-icon-button {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 0.5rem;
++  min-height: 2.75rem;
++  min-width: 2.75rem;
++  padding: 0.5rem;
++  border-radius: var(--radius-md);
++}
++.admin-nav-link:hover,
++.admin-icon-button:hover,
++.admin-nav-link[data-status="active"] {
++  background: var(--color-surface-2);
++}
++.admin-nav-link[data-status="active"] {
++  font-weight: 600;
++  text-decoration: underline;
++}
++.admin-sidebar-toggle {
++  display: none;
++}
++.admin-main {
++  width: 100%;
++  max-width: 90rem;
++  min-width: 0;
++  margin-inline: auto;
++  padding: 1.25rem 1rem;
++}
++.admin-main h1 {
++  color: var(--color-primary);
++}
++.admin-list,
++.admin-evidence,
++.admin-decision {
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++.admin-timeline {
++  list-style: none;
++  padding-left: 1rem;
++  border-left: 2px solid var(--color-border);
++}
++.admin-timeline > li {
++  position: relative;
++}
++.admin-timeline > li::before {
++  content: "";
++  position: absolute;
++  left: -1.375rem;
++  top: 1.25rem;
++  width: 0.625rem;
++  height: 0.625rem;
++  border-radius: 50%;
++  background: var(--color-primary);
++}
++.admin-detail-grid {
++  display: grid;
++  gap: 1rem;
++  grid-template-columns: minmax(0, 1fr);
++}
++@media (min-width: 64rem) {
++  .admin-shell {
++    display: grid;
++    grid-template-columns: 15rem minmax(0, 1fr);
++    grid-template-rows: auto 1fr;
++    font-size: 1.0625rem;
++    line-height: 1.6;
++  }
++  .admin-shell[data-collapsed="true"] {
++    grid-template-columns: 4rem minmax(0, 1fr);
++  }
++  .admin-header {
++    grid-column: 1 / -1;
++  }
++  .admin-sidebar {
++    display: flex;
++    flex-direction: column;
++    gap: 1rem;
++    border-bottom: 0;
++    border-right: 1px solid var(--color-border);
++  }
++  .admin-sidebar nav {
++    flex-direction: column;
++  }
++  .admin-nav-link {
++    justify-content: flex-start;
++  }
++  .admin-sidebar-toggle {
++    display: inline-flex;
++  }
++  .admin-shell[data-collapsed="true"] .admin-nav-label {
++    display: none;
++  }
++  .admin-shell[data-collapsed="true"] .admin-nav-link {
++    justify-content: center;
++  }
++  .admin-main {
++    padding: 2rem;
++  }
++  .admin-main h1 {
++    font-size: 2rem;
++    line-height: 1.25;
++  }
++  .admin-main .text-sm {
++    font-size: 0.9375rem;
++    line-height: 1.6;
++  }
++}
++@media (min-width: 80rem) {
++  .admin-detail-grid {
++    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
++    align-items: start;
++  }
++}
++@media (min-width: 80rem) and (min-height: 56.25rem) {
++  .admin-list {
++    max-height: 54dvh;
++    overflow-y: auto;
++    scrollbar-gutter: stable;
++    padding: 0.25rem;
++  }
++  .admin-list > * {
++    flex-shrink: 0;
++  }
++  .admin-decision {
++    position: sticky;
++    top: 1rem;
++  }
++}
++.admin-stat {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  padding: 0.5rem;
++  border-radius: var(--radius-md);
++  background: var(--color-surface-2);
++}
+diff --git a/docs/registos/E12-a3b-apagamento-conta.md b/docs/registos/E12-a3b-apagamento-conta.md
+index 7315b2c..77d07af 100644
+--- a/docs/registos/E12-a3b-apagamento-conta.md
++++ b/docs/registos/E12-a3b-apagamento-conta.md
+@@ -61,3 +61,13 @@ de autenticação/cache/perfil/sync, repetições de concorrência e E2E, suites
+ integrais e auditorias. Testar DEV apenas depois de confirmar base e
+ migration. A execução real está pendente; a transpilação sintáctica e a
+ verificação estrutural do snapshot não substituem estas verificações.
++
++## Validação local comunicada em 27/12/2026
++
++Drizzle check e geração sem alterações: 11 tabelas, users com 18 colunas e
++4 índices. Regresso backend 150/150; locks 6/6 em três repetições; novos
++E2E 4/4 e 12/12 em repetição. Suites integrais 811/811 (64 ficheiros,
++230,67 s) e 105/105 (12,6 min). Três auditorias pnpm sem vulnerabilidades
++conhecidas. Migration aplicada em DEV e revisão manual 17/17 aprovada.
++Baseline funcional: 916 testes. Medições operacionais e riscos residuais
++continuam em aberto.
+diff --git a/docs/registos/E12-a4-administracao.md b/docs/registos/E12-a4-administracao.md
+new file mode 100644
+index 0000000..4b8c6de
+--- /dev/null
++++ b/docs/registos/E12-a4-administracao.md
+@@ -0,0 +1,37 @@
++# E12.A.4 — Experiência administrativa
++
++## Contexto e decisões
++
++Baseline 811 API + 105 E2E, validada localmente. Revisão de sete capturas
++DEV: fila vazia, denúncias, detalhe, auditoria, acesso offline e Perfil.
++Manter a administração exclusivamente online e os módulos lazy. Não mudar
++regras de escalonamento, autorização, cursores, decisões ou auditoria.
++
++## Alterações
++
++- Menu lateral desktop recolhível a partir de 1024 CSS px, navegação
++  horizontal com quebra em mobile, tooltips e selector de tema existente.
++- CSS local à administração, tipografia desktop, região focável para listas
++  com altura máxima de 54dvh a partir de 1280 x 900 CSS px. Em ecrãs menores
++  permanece a rolagem natural. O documento não fica bloqueado.
++- Detalhe em duas colunas a partir de 1280 px, contexto primeiro na ordem DOM,
++  decisão lateral sticky em desktop alto. Confirmação inclui título do post,
++  cores opacas com texto branco. Fluxo de submissão e reconciliação intacto.
++- Gravidade com valores e texto, singular/plural, filtros com etiquetas
++  explícitas, auditoria em linha temporal, estado vazio da fila e mensagem
++  de acesso centrada. Perfil identifica papel administrativo quando online,
++  segundo o estado de autenticação existente; não é prova de autorização.
++- Sem novos endpoints, dependências, migrations ou persistência privada.
++  A preferência de tema reutiliza cc:theme. AdminAccess continua a exigir
++  nova confirmação do servidor após a perda de ligação.
++
++## Validação pendente
++
++Novo E2E em admin-access.spec.ts cobre menu, teclado, tema, dimensões,
++privacidade offline e regresso online. Cenário existente de detalhe ampliado
++para duas dimensões. Objectivo 106 E2E e 917 testes na baseline conjunta.
++Executar formatação, typecheck, lint, build, suite administrativa completa,
++repetições, regressões de sessão/PWA e suite E2E integral. Rever contraste
++renderizado, zoom, foco, históricos extensos e diálogos em DEV. Não se
++acrescentou fixture de volume: os testes existentes paginam respostas reais
++com limite reduzido; ainda falta medir volumes representativos.

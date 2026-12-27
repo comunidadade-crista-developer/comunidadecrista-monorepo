@@ -71,9 +71,10 @@ function ReportsPage({ ownerId }: { ownerId: string }) {
           Individual
         </Button>
       </div>
-      <label className="flex flex-col gap-1">
-        Estado da denúncia
+      <div className="flex flex-col gap-1">
+        <label htmlFor="admin-report-status">Estado da denúncia</label>
         <select
+          id="admin-report-status"
           className="border rounded p-2 min-h-11 bg-[color:var(--color-surface)]"
           value={status}
           onChange={(e) => {
@@ -87,7 +88,7 @@ function ReportsPage({ ownerId }: { ownerId: string }) {
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {selected && (
         <div className="flex flex-col gap-2">
           <p>Denúncias de: {selected.title}</p>
@@ -149,7 +150,12 @@ function Groups({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status">{groups.length} publicações carregadas</p>
+        <p role="status">
+          {groups.length}{" "}
+          {groups.length === 1
+            ? "publicação carregada"
+            : "publicações carregadas"}
+        </p>
         <Button
           variant="secondary"
           disabled={query.isFetching}
@@ -164,74 +170,96 @@ function Groups({
         Da publicação mais recente à mais antiga. Os totais incluem todas as
         denúncias de cada publicação, independentemente do filtro.
       </p>
-      {!groups.length && <Card>Sem denúncias neste filtro.</Card>}
-      {groups.map((group) => (
-        <Card
-          key={group.postId}
-          data-testid="admin-report-group"
-          className="flex flex-col gap-3"
-        >
-          <div className="flex flex-wrap gap-2 items-center">
-            {group.postDeleted ? (
-              <span>Publicação apagada</span>
-            ) : (
-              <AdminStatus status={group.postStatus} />
-            )}
-            <time dateTime={group.createdAt}>{dateLabel(group.createdAt)}</time>
-          </div>
-          <h2 className="font-semibold text-lg">{group.postTitle}</h2>
-          <p>Por {group.author?.username ?? "[removido]"}</p>
-          <p>
-            {group.total} denúncias no total · {group.matching} neste filtro
-          </p>
-          <ReportCounts counts={group.openByCategory} total={group.open} />
-          <p className="text-sm">
-            Gravidade alta: {group.openByCategory.doctrine} · média:{" "}
-            {group.openByCategory.offensive} · básica:{" "}
-            {group.openByCategory.spam +
-              group.openByCategory.off_topic +
-              group.openByCategory.other}
-          </p>
-          <p className="text-sm">
-            Contagem de denúncias abertas, não de denunciantes elegíveis para
-            escalonamento.
-          </p>
-          {!group.postDeleted && group.postStatus !== "pending_review" && (
-            <p className="text-sm">
-              Não é possível aprovar ou rejeitar neste estado.
+      <div
+        className="admin-list flex flex-col gap-3"
+        role="region"
+        aria-label="Publicações denunciadas"
+        tabIndex={0}
+      >
+        {!groups.length && <Card>Sem denúncias neste filtro.</Card>}
+        {groups.map((group) => (
+          <Card
+            key={group.postId}
+            data-testid="admin-report-group"
+            className="flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap gap-2 items-center">
+              {group.postDeleted ? (
+                <span>Publicação apagada</span>
+              ) : (
+                <AdminStatus status={group.postStatus} />
+              )}
+              <time dateTime={group.createdAt}>
+                {dateLabel(group.createdAt)}
+              </time>
+            </div>
+            <h2 className="font-semibold text-lg">{group.postTitle}</h2>
+            <p>Por {group.author?.username ?? "[removido]"}</p>
+            <p>
+              {group.total} {group.total === 1 ? "denúncia" : "denúncias"} no
+              total · {group.matching} neste filtro
             </p>
-          )}
+            <ReportCounts counts={group.openByCategory} total={group.open} />
+            <div
+              className="grid grid-cols-3 gap-2 text-sm"
+              aria-label="Gravidade das denúncias abertas"
+            >
+              <div className="admin-stat">
+                Alta <strong>{group.openByCategory.doctrine}</strong>
+              </div>
+              <div className="admin-stat">
+                Média <strong>{group.openByCategory.offensive}</strong>
+              </div>
+              <div className="admin-stat">
+                Básica{" "}
+                <strong>
+                  {group.openByCategory.spam +
+                    group.openByCategory.off_topic +
+                    group.openByCategory.other}
+                </strong>
+              </div>
+            </div>
+            <p className="text-sm">
+              Contagem de denúncias abertas, não de denunciantes elegíveis para
+              escalonamento.
+            </p>
+            {!group.postDeleted && group.postStatus !== "pending_review" && (
+              <p className="text-sm">
+                Não é possível aprovar ou rejeitar neste estado.
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => onSelect(group.postId, group.postTitle)}
+            >
+              Consultar denúncias
+              <span className="sr-only">: {group.postTitle}</span>
+            </Button>
+            {!group.postDeleted && (
+              <Link
+                className="underline min-h-11 inline-flex items-center"
+                to="/admin/posts/$id"
+                params={{ id: group.postId }}
+              >
+                Analisar publicação
+                <span className="sr-only">: {group.postTitle}</span>
+              </Link>
+            )}
+          </Card>
+        ))}
+        {query.hasNextPage && (
           <Button
             variant="secondary"
-            onClick={() => onSelect(group.postId, group.postTitle)}
+            disabled={query.isFetching}
+            loading={query.isFetchingNextPage}
+            onClick={() => {
+              void query.fetchNextPage();
+            }}
           >
-            Consultar denúncias
-            <span className="sr-only">: {group.postTitle}</span>
+            Carregar mais
           </Button>
-          {!group.postDeleted && (
-            <Link
-              className="underline min-h-11 inline-flex items-center"
-              to="/admin/posts/$id"
-              params={{ id: group.postId }}
-            >
-              Analisar publicação
-              <span className="sr-only">: {group.postTitle}</span>
-            </Link>
-          )}
-        </Card>
-      ))}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          disabled={query.isFetching}
-          loading={query.isFetchingNextPage}
-          onClick={() => {
-            void query.fetchNextPage();
-          }}
-        >
-          Carregar mais
-        </Button>
-      )}
+        )}
+      </div>
     </>
   );
 }
@@ -266,7 +294,10 @@ function Individuals({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status">{reports.length} denúncias carregadas</p>
+        <p role="status">
+          {reports.length}{" "}
+          {reports.length === 1 ? "denúncia carregada" : "denúncias carregadas"}
+        </p>
         <Button
           variant="secondary"
           disabled={query.isFetching}
@@ -277,55 +308,62 @@ function Individuals({
           Actualizar denúncias
         </Button>
       </div>
-      {!reports.length && <Card>Sem denúncias neste filtro.</Card>}
-      {reports.map((report) => (
-        <Card
-          key={report.id}
-          data-testid="admin-report-item"
-          className="flex flex-col gap-2"
-        >
-          <strong>{statuses[report.status]}</strong>
-          <h2 className="font-semibold">
-            {report.postTitle ?? "Publicação indisponível"}
-          </h2>
-          <p>
-            {reportLabels[report.category]} · Gravidade:{" "}
-            {severities[report.severity]}
-          </p>
-          <p>
-            Por {report.reporter?.username ?? "[removido]"} ·{" "}
-            {dateLabel(report.createdAt)}
-          </p>
-          {report.reason && (
-            <p className="whitespace-pre-wrap">{report.reason}</p>
-          )}
-          {report.resolvedAt && (
-            <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
-          )}
-          <Link
-            className="underline min-h-11 inline-flex items-center"
-            to="/admin/posts/$id"
-            params={{ id: report.postId }}
+      <div
+        className="admin-list flex flex-col gap-3"
+        role="region"
+        aria-label="Denúncias individuais"
+        tabIndex={0}
+      >
+        {!reports.length && <Card>Sem denúncias neste filtro.</Card>}
+        {reports.map((report) => (
+          <Card
+            key={report.id}
+            data-testid="admin-report-item"
+            className="flex flex-col gap-2"
           >
-            Consultar publicação
-            <span className="sr-only">
-              : {report.postTitle ?? report.postId}
-            </span>
-          </Link>
-        </Card>
-      ))}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          disabled={query.isFetching}
-          loading={query.isFetchingNextPage}
-          onClick={() => {
-            void query.fetchNextPage();
-          }}
-        >
-          Carregar mais
-        </Button>
-      )}
+            <strong>{statuses[report.status]}</strong>
+            <h2 className="font-semibold">
+              {report.postTitle ?? "Publicação indisponível"}
+            </h2>
+            <p>
+              {reportLabels[report.category]} · Gravidade:{" "}
+              {severities[report.severity]}
+            </p>
+            <p>
+              Por {report.reporter?.username ?? "[removido]"} ·{" "}
+              {dateLabel(report.createdAt)}
+            </p>
+            {report.reason && (
+              <p className="whitespace-pre-wrap">{report.reason}</p>
+            )}
+            {report.resolvedAt && (
+              <p>Encerrada em {dateLabel(report.resolvedAt)}</p>
+            )}
+            <Link
+              className="underline min-h-11 inline-flex items-center"
+              to="/admin/posts/$id"
+              params={{ id: report.postId }}
+            >
+              Consultar publicação
+              <span className="sr-only">
+                : {report.postTitle ?? report.postId}
+              </span>
+            </Link>
+          </Card>
+        ))}
+        {query.hasNextPage && (
+          <Button
+            variant="secondary"
+            disabled={query.isFetching}
+            loading={query.isFetchingNextPage}
+            onClick={() => {
+              void query.fetchNextPage();
+            }}
+          >
+            Carregar mais
+          </Button>
+        )}
+      </div>
     </>
   );
 }

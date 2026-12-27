@@ -8,9 +8,11 @@ import { Card } from "@/components/Card";
 export function ProfileHeader({
   username,
   ownerId,
+  isAdmin = false,
 }: {
   username: string;
   ownerId: string;
+  isAdmin?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const online = useOnline();
@@ -24,7 +26,7 @@ export function ProfileHeader({
           {username}
         </h2>
         <p className="text-[color:var(--color-text-muted)] text-[length:var(--fs-sm)]">
-          Membro da comunidade
+          {isAdmin && online ? "Administrador" : "Membro da comunidade"}
         </p>
       </div>
       <Button
