@@ -34,6 +34,10 @@ function AuthHelpPage() {
       >
         Recuperar a conta
       </Link>
+      <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+        Esqueceste-te do nome de utilizador? Escolhe essa opção na recuperação
+        da conta e utiliza o teu código.
+      </p>
       <SupportFaq accessOnly />
       <SupportContact accessOnly />
       <Link

@@ -40,6 +40,14 @@ const BaseEnvSchema = z.object({
   CF_ORIGIN_SECRET_PREVIOUS: optionalSecret,
 
   IP_HASH_SECRET: optionalSecret,
+  // 32 bytes aleatórios, representados em hexadecimal. Sem segredo, só o método antigo.
+  RECOVERY_LOOKUP_SECRET: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/, "usar 32 bytes aleatórios em hexadecimal")
+      .optional(),
+  ),
 
   ACCOUNT_DELETION_GRACE_DAYS: z.coerce
     .number()
@@ -242,6 +250,16 @@ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
       message: "não combinar TRUST_PROXY com EDGE_MODE=cloudflare",
     });
   }
+  if (
+    env.RECOVERY_LOOKUP_SECRET &&
+    env.RECOVERY_LOOKUP_SECRET === env.IP_HASH_SECRET
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["RECOVERY_LOOKUP_SECRET"],
+      message: "usar um segredo independente",
+    });
+  }
   if (env.NODE_ENV === "production") {
     if (
       !env.CORS_ORIGIN.split(",").every((s) => isProductionCorsOrigin(s.trim()))
@@ -257,6 +275,7 @@ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
     // sem Redis o rate limit fica só em memória (por instância).
     for (const key of [
       "IP_HASH_SECRET",
+      "RECOVERY_LOOKUP_SECRET",
       "DATABASE_URL",
       "REDIS_URL",
       "JWT_PRIVATE_JWK",

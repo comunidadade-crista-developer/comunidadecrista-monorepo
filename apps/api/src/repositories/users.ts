@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import type { Database, Executor } from "../db/client.js";
 import { pendingPasswordResets, refreshTokens, users } from "../db/schema.js";
 import type {
@@ -44,6 +44,57 @@ export function usersRepo(db: Executor) {
         .where(and(eq(users.username, username), isNull(users.deletedAt)))
         .limit(1);
       return row ?? null;
+    },
+
+    async findByRecoveryLookup(lookup: string): Promise<User | null> {
+      const [row] = await db
+        .select()
+        .from(users)
+        .where(
+          and(
+            eq(users.recoveryLookup, lookup),
+            eq(users.recoveryLookupBlocked, false),
+            isNull(users.deletedAt),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
+    async indexRecoveryCode(user: User, lookup: string): Promise<void> {
+      if (!user.recoveryCodeHash || user.recoveryLookupBlocked) return;
+      await db
+        .update(users)
+        .set({ recoveryLookup: lookup })
+        .where(
+          and(
+            eq(users.id, user.id),
+            eq(users.recoveryCodeHash, user.recoveryCodeHash),
+            isNull(users.deletedAt),
+            eq(users.recoveryLookupBlocked, false),
+          ),
+        );
+    },
+
+    /** Uma colisão detectada em códigos legados desactiva a pesquisa para ambas as contas.
+     * O método com nome continua disponível; só a substituição do código retira o bloqueio. */
+    async blockRecoveryLookupCollision(
+      user: User,
+      lookup: string,
+    ): Promise<void> {
+      if (!user.recoveryCodeHash) return;
+      await db
+        .update(users)
+        .set({ recoveryLookupBlocked: true })
+        .where(
+          or(
+            eq(users.recoveryLookup, lookup),
+            and(
+              eq(users.id, user.id),
+              eq(users.recoveryCodeHash, user.recoveryCodeHash),
+            ),
+          ),
+        );
     },
 
     async create(data: NewUser): Promise<User> {
@@ -96,14 +147,23 @@ export function usersRepo(db: Executor) {
     ): Promise<void> {
       await db
         .update(users)
-        .set({ recoveryCodeHash: hash, updatedAt: new Date() })
+        .set({
+          recoveryCodeHash: hash,
+          recoveryLookup: null,
+          recoveryLookupBlocked: false,
+          updatedAt: new Date(),
+        })
         .where(eq(users.id, id));
     },
 
     async softDelete(id: string): Promise<void> {
       await db
         .update(users)
-        .set({ deletedAt: new Date(), updatedAt: new Date() })
+        .set({
+          deletedAt: new Date(),
+          recoveryLookup: null,
+          updatedAt: new Date(),
+        })
         .where(eq(users.id, id));
     },
 

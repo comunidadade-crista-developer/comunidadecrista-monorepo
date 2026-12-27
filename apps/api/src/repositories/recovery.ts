@@ -1,4 +1,5 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { recoveryGeneration } from "../auth/recovery.js";
 import type { Database } from "../db/client.js";
 import {
   pendingPasswordResets,
@@ -13,9 +14,29 @@ type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export interface ConsumedSession {
   jti: string;
   expiresAt: Date;
+  generation?: string;
 }
 
 export type ResetOutcome = "ok" | "replayed";
+
+async function lockRecoveryAccount(
+  tx: Tx,
+  userId: string,
+  session: ConsumedSession,
+): Promise<boolean> {
+  const [user] = await tx
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  return (
+    !!user &&
+    !user.deletedAt &&
+    !!session.generation &&
+    session.expiresAt > new Date() &&
+    recoveryGeneration(user) === session.generation
+  );
+}
 
 async function consumeSession(
   tx: Tx,
@@ -49,8 +70,11 @@ export function recoveryRepo(db: Database) {
       userId: string;
       passwordHash: string;
       recoveryCodeHash: string;
+      recoveryLookup: string | null;
     }): Promise<ResetOutcome> {
       return db.transaction(async (tx) => {
+        if (!(await lockRecoveryAccount(tx, args.userId, args.session)))
+          return "replayed" as const;
         if (!(await consumeSession(tx, args.session)))
           return "replayed" as const;
         await tx
@@ -58,6 +82,8 @@ export function recoveryRepo(db: Database) {
           .set({
             passwordHash: args.passwordHash,
             recoveryCodeHash: args.recoveryCodeHash,
+            recoveryLookup: args.recoveryLookup,
+            recoveryLookupBlocked: false,
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));
@@ -76,13 +102,10 @@ export function recoveryRepo(db: Database) {
       effectiveAt: Date;
     }): Promise<ResetOutcome> {
       return db.transaction(async (tx) => {
+        if (!(await lockRecoveryAccount(tx, args.userId, args.session)))
+          return "replayed" as const;
         if (!(await consumeSession(tx, args.session)))
           return "replayed" as const;
-        await tx
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.id, args.userId))
-          .for("update");
         await tx
           .insert(pendingPasswordResets)
           .values({
@@ -123,13 +146,15 @@ export function recoveryRepo(db: Database) {
       userId: string;
       expectedPasswordHash: string;
       recoveryCodeHash: string;
+      recoveryLookup: string | null;
     }): Promise<boolean> {
       return db.transaction(async (tx) => {
-        await tx
-          .select({ id: users.id })
+        const [user] = await tx
+          .select({ deletedAt: users.deletedAt })
           .from(users)
           .where(eq(users.id, args.userId))
           .for("update");
+        if (!user || user.deletedAt) return false;
         const [pending] = await tx
           .select()
           .from(pendingPasswordResets)
@@ -148,6 +173,8 @@ export function recoveryRepo(db: Database) {
           .set({
             passwordHash: pending.passwordHash,
             recoveryCodeHash: args.recoveryCodeHash,
+            recoveryLookup: args.recoveryLookup,
+            recoveryLookupBlocked: false,
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));

@@ -17,7 +17,7 @@ export const Username = z
   .max(30, "nome de utilizador tem no máximo 30 caracteres")
   .regex(
     /^[a-zA-Z0-9._-]+$/,
-    "apenas letras, números, ponto, underscore e hífen",
+    "Utiliza letras, números, ponto, sublinhado (_) ou hífen.",
   );
 
 export const NewUsername = Username.refine(
@@ -41,8 +41,31 @@ const PasswordConfirmation = z
   .min(1, "confirma a palavra-passe")
   .max(PASSWORD_MAX_LENGTH, PASSWORD_MESSAGES.tooLong);
 
-export const SecurityAnswer = z.string().min(1).max(100);
-export const NumberAnswer = z.string().regex(/^\d{1,3}$/, "número de 0 a 999");
+function securityAnswer(requiredMessage = "Indica a resposta.") {
+  return z
+    .string()
+    .min(1, requiredMessage)
+    .max(100, "A resposta pode ter no máximo 100 caracteres.");
+}
+
+export const SecurityAnswer = securityAnswer();
+export const NumberAnswer = z
+  .string()
+  .regex(/^\d{1,3}$/, "Introduz um número entre 0 e 999.");
+
+// Só para novas contas: não aceitar respostas que seriam normalizadas a vazio.
+// O schema de recuperação continua a aceitar as respostas das contas existentes.
+function registrationAnswer(requiredMessage: string) {
+  return securityAnswer(requiredMessage).refine(
+    (answer) => answer.normalize("NFKC").trim().length > 0,
+    requiredMessage,
+  );
+}
+
+/** Pré-visualização do identificador escolhido no cadastro, não do login. */
+export function normalizeRegistrationUsername(value: string): string {
+  return value.trim().replace(/\s+/g, "-").toLowerCase();
+}
 
 export const UserPublic = z.object({
   id: z.uuid(),
@@ -51,14 +74,11 @@ export const UserPublic = z.object({
 });
 export type UserPublic = z.infer<typeof UserPublic>;
 
-export const RegisterRequest = z
+export const RegisterCredentials = z
   .object({
     username: NewUsername,
     password: NewPassword,
     passwordConfirmation: PasswordConfirmation,
-    securityQ1: SecurityAnswer,
-    securityQ2: NumberAnswer,
-    securityQ3: SecurityAnswer,
   })
   .refine((d) => d.password === d.passwordConfirmation, {
     message: "as palavras-passe não coincidem",
@@ -68,6 +88,14 @@ export const RegisterRequest = z
     message: PASSWORD_MESSAGES.containsUsername,
     path: ["password"],
   });
+// safeExtend conserva as duas regras cruzadas da primeira etapa.
+export const RegisterRequest = RegisterCredentials.safeExtend({
+  securityQ1: registrationAnswer("Indica a tua cor favorita."),
+  securityQ2: NumberAnswer,
+  securityQ3: registrationAnswer(
+    "Indica o nome da tua igreja ou uma resposta que recordes.",
+  ),
+});
 export type RegisterRequest = z.infer<typeof RegisterRequest>;
 
 export const RegisterResponse = z.object({
@@ -117,7 +145,7 @@ export type MeResponse = z.infer<typeof MeResponse>;
 export const RecoverVerifyRequest = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("code"),
-    username: Username,
+    username: Username.optional(),
     code: z.string().min(1).max(30),
   }),
   z.object({
@@ -133,6 +161,7 @@ export type RecoverVerifyRequest = z.infer<typeof RecoverVerifyRequest>;
 export const RecoverVerifyResponse = z.object({
   recoverySession: z.string(),
   expiresIn: z.number(),
+  username: z.string().optional(),
 });
 export type RecoverVerifyResponse = z.infer<typeof RecoverVerifyResponse>;
 

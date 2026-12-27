@@ -94,6 +94,10 @@ export const users = pgTable(
     username: citext("username").notNull(),
     passwordHash: text("password_hash").notNull(),
     recoveryCodeHash: text("recovery_code_hash"),
+    recoveryLookup: text("recovery_lookup"),
+    recoveryLookupBlocked: boolean("recovery_lookup_blocked")
+      .notNull()
+      .default(false),
     securityQ1Hash: text("security_q1_hash").notNull(),
     securityQ2Hash: text("security_q2_hash").notNull(),
     securityQ3Hash: text("security_q3_hash").notNull(),
@@ -110,6 +114,7 @@ export const users = pgTable(
   },
   (t) => [
     uniqueIndex("users_username_unique").on(t.username),
+    uniqueIndex("users_recovery_lookup_unique").on(t.recoveryLookup),
     index("users_role_idx").on(t.role),
     index("users_deletion_requested_idx").on(t.deletionRequestedAt),
   ],

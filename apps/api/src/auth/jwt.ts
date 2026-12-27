@@ -21,6 +21,7 @@ export interface RecoverySessionPayload {
   sub: string;
   jti: string;
   method: RecoveryMethod;
+  generation?: string;
   expiresAt: Date;
 }
 
@@ -28,7 +29,11 @@ export interface JwtService {
   readonly keyId: string;
   signAccessToken(payload: AccessTokenPayload): Promise<string>;
   verifyAccessToken(token: string): Promise<AccessTokenPayload>;
-  signRecoverySession(userId: string, method?: RecoveryMethod): Promise<string>;
+  signRecoverySession(
+    userId: string,
+    method?: RecoveryMethod,
+    generation?: string,
+  ): Promise<string>;
   verifyRecoverySession(token: string): Promise<RecoverySessionPayload>;
 }
 
@@ -168,8 +173,12 @@ export async function createJwtService(env: Env): Promise<JwtService> {
       const role = payload.role === "admin" ? "admin" : "user";
       return { sub: payload.sub, role };
     },
-    async signRecoverySession(userId, method = "questions") {
-      return new SignJWT({ purpose: "recovery", method })
+    async signRecoverySession(userId, method = "questions", generation) {
+      return new SignJWT({
+        purpose: "recovery",
+        method,
+        ...(generation ? { generation } : {}),
+      })
         .setProtectedHeader(header)
         .setSubject(userId)
         .setJti(randomUUID())
@@ -194,6 +203,9 @@ export async function createJwtService(env: Env): Promise<JwtService> {
         sub: payload.sub,
         jti: payload.jti,
         method: payload.method,
+        ...(typeof payload.generation === "string"
+          ? { generation: payload.generation }
+          : {}),
         expiresAt: new Date(payload.exp * 1000),
       };
     },

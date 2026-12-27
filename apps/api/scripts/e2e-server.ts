@@ -16,6 +16,7 @@ Object.assign(process.env, {
   HOST: "127.0.0.1",
   PORT: "3001",
   APP_VERSION: "e2e-local",
+  RECOVERY_LOOKUP_SECRET: "e2".repeat(32), // apenas no ambiente E2E isolado
   CORS_ORIGIN:
     "http://localhost:5174,http://localhost:4173,http://127.0.0.1:4175",
   EDGE_MODE: "none",

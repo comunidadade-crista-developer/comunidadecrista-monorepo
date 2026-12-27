@@ -77,3 +77,12 @@ esperados), segurança e actualização PWA (2 testes), e suite integral fronten
 Confirmar manualmente desktop/tablet/telemóvel, contraste nos temas claro e escuro,
 ligação do autor configurada e vídeo final inferior a 1 MB. Resultados ainda
 pendentes de execução real no ambiente local.
+
+## Resultado comunicado em 26/12/2026
+
+Validação estática e build aprovados, autenticação/ajuda 14/14 (2,3 min),
+segurança e actualização PWA 2/2 (2,6 min), suite integral frontend 83/83
+(10,0 min). Revisão visual e testes aprovados pelo mantenedor, incluindo
+reprodução real da apresentação e ajuda isolada. Baseline de referência:
+774 testes backend da E11 + 83 E2E = 857. Não foi comunicado o tamanho
+actual do precache. A E12.A.1b prossegue no registo próprio.

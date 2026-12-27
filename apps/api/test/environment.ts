@@ -12,6 +12,7 @@ export function configureTestEnvironment(): void {
   );
   delete process.env.DOTENV_CONFIG_OVERRIDE;
   process.env.NODE_ENV = "test";
+  process.env.RECOVERY_LOOKUP_SECRET = "ab".repeat(32); // apenas no ambiente TEST
   process.env.EDGE_MODE = "none";
   process.env.TRUST_PROXY = "false";
   process.env.DATABASE_URL = TEST_DATABASE_URL;

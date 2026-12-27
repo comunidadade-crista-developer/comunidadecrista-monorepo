@@ -2,7 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type DbTransaction } from "../../src/db/client.js";
-import { refreshTokens } from "../../src/db/schema.js";
+import { refreshTokens, users } from "../../src/db/schema.js";
+import { recoveryGeneration } from "../../src/auth/recovery.js";
+import { recoveryRepo } from "../../src/repositories/recovery.js";
 import { refreshTokensRepo } from "../../src/repositories/users.js";
 import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
@@ -118,3 +120,73 @@ describe("Gate E11.B — logout e rotação concorrentes", () => {
     }, 35_000);
   }
 });
+
+it("E12.A.1c: uma sessão que esperou pelo lock revalida a geração dentro da transacção", async () => {
+  assertTestDatabase();
+  const user = await makeUser();
+  const session = {
+    jti: crypto.randomUUID(),
+    expiresAt: new Date(Date.now() + 60_000),
+    generation: recoveryGeneration(user),
+  };
+  const holder = createDb(TEST_DATABASE_URL, {
+    poolMax: 1,
+    applicationName: "gate-recovery-holder",
+  });
+  const waiter = createDb(TEST_DATABASE_URL, {
+    poolMax: 1,
+    applicationName: "gate-recovery-waiter",
+  });
+  let pending: Promise<"ok" | "replayed"> | undefined;
+  try {
+    for (const connection of [holder, waiter]) {
+      await connection.pool.query("SET statement_timeout = '12s'");
+      await connection.pool.query("SET lock_timeout = '10s'");
+    }
+    const holderPid = (
+      await holder.pool.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+    ).rows[0]!.pid;
+    const waiterPid = (
+      await waiter.pool.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+    ).rows[0]!.pid;
+    await holder.db.transaction(async (tx) => {
+      await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, user.id))
+        .for("update");
+      pending = recoveryRepo(waiter.db).completeResetWithCode({
+        session,
+        userId: user.id,
+        passwordHash: "hash-atrasado",
+        recoveryCodeHash: "codigo-atrasado",
+        recoveryLookup: "indice-atrasado",
+      });
+      void pending.catch(() => undefined);
+      await waitBlocked(tx, waiterPid, holderPid);
+      await tx
+        .update(users)
+        .set({
+          passwordHash: "hash-vencedor",
+          recoveryCodeHash: "codigo-vencedor",
+          recoveryLookup: "indice-vencedor",
+        })
+        .where(eq(users.id, user.id));
+    });
+    expect(await pending).toBe("replayed");
+    const [current] = await (
+      await getTestDb()
+    )
+      .select()
+      .from(users)
+      .where(eq(users.id, user.id));
+    expect(current).toMatchObject({
+      passwordHash: "hash-vencedor",
+      recoveryCodeHash: "codigo-vencedor",
+      recoveryLookup: "indice-vencedor",
+    });
+  } finally {
+    if (pending) await Promise.allSettled([pending]);
+    await Promise.all([holder.pool.end(), waiter.pool.end()]);
+  }
+}, 35_000);

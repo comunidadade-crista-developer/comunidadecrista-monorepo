@@ -1,0 +1,996 @@
+diff --git a/apps/api/test/password-policy.test.ts b/apps/api/test/password-policy.test.ts
+index 670038f..dea0119 100644
+--- a/apps/api/test/password-policy.test.ts
++++ b/apps/api/test/password-policy.test.ts
+@@ -5,7 +5,10 @@ import {
+   PASSWORD_MESSAGES,
+   PASSWORD_MIN_LENGTH,
+   RecoverResetRequest,
++  RecoverVerifyRequest,
++  RegisterCredentials,
+   RegisterRequest,
++  normalizeRegistrationUsername,
+   containsUsername,
+   isCommonPassword,
+ } from "@comunidade/shared";
+@@ -195,6 +198,64 @@ describe("RegisterRequest", () => {
+   });
+ });
+ 
++describe("E12.A.1b: validação partilhada do cadastro", () => {
++  it("normaliza a pré-visualização sem alterar a política dos nomes existentes", () => {
++    expect(normalizeRegistrationUsername("  E2E  Teste ")).toBe("e2e-teste");
++    expect(normalizeRegistrationUsername("maria_silva.2")).toBe("maria_silva.2");
++    expect(normalizeRegistrationUsername("João Silva")).toBe("joão-silva");
++    expect(RegisterCredentials.safeParse(registerBody({ username: "joão-silva" })).success).toBe(false);
++    expect(RegisterRequest.safeParse(registerBody({ username: "ruben silva" })).success).toBe(false);
++  });
++
++  it("a primeira etapa e o contrato final preservam as regras cruzadas", () => {
++    const valid = registerBody();
++    expect(RegisterCredentials.safeParse({
++      username: valid.username,
++      password: valid.password,
++      passwordConfirmation: valid.passwordConfirmation,
++    }).success).toBe(true);
++    for (const invalid of [
++      registerBody({ passwordConfirmation: "outra-frase" }),
++      registerBody({ password: "ruben-silva-2026!", passwordConfirmation: "ruben-silva-2026!" }),
++      registerBody({ username: "admin" }),
++      registerBody({ password: "Password123!", passwordConfirmation: "Password123!" }),
++    ]) {
++      expect(RegisterCredentials.safeParse(invalid).success).toBe(false);
++      expect(RegisterRequest.safeParse(invalid).success).toBe(false);
++    }
++  });
++
++  it("devolve mensagens PT-PT para respostas em falta", () => {
++    const result = RegisterRequest.safeParse(registerBody({ securityQ1: "", securityQ2: "", securityQ3: "" }));
++    expect(result.success).toBe(false);
++    if (result.success) throw new Error("Respostas vazias aceites");
++    expect(result.error.issues).toEqual(expect.arrayContaining([
++      expect.objectContaining({ path: ["securityQ1"], message: "Indica a tua cor favorita." }),
++      expect.objectContaining({ path: ["securityQ2"], message: "Introduz um número entre 0 e 999." }),
++      expect.objectContaining({ path: ["securityQ3"], message: "Indica o nome da tua igreja ou uma resposta que recordes." }),
++    ]));
++  });
++
++  it("recusa respostas novas compostas só por espaços ou demasiado longas", () => {
++    for (const invalid of [
++      { securityQ1: "   " },
++      { securityQ3: "\t " },
++      { securityQ1: "a".repeat(101) },
++      { securityQ3: "a".repeat(101) },
++      { securityQ2: "1000" },
++    ]) expect(RegisterRequest.safeParse(registerBody(invalid)).success).toBe(false);
++    expect(RegisterRequest.safeParse(registerBody({ securityQ3: "Uma resposta privada" })).success).toBe(true);
++    // Não bloquear a recuperação de contas antigas com respostas antes aceites.
++    expect(RecoverVerifyRequest.safeParse({
++      mode: "questions",
++      username: "ruben-silva",
++      answer1: "  ",
++      answer2: "7",
++      answer3: "  ",
++    }).success).toBe(true);
++  });
++});
++
+ describe("RecoverResetRequest", () => {
+   it("aplica a política à nova palavra-passe", () => {
+     const base = { recoverySession: "s" };
+diff --git a/apps/web/e2e/auth.spec.ts b/apps/web/e2e/auth.spec.ts
+index c3ee396..4f6b1b6 100644
+--- a/apps/web/e2e/auth.spec.ts
++++ b/apps/web/e2e/auth.spec.ts
+@@ -18,20 +18,27 @@ test.afterAll(async () => {
+ test.describe("Registo", () => {
+   test("form completo → recovery code → home", async ({ page }) => {
+     const unique = `${Date.now()}`;
+-    const username = `e2e${unique}`;
+-    const password = `E2e-${unique}-Pass!`;
++    const username = `e2e-${unique}`;
++    const password = `Cavalo-azul-${unique}-Pass!`;
+ 
+     await page.goto("/register");
+ 
+-    await page.getByLabel("Nome de utilizador").fill(username);
++    await page.getByLabel("Nome de utilizador").fill(` E2E ${unique} `);
++    await expect(page.getByTestId("registration-username-preview")).toHaveText(`@${username}`);
+     await page.getByLabel("Palavra-passe", { exact: true }).fill(password);
+     await page.getByLabel("Confirmar palavra-passe").fill(password);
++    await page.getByRole("button", { name: "Continuar" }).click();
++    await expect(page.getByRole("heading", { name: "Protege o teu acesso" })).toBeFocused();
+     await page.getByLabel("Qual a tua cor favorita?").fill("Azul");
+     await page.getByLabel(/número favorito/).fill("7");
+     await page.getByLabel("Qual o nome da tua igreja?").fill("Igreja Central");
+ 
+     await page.locator("#accept-terms").check();
++    const request = page.waitForRequest(
++      (req) => req.method() === "POST" && req.url().endsWith("/auth/register"),
++    );
+     await page.getByRole("button", { name: "Criar conta" }).click();
++    expect((await request).postDataJSON().username).toBe(username);
+ 
+     await expect(page).toHaveURL(/\/recovery-code/, { timeout: 15_000 });
+ 
+diff --git a/apps/web/e2e/register-steps.spec.ts b/apps/web/e2e/register-steps.spec.ts
+new file mode 100644
+index 0000000..26b2e3b
+--- /dev/null
++++ b/apps/web/e2e/register-steps.spec.ts
+@@ -0,0 +1,183 @@
++import { expect, test, type Page } from "@playwright/test";
++import { closeRedis, createTestUser, flushRateLimits, resetBrowserState } from "./helpers";
++
++test.beforeEach(async ({ page }) => {
++  await resetBrowserState(page);
++  await flushRateLimits();
++});
++test.afterAll(async () => {
++  await closeRedis();
++});
++
++function trackRegistrations(page: Page) {
++  const requests: string[] = [];
++  page.on("request", (request) => {
++    if (request.method() === "POST" && request.url().endsWith("/auth/register")) {
++      requests.push(request.postDataJSON().username);
++    }
++  });
++  return requests;
++}
++
++async function fillCredentials(page: Page, username: string, password: string) {
++  await page.getByLabel("Nome de utilizador").fill(username);
++  await page.getByLabel("Palavra-passe", { exact: true }).fill(password);
++  await page.getByLabel("Confirmar palavra-passe").fill(password);
++}
++
++async function fillRecovery(page: Page, color = "Azul", church = "Resposta privada") {
++  await page.getByLabel("Qual a tua cor favorita?").fill(color);
++  await page.getByLabel(/número favorito/).fill("713");
++  await page.getByLabel("Qual o nome da tua igreja?").fill(church);
++}
++
++test("E12.A.1b: valida cada etapa, em português, sem enviar dados incompletos", async ({ page }) => {
++  const requests = trackRegistrations(page);
++  await page.goto("/register");
++  await expect(page.getByLabel("Qual a tua cor favorita?")).toHaveCount(0);
++  const next = page.getByRole("button", { name: "Continuar" });
++  await next.click();
++  await expect(page.getByLabel("Nome de utilizador")).toBeFocused();
++  await fillCredentials(page, "Utilizador de teste!", "Cavalo-azul-bateria-77");
++  await next.click();
++  await expect(page.getByText("Utiliza letras, números, ponto, sublinhado (_) ou hífen.")).toBeVisible();
++  await page.getByLabel("Nome de utilizador").fill(" Utilizador  de teste ");
++  await expect(page.getByTestId("registration-username-preview")).toHaveText("@utilizador-de-teste");
++  await page.getByLabel("Confirmar palavra-passe").fill("Outra palavra-passe");
++  await next.click();
++  await expect(page.getByLabel("Confirmar palavra-passe")).toBeFocused();
++  await expect(page.getByText("as palavras-passe não coincidem")).toBeVisible();
++  await page.getByLabel("Confirmar palavra-passe").fill("Cavalo-azul-bateria-77");
++  await next.click();
++  await expect(page.getByRole("heading", { name: "Protege o teu acesso" })).toBeFocused();
++  await expect(page.getByLabel("Palavra-passe", { exact: true })).toHaveCount(0);
++  const create = page.getByRole("button", { name: "Criar conta" });
++  await create.click();
++  await expect(page.getByLabel("Qual a tua cor favorita?")).toBeFocused();
++  await expect(page.getByText("Indica a tua cor favorita.")).toBeVisible();
++  await expect(page.getByText("Introduz um número entre 0 e 999.")).toBeVisible();
++  await expect(page.getByText("Indica o nome da tua igreja ou uma resposta que recordes.")).toBeVisible();
++  await fillRecovery(page, "  ");
++  await create.click();
++  await expect(page.getByText("Indica a tua cor favorita.")).toBeVisible();
++  await page.getByLabel("Qual a tua cor favorita?").fill("Azul");
++  await create.click();
++  await expect(page.locator("#accept-terms")).toBeFocused();
++  await expect(page.getByText("Tens de aceitar os Termos e a Política de Privacidade.")).toBeVisible();
++  expect(requests).toEqual([]);
++});
++
++test("E12.A.1b: voltar, consultar termos e privacidade conserva os dados em memória", async ({ page, context }) => {
++  await page.setViewportSize({ width: 360, height: 800 });
++  const requests = trackRegistrations(page);
++  const password = "Cavalo-azul-bateria-87";
++  const color = "Resposta-cor-privada-123";
++  const church = "Resposta-igreja-privada-456";
++  await page.goto("/register");
++  await fillCredentials(page, " Irmao  de teste ", password);
++  await page.getByRole("button", { name: "Continuar" }).click();
++  await fillRecovery(page, color, church);
++  await page.locator("#accept-terms").check();
++  for (const [label, path] of [["Termos", "/terms"], ["Política de Privacidade", "/privacy"]] as const) {
++    const popupPromise = context.waitForEvent("page");
++    await page.getByRole("link", { name: label, exact: true }).click();
++    const popup = await popupPromise;
++    await expect(popup).toHaveURL(new RegExp(`${path}$`));
++    await popup.close();
++  }
++  await expect(page).toHaveURL(/\/register$/);
++  await page.getByRole("button", { name: "Voltar" }).click();
++  await expect(page.getByRole("heading", { name: "Cria a tua conta" })).toBeFocused();
++  await expect(page.getByLabel("Nome de utilizador")).toHaveValue("irmao-de-teste");
++  await expect(page.getByLabel("Palavra-passe", { exact: true })).toHaveValue(password);
++  await expect(page.getByLabel("Confirmar palavra-passe")).toHaveValue(password);
++  await page.getByRole("button", { name: "Continuar" }).click();
++  await expect(page.getByLabel("Qual a tua cor favorita?")).toHaveValue(color);
++  await expect(page.getByLabel(/número favorito/)).toHaveValue("713");
++  await expect(page.getByLabel("Qual o nome da tua igreja?")).toHaveValue(church);
++  await expect(page.locator("#accept-terms")).toBeChecked();
++  const storage = await page.evaluate(async () => {
++    const values: unknown[] = [Object.entries(localStorage), Object.entries(sessionStorage)];
++    for (const info of await indexedDB.databases()) {
++      if (!info.name) continue;
++      const db = await new Promise<IDBDatabase>((resolve, reject) => {
++        const request = indexedDB.open(info.name!);
++        request.onsuccess = () => resolve(request.result);
++        request.onerror = () => reject(request.error);
++      });
++      try {
++        for (const name of Array.from(db.objectStoreNames)) {
++          values.push(await new Promise<unknown[]>((resolve, reject) => {
++            const request = db.transaction(name).objectStore(name).getAll();
++            request.onsuccess = () => resolve(request.result);
++            request.onerror = () => reject(request.error);
++          }));
++        }
++      } finally {
++        db.close();
++      }
++    }
++    return JSON.stringify(values);
++  });
++  for (const secret of [password, color, church]) expect(storage).not.toContain(secret);
++  expect(requests).toEqual([]);
++});
++
++test("E12.A.1b: nome ocupado no servidor regressa à primeira etapa sem perder respostas", async ({ page }) => {
++  const id = Date.now();
++  const existing = await createTestUser({
++    username: `e2e-${id}`,
++    password: "Cavalo-azul-bateria-98",
++  });
++  const requests = trackRegistrations(page);
++  const password = "Cavalo-azul-bateria-87";
++  await page.goto("/register");
++  await fillCredentials(page, ` E2E ${id} `, password);
++  await page.getByRole("button", { name: "Continuar" }).click();
++  await fillRecovery(page);
++  await page.locator("#accept-terms").check();
++  await page.getByRole("button", { name: "Criar conta" }).click();
++  await expect(page.getByText("Este nome de utilizador já está em uso.")).toBeVisible({ timeout: 15_000 });
++  await expect(page.getByLabel("Nome de utilizador")).toBeFocused();
++  await expect(page.getByLabel("Nome de utilizador")).toHaveValue(existing.username);
++  await expect(page.getByLabel("Palavra-passe", { exact: true })).toHaveValue(password);
++  await page.getByLabel("Nome de utilizador").fill(` E2E ${id} novo `);
++  await page.getByRole("button", { name: "Continuar" }).click();
++  await expect(page.getByLabel("Qual a tua cor favorita?")).toHaveValue("Azul");
++  await expect(page.getByLabel(/número favorito/)).toHaveValue("713");
++  await expect(page.getByLabel("Qual o nome da tua igreja?")).toHaveValue("Resposta privada");
++  await expect(page.locator("#accept-terms")).toBeChecked();
++  await page.getByRole("button", { name: "Criar conta" }).click();
++  await expect(page).toHaveURL(/\/recovery-code$/, { timeout: 15_000 });
++  expect(requests).toEqual([existing.username, `e2e-${id}-novo`]);
++});
++
++test("E12.A.1b: falha de rede conserva a segunda etapa e permite nova tentativa", async ({ page }) => {
++  const id = Date.now();
++  const requests = trackRegistrations(page);
++  await page.goto("/register");
++  await fillCredentials(page, `E2E rede ${id}`, "Cavalo-azul-bateria-87");
++  await page.getByRole("button", { name: "Continuar" }).click();
++  await fillRecovery(page);
++  await page.locator("#accept-terms").check();
++  // Abortar antes de chegar à API: não simular uma resposta perdida após aceitação.
++  let interrupted = false;
++  await page.route("**/auth/register", (route) => {
++    if (route.request().method() === "POST" && !interrupted) {
++      interrupted = true;
++      return route.abort("failed");
++    }
++    return route.continue();
++  });
++  await page.getByRole("button", { name: "Criar conta" }).click();
++  await expect(page.getByRole("alert")).toContainText("Não foi possível estabelecer ligação");
++  expect(interrupted).toBe(true);
++  await expect(page.getByRole("heading", { name: "Protege o teu acesso" })).toBeVisible();
++  await expect(page.getByLabel("Qual a tua cor favorita?")).toHaveValue("Azul");
++  await expect(page.getByLabel(/número favorito/)).toHaveValue("713");
++  await expect(page.getByLabel("Qual o nome da tua igreja?")).toHaveValue("Resposta privada");
++  await expect(page.locator("#accept-terms")).toBeChecked();
++  await page.getByRole("button", { name: "Criar conta" }).click();
++  await expect(page).toHaveURL(/\/recovery-code$/, { timeout: 15_000 });
++  expect(requests).toEqual([`e2e-rede-${id}`, `e2e-rede-${id}`]);
++});
+diff --git a/apps/web/src/components/legal/TermsAcceptance.tsx b/apps/web/src/components/legal/TermsAcceptance.tsx
+index 9508432..a4d8e3a 100644
+--- a/apps/web/src/components/legal/TermsAcceptance.tsx
++++ b/apps/web/src/components/legal/TermsAcceptance.tsx
+@@ -4,42 +4,47 @@ export interface TermsAcceptanceProps {
+   checked: boolean;
+   onChange: (checked: boolean) => void;
+   id?: string;
++  disabled?: boolean;
++  error?: string;
+ }
+ 
+ export function TermsAcceptance({
+   checked,
+   onChange,
+   id = "accept-terms",
++  disabled,
++  error,
+ }: TermsAcceptanceProps) {
+   return (
+-    <label
+-      htmlFor={id}
+-      className="flex items-start gap-2 cursor-pointer select-none"
+-    >
+-      <input
+-        id={id}
+-        type="checkbox"
+-        checked={checked}
+-        onChange={(e) => onChange(e.target.checked)}
+-        className="mt-1 h-4 w-4 accent-[color:var(--color-primary)]"
+-      />
+-      <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+-        Aceito os{" "}
+-        <Link
+-          to="/terms"
+-          className="underline text-[color:var(--color-primary)]"
+-        >
++    <div className="flex flex-col gap-2 text-[length:var(--fs-sm)]">
++      <p className="text-[color:var(--color-text-muted)]">
++        Lê os{" "}
++        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="underline text-[color:var(--color-primary)]">
+           Termos
+         </Link>{" "}
+         e a{" "}
+-        <Link
+-          to="/privacy"
+-          className="underline text-[color:var(--color-primary)]"
+-        >
++        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[color:var(--color-primary)]">
+           Política de Privacidade
+-        </Link>
+-        .
+-      </span>
+-    </label>
++        </Link>{" "}
++        (abrem num novo separador para manteres os dados deste formulário).
++      </p>
++      <label htmlFor={id} className="flex min-h-11 items-center gap-3 cursor-pointer select-none">
++        <input
++          id={id}
++          type="checkbox"
++          checked={checked}
++          required
++          disabled={disabled}
++          aria-invalid={error ? true : undefined}
++          aria-describedby={error ? `${id}-error` : undefined}
++          onChange={(e) => onChange(e.target.checked)}
++          className="h-5 w-5 shrink-0 accent-[color:var(--color-primary)]"
++        />
++        <span>Aceito os Termos e a Política de Privacidade.</span>
++      </label>
++      <p id={`${id}-error`} aria-live="polite" className={error ? "text-[color:var(--color-danger)]" : "sr-only"}>
++        {error ?? ""}
++      </p>
++    </div>
+   );
+ }
+diff --git a/apps/web/src/routes/register.tsx b/apps/web/src/routes/register.tsx
+index e2bdee8..c91f7ea 100644
+--- a/apps/web/src/routes/register.tsx
++++ b/apps/web/src/routes/register.tsx
+@@ -1,6 +1,10 @@
+ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+-import { useState, type FormEvent } from "react";
+-import { RegisterRequest } from "@comunidade/shared";
++import { useEffect, useRef, useState, type FormEvent } from "react";
++import {
++  RegisterCredentials,
++  RegisterRequest,
++  normalizeRegistrationUsername,
++} from "@comunidade/shared";
+ import { AuthLayout } from "@/components/layout/AuthLayout";
+ import { PasswordField } from "@/components/auth/PasswordField";
+ import { Button } from "@/components/Button";
+@@ -16,6 +20,16 @@ export const Route = createFileRoute("/register")({
+   component: RegisterPage,
+ });
+ 
++const credentialFields = ["username", "password", "passwordConfirmation"] as const;
++const recoveryFields = ["securityQ1", "securityQ2", "securityQ3"] as const;
++const fields = [...credentialFields, ...recoveryFields];
++type Field = (typeof fields)[number];
++type Errors = Partial<Record<Field | "terms", string>>;
++type Step = 1 | 2;
++
++const fieldId = (field: Field | "terms") =>
++  field === "terms" ? "accept-terms" : `register-${field}`;
++
+ function RegisterPage() {
+   const navigate = useNavigate();
+   const { register } = useAuth();
+@@ -24,7 +38,9 @@ function RegisterPage() {
+     (s) => s.setPendingRecoveryCode,
+   );
+ 
+-  const [values, setValues] = useState({
++  const [step, setStep] = useState<Step>(1);
++  // Intencionalmente só em memória, sem store persistente, URL ou IndexedDB.
++  const [values, setValues] = useState<Record<Field, string>>({
+     username: "",
+     password: "",
+     passwordConfirmation: "",
+@@ -32,48 +48,94 @@ function RegisterPage() {
+     securityQ2: "",
+     securityQ3: "",
+   });
+-  const [errors, setErrors] = useState<Record<string, string>>({});
++  const [errors, setErrors] = useState<Errors>({});
+   const [globalError, setGlobalError] = useState<string | null>(null);
+   const [acceptedTerms, setAcceptedTerms] = useState(false);
+   const [submitting, setSubmitting] = useState(false);
+-
++  const inFlight = useRef(false);
++  const focusRequest = useRef<string | null>(null);
+   const loadingText = useLoadingMessage(submitting);
++  const normalizedUsername = normalizeRegistrationUsername(values.username);
+ 
+-  function setField<K extends keyof typeof values>(key: K, value: string) {
++  // Esperar pelo commit do React: o campo pode estar na outra etapa.
++  useEffect(() => {
++    if (submitting || !focusRequest.current) return;
++    const target = document.getElementById(focusRequest.current);
++    if (target) {
++      focusRequest.current = null;
++      target.focus();
++    }
++  }, [step, errors, globalError, submitting]);
++
++  function setField(key: Field, value: string) {
+     setValues((v) => ({ ...v, [key]: value }));
+     setErrors((e) => {
+-      if (!(key in e)) return e;
+       const rest = { ...e };
+       delete rest[key];
+       return rest;
+     });
++    setGlobalError(null);
++  }
++
++  function changeStep(next: Step) {
++    focusRequest.current = "register-step-title";
++    setGlobalError(null);
++    setErrors({});
++    setStep(next);
++  }
++
++  function showErrors(next: Errors) {
++    const first = [...fields, "terms" as const].find((field) => next[field]);
++    if (first) {
++      setStep(credentialFields.some((field) => field === first) ? 1 : 2);
++      focusRequest.current = fieldId(first);
++    } else {
++      focusRequest.current = "register-global-error";
++    }
++    setErrors(next);
++  }
++
++  function validationErrors(issues: readonly { path: PropertyKey[]; message: string }[]): Errors {
++    const next: Errors = {};
++    for (const issue of issues) {
++      const field = fields.find((key) => key === issue.path[0]);
++      if (field && !next[field]) next[field] = issue.message;
++      if (!field) setGlobalError("Revê os dados introduzidos.");
++    }
++    return next;
+   }
+ 
+   async function handleSubmit(e: FormEvent) {
+     e.preventDefault();
++    if (inFlight.current) return;
+     setGlobalError(null);
++    const candidate = { ...values, username: normalizedUsername };
++    // Consolidar a pré-visualização apenas ao avançar/submeter, não durante a escrita.
++    setValues(candidate);
+ 
+-    if (!acceptedTerms) {
+-      setGlobalError("Tens de aceitar os Termos e a Política de Privacidade.");
++    if (step === 1) {
++      const parsed = RegisterCredentials.safeParse(candidate);
++      if (!parsed.success) {
++        showErrors(validationErrors(parsed.error.issues));
++        return;
++      }
++      changeStep(2);
+       return;
+     }
+ 
+-    const parsed = RegisterRequest.safeParse(values);
+-    if (!parsed.success) {
+-      const errs: Record<string, string> = {};
+-      for (const issue of parsed.error.issues) {
+-        if (issue.path.length === 0) {
+-          setGlobalError(issue.message);
+-          continue;
+-        }
+-        const key = issue.path.join(".");
+-        if (!errs[key]) errs[key] = issue.message;
+-      }
+-      setErrors(errs);
++    // Revalidar o contrato completo: não confiar apenas na etapa anterior.
++    const parsed = RegisterRequest.safeParse(candidate);
++    const nextErrors: Errors = parsed.success ? {} : validationErrors(parsed.error.issues);
++    if (!acceptedTerms) {
++      nextErrors.terms = "Tens de aceitar os Termos e a Política de Privacidade.";
++    }
++    if (!parsed.success || !acceptedTerms) {
++      showErrors(nextErrors);
+       return;
+     }
+ 
+     setErrors({});
++    inFlight.current = true;
+     setSubmitting(true);
+     try {
+       const result = await register(parsed.data);
+@@ -84,19 +146,18 @@ function RegisterPage() {
+       toast.push("success", "Conta criada.");
+       navigate({ to: "/recovery-code" });
+     } catch (err) {
++      focusRequest.current = "register-global-error";
+       if (err instanceof ApiError) {
+         if (err.code === "username_taken") {
+-          setErrors({ username: "Este nome já está em uso." });
++          showErrors({ username: "Este nome de utilizador já está em uso." });
+         } else if (err.code === "password_pwned") {
+-          setErrors({
++          showErrors({
+             password: "Esta palavra-passe apareceu em fugas conhecidas.",
+           });
+         } else if (err.status === 429) {
+-          setGlobalError(
+-            "Demasiadas tentativas. Tenta novamente daqui a pouco.",
+-          );
++          setGlobalError("Demasiadas tentativas. Tenta novamente daqui a pouco.");
+         } else if (err.status === 400) {
+-          setGlobalError("Os dados não são válidos.");
++          setGlobalError("Os dados não são válidos. Revê as duas etapas.");
+         } else {
+           setGlobalError("Não foi possível criar a conta.");
+         }
+@@ -106,6 +167,7 @@ function RegisterPage() {
+         );
+       }
+     } finally {
++      inFlight.current = false;
+       setSubmitting(false);
+     }
+   }
+@@ -113,105 +175,160 @@ function RegisterPage() {
+   return (
+     <AuthLayout requiresOnline>
+       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+-        <Input
+-          label="Nome de utilizador"
+-          autoComplete="username"
+-          value={values.username}
+-          onChange={(e) => setField("username", e.target.value)}
+-          error={errors.username}
+-          hint="3 a 30 caracteres. Letras, números, ponto, underscore e hífen."
+-          disabled={submitting}
+-          autoFocus
+-          required
+-        />
+-
+-        <PasswordField
+-          label="Palavra-passe"
+-          autoComplete="new-password"
+-          value={values.password}
+-          onChange={(e) => setField("password", e.target.value)}
+-          error={errors.password}
+-          hint="Mínimo 8 caracteres. Frases-passe são bem-vindas."
+-          disabled={submitting}
+-          required
+-        />
+-
+-        <PasswordField
+-          label="Confirmar palavra-passe"
+-          autoComplete="new-password"
+-          value={values.passwordConfirmation}
+-          onChange={(e) => setField("passwordConfirmation", e.target.value)}
+-          error={errors.passwordConfirmation}
+-          disabled={submitting}
+-          required
+-        />
+-
+-        <fieldset className="flex flex-col gap-2 border-t border-[color:var(--color-border)] pt-4">
+-          <legend className="text-[length:var(--fs-sm)] font-medium mb-1">
+-            Perguntas de recuperação
+-          </legend>
+-          <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)] mb-2">
+-            Serão usadas apenas se perderes o código de recuperação. Escolhe
+-            respostas que te lembres.
+-          </p>
++        <ol aria-label="Etapas de criação de conta" className="grid grid-cols-3 gap-2 text-center text-[length:var(--fs-xs)]">
++          {(["A tua conta", "Recuperação", "Código"] as const).map((label, i) => {
++            const number = i + 1;
++            const current = step === number;
++            const complete = step > number;
++            return (
++              <li key={label} aria-current={current ? "step" : undefined} className="flex flex-col items-center gap-1">
++                <span className={current || complete ? "inline-flex h-7 w-7 items-center justify-center rounded-full bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)] font-medium" : "inline-flex h-7 w-7 items-center justify-center rounded-full border border-[color:var(--color-border)] text-[color:var(--color-text-muted)]"}>
++                  {number}
++                </span>
++                <span className={current ? "font-semibold" : "text-[color:var(--color-text-muted)]"}>{label}{complete && <span className="sr-only"> (concluída)</span>}</span>
++              </li>
++            );
++          })}
++        </ol>
++        <header className="flex flex-col gap-1">
++          <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">Etapa {step} de 3</p>
++          <h2 id="register-step-title" tabIndex={-1} className="font-serif text-[length:var(--fs-2xl)]">
++            {step === 1 ? "Cria a tua conta" : "Protege o teu acesso"}
++          </h2>
++        </header>
+ 
+-          <Input
+-            label="Qual a tua cor favorita?"
+-            value={values.securityQ1}
+-            onChange={(e) => setField("securityQ1", e.target.value)}
+-            error={errors.securityQ1}
+-            disabled={submitting}
+-            required
+-          />
+-          <Input
+-            label="Qual o teu número favorito? (0 a 999)"
+-            inputMode="numeric"
+-            value={values.securityQ2}
+-            onChange={(e) => setField("securityQ2", e.target.value)}
+-            error={errors.securityQ2}
+-            disabled={submitting}
+-            required
+-          />
+-          <Input
+-            label="Qual o nome da tua igreja?"
+-            value={values.securityQ3}
+-            onChange={(e) => setField("securityQ3", e.target.value)}
+-            error={errors.securityQ3}
+-            disabled={submitting}
+-            required
+-          />
+-        </fieldset>
+-
+-        <div className="border-t border-[color:var(--color-border)] pt-4">
+-          <TermsAcceptance
+-            checked={acceptedTerms}
+-            onChange={setAcceptedTerms}
+-          />
+-        </div>
+-
+-        <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
+-          Idade mínima: 13 anos. Ao criar conta confirmas que cumpres este
+-          requisito.
+-        </p>
++        {step === 1 ? (
++          <>
++            <Input
++              id={fieldId("username")}
++              label="Nome de utilizador"
++              autoComplete="username"
++              autoCapitalize="none"
++              spellCheck={false}
++              value={values.username}
++              onChange={(e) => setField("username", e.target.value)}
++              error={errors.username}
++              hint="3 a 30 caracteres. Letras, números, ponto, sublinhado (_) e hífen. Os espaços tornam-se hífen."
++              disabled={submitting}
++              required
++            />
++            {normalizedUsername && (
++              <div className="rounded-[var(--radius-md)] bg-[color:var(--color-surface)] p-3 text-[length:var(--fs-sm)] break-all">
++                <p className="text-[color:var(--color-text-muted)]">O teu nome de utilizador será:</p>
++                <p className="font-medium" data-testid="registration-username-preview">
++                  @{normalizedUsername}
++                </p>
++                <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
++                  A disponibilidade é confirmada ao criar a conta.
++                </p>
++              </div>
++            )}
++            <PasswordField
++              id={fieldId("password")}
++              label="Palavra-passe"
++              autoComplete="new-password"
++              value={values.password}
++              onChange={(e) => setField("password", e.target.value)}
++              error={errors.password}
++              hint="Mínimo de 8 caracteres. Frases-passe são bem-vindas."
++              disabled={submitting}
++              required
++            />
++            <PasswordField
++              id={fieldId("passwordConfirmation")}
++              label="Confirmar palavra-passe"
++              autoComplete="new-password"
++              value={values.passwordConfirmation}
++              onChange={(e) => setField("passwordConfirmation", e.target.value)}
++              error={errors.passwordConfirmation}
++              disabled={submitting}
++              required
++            />
++          </>
++        ) : (
++          <>
++            <fieldset className="flex flex-col gap-3">
++              <legend className="text-[length:var(--fs-sm)] font-medium mb-2">Perguntas de recuperação</legend>
++              <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++                O código de recuperação é o método recomendado. Estas respostas são uma alternativa se o perderes. Escolhe respostas que recordes e que não sejam fáceis de adivinhar.
++              </p>
++              <Input
++                id={fieldId("securityQ1")}
++                label="Qual a tua cor favorita?"
++                autoComplete="off"
++                value={values.securityQ1}
++                onChange={(e) => setField("securityQ1", e.target.value)}
++                error={errors.securityQ1}
++                disabled={submitting}
++                required
++              />
++              <Input
++                id={fieldId("securityQ2")}
++                label="Qual o teu número favorito? (0 a 999)"
++                autoComplete="off"
++                inputMode="numeric"
++                value={values.securityQ2}
++                onChange={(e) => setField("securityQ2", e.target.value)}
++                error={errors.securityQ2}
++                disabled={submitting}
++                required
++              />
++              <Input
++                id={fieldId("securityQ3")}
++                label="Qual o nome da tua igreja?"
++                autoComplete="off"
++                value={values.securityQ3}
++                onChange={(e) => setField("securityQ3", e.target.value)}
++                error={errors.securityQ3}
++                hint="Se não pertences a uma igreja, escolhe uma resposta que consigas recordar."
++                disabled={submitting}
++                required
++              />
++            </fieldset>
++            <div className="border-t border-[color:var(--color-border)] pt-4">
++              <TermsAcceptance
++                checked={acceptedTerms}
++                disabled={submitting}
++                error={errors.terms}
++                onChange={(checked) => {
++                  setAcceptedTerms(checked);
++                  setErrors((e) => {
++                    const rest = { ...e };
++                    delete rest.terms;
++                    return rest;
++                  });
++                }}
++              />
++            </div>
++            <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
++              Idade mínima: 13 anos. Ao criar conta confirmas que cumpres este requisito.
++            </p>
++          </>
++        )}
+ 
+         {globalError && (
+-          <p
+-            role="alert"
+-            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+-          >
++          <p id="register-global-error" tabIndex={-1} role="alert" className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]">
+             {globalError}
+           </p>
+         )}
+ 
+-        <Button type="submit" loading={submitting} fullWidth>
+-          {submitting ? loadingText : "Criar conta"}
+-        </Button>
+-
++        {step === 1 ? (
++          <Button type="submit" fullWidth>Continuar</Button>
++        ) : (
++          <div className="flex gap-2">
++            <Button type="button" variant="secondary" disabled={submitting} onClick={() => changeStep(1)} className="flex-1">Voltar</Button>
++            <Button type="submit" loading={submitting} className="flex-[2]">
++              {submitting ? loadingText : "Criar conta"}
++            </Button>
++          </div>
++        )}
+         <p className="text-center text-[length:var(--fs-sm)]">
+           Já tens conta?{" "}
+-          <Link to="/login" className="font-medium">
+-            Entrar
+-          </Link>
++          {submitting ? (
++            <span className="font-medium">Entrar</span>
++          ) : (
++            <Link to="/login" className="font-medium">Entrar</Link>
++          )}
+         </p>
+       </form>
+     </AuthLayout>
+diff --git a/docs/registos/E12-a1a-experiencia-auth.md b/docs/registos/E12-a1a-experiencia-auth.md
+index ed5c8c4..989c08e 100644
+--- a/docs/registos/E12-a1a-experiencia-auth.md
++++ b/docs/registos/E12-a1a-experiencia-auth.md
+@@ -77,3 +77,12 @@ esperados), segurança e actualização PWA (2 testes), e suite integral fronten
+ Confirmar manualmente desktop/tablet/telemóvel, contraste nos temas claro e escuro,
+ ligação do autor configurada e vídeo final inferior a 1 MB. Resultados ainda
+ pendentes de execução real no ambiente local.
++
++## Resultado comunicado em 26/12/2026
++
++Validação estática e build aprovados, autenticação/ajuda 14/14 (2,3 min),
++segurança e actualização PWA 2/2 (2,6 min), suite integral frontend 83/83
++(10,0 min). Revisão visual e testes aprovados pelo mantenedor, incluindo
++reprodução real da apresentação e ajuda isolada. Baseline de referência:
++774 testes backend da E11 + 83 E2E = 857. Não foi comunicado o tamanho
++actual do precache. A E12.A.1b prossegue no registo próprio.
+diff --git a/docs/registos/E12-a1b-registo-etapas.md b/docs/registos/E12-a1b-registo-etapas.md
+new file mode 100644
+index 0000000..c81bf36
+--- /dev/null
++++ b/docs/registos/E12-a1b-registo-etapas.md
+@@ -0,0 +1,72 @@
++# E12.A.1b — Registo em etapas
++
++## Baseline e decisão
++
++E12.A.1a validada pelo mantenedor em 26/12/2026: formatação antes/depois do
++build, typecheck normal e E2E, lint e build; autenticação/ajuda 14/14 (2,3 min),
++segurança/actualização PWA 2/2 (2,6 min), suite integral frontend 83/83 (10,0 min).
++Revisão visual aprovada: apresentação facultativa, reprodução real e ajuda
++isolada da navegação principal. Backend E11: 774/774, sem alteração na A.1a;
++baseline de referência 857 testes. Dimensão actual do precache não comunicada.
++
++## Implementação
++
++- Etapa 1: nome de utilizador, palavra-passe e confirmação. Pré-visualizar o
++  nome em minúsculas, remover espaços exteriores e substituir cada sequência
++  de espaços interiores por um hífen. Consolidar ao avançar; não alterar o
++  cursor enquanto se escreve. Não remover outros caracteres inválidos.
++- `normalizeRegistrationUsername` é partilhado, mas usado apenas no formulário
++  de registo. O servidor continua a validar `NewUsername` (3–30 caracteres
++  ASCII permitidos, nomes reservados) e a assegurar unicidade case-insensitive
++  através de `citext`. O contrato da API não passa a aceitar espaços em nomes
++  brutos; envia-se o nome canónico. Não renomear contas existentes nem alterar
++  o login, a recuperação ou a alteração do nome de utilizador.
++- `RegisterCredentials` reutiliza as regras cruzadas da palavra-passe na
++  primeira etapa; `RegisterRequest.safeExtend` mantém as mesmas regras no
++  pedido final, que continua a possuir os seis campos anteriores. A validação
++  final não depende de ter passado pela etapa 1.
++- Etapa 2: perguntas de recuperação, aceitação explícita dos termos e idade
++  mínima existente. Mensagens de validação PT-PT, incluindo comprimento,
++  campos vazios e número. Para novas contas, rejeitar respostas textuais só
++  com espaços (seriam normalizadas a vazio pelo serviço de hashing). A
++  recuperação de contas existentes mantém a aceitação anterior das respostas.
++  Não exigir pertença a uma igreja; sugerir uma resposta privada memorizável.
++  O código aleatório continua a ser o método recomendado.
++- Valores e consentimento conservados no estado React enquanto a rota está
++  montada; voltar/avançar, abrir os termos e privacidade em separador distinto
++  (`noopener noreferrer`), corrigir nome ocupado e tentar novamente depois de
++  falha de rede não limpam o formulário. Nenhuma persistência de credenciais
++  ou respostas em localStorage, sessionStorage, IndexedDB, URL ou nova store.
++  Recarregar, fechar ou abandonar a página pode perder o rascunho: decisão
++  deliberada para não persistir segredos. O gestor de palavras-passe do
++  navegador continua independente da aplicação.
++- Primeiro erro recebe foco após o render, incluindo erro de nome ocupado
++  vindo do servidor. Mudar de etapa foca o título. Checkbox e ligações legais
++  são alvos separados, com label clicável e erro associado. Durante a criação
++  efectiva, bloquear submissões concorrentes e a navegação entre etapas.
++- Um único POST de registo por submissão final válida. Sem pedidos de
++  disponibilidade antes dessa submissão. Se o servidor aceitar o registo mas
++  a resposta se perder, não há garantia nova de idempotência do cadastro;
++  a conta pode existir e o fluxo actual de login/recuperação aplica-se.
++  A apresentação e confirmação obrigatória do código permanecem inalteradas.
++
++## Validação
++
++Quatro novos testes no ficheiro `test/password-policy.test.ts`: normalização
++sem alteração da política de usernames, equivalência das regras da primeira
++etapa e do pedido completo, mensagens PT-PT e rejeição das novas respostas
++vazias/longas. Actualizar o teste de registo existente para verificar a passagem
++entre etapas, o username transmitido e o percurso real até Home.
++
++Quatro novos testes E2E em `register-steps.spec.ts`: erros e ausência de POST
++prematuro; navegação e documentos legais sem perda de dados (incluindo
++inspecção de armazenamento); conflito real de nome ocupado e nova tentativa;
++falha de rede antes da aceitação e nova tentativa. Nenhuma fixture de
++credenciais reais. Executar as regressões específicas, suites integrais e
++Drizzle/auditoria. Expectativa: backend 778, frontend 87 (865 testes).
++
++A compatibilidade e resultados reais ainda dependem do ambiente do mantenedor.
++Sem alterações de dependências, migrations, recuperação por código ou protocolo
++JWT. Revisar visualmente em telemóvel e desktop, com teclado e leitor de ecrã.
++E12.A.1c (recuperação sem username) continua separada, com o seu próprio gate
++segurança, migração e compatibilidade de contas antigas.
+diff --git a/packages/shared/src/auth.ts b/packages/shared/src/auth.ts
+index 2c842c4..de10902 100644
+--- a/packages/shared/src/auth.ts
++++ b/packages/shared/src/auth.ts
+@@ -17,7 +17,7 @@ export const Username = z
+   .max(30, "nome de utilizador tem no máximo 30 caracteres")
+   .regex(
+     /^[a-zA-Z0-9._-]+$/,
+-    "apenas letras, números, ponto, underscore e hífen",
++    "Utiliza letras, números, ponto, sublinhado (_) ou hífen.",
+   );
+ 
+ export const NewUsername = Username.refine(
+@@ -41,8 +41,31 @@ const PasswordConfirmation = z
+   .min(1, "confirma a palavra-passe")
+   .max(PASSWORD_MAX_LENGTH, PASSWORD_MESSAGES.tooLong);
+ 
+-export const SecurityAnswer = z.string().min(1).max(100);
+-export const NumberAnswer = z.string().regex(/^\d{1,3}$/, "número de 0 a 999");
++function securityAnswer(requiredMessage = "Indica a resposta.") {
++  return z
++    .string()
++    .min(1, requiredMessage)
++    .max(100, "A resposta pode ter no máximo 100 caracteres.");
++}
++
++export const SecurityAnswer = securityAnswer();
++export const NumberAnswer = z
++  .string()
++  .regex(/^\d{1,3}$/, "Introduz um número entre 0 e 999.");
++
++// Só para novas contas: não aceitar respostas que seriam normalizadas a vazio.
++// O schema de recuperação continua a aceitar as respostas das contas existentes.
++function registrationAnswer(requiredMessage: string) {
++  return securityAnswer(requiredMessage).refine(
++    (answer) => answer.normalize("NFKC").trim().length > 0,
++    requiredMessage,
++  );
++}
++
++/** Pré-visualização do identificador escolhido no cadastro, não do login. */
++export function normalizeRegistrationUsername(value: string): string {
++  return value.trim().replace(/\s+/g, "-").toLowerCase();
++}
+ 
+ export const UserPublic = z.object({
+   id: z.uuid(),
+@@ -51,14 +74,11 @@ export const UserPublic = z.object({
+ });
+ export type UserPublic = z.infer<typeof UserPublic>;
+ 
+-export const RegisterRequest = z
++export const RegisterCredentials = z
+   .object({
+     username: NewUsername,
+     password: NewPassword,
+     passwordConfirmation: PasswordConfirmation,
+-    securityQ1: SecurityAnswer,
+-    securityQ2: NumberAnswer,
+-    securityQ3: SecurityAnswer,
+   })
+   .refine((d) => d.password === d.passwordConfirmation, {
+     message: "as palavras-passe não coincidem",
+@@ -68,6 +88,14 @@ export const RegisterRequest = z
+     message: PASSWORD_MESSAGES.containsUsername,
+     path: ["password"],
+   });
++// safeExtend conserva as duas regras cruzadas da primeira etapa.
++export const RegisterRequest = RegisterCredentials.safeExtend({
++  securityQ1: registrationAnswer("Indica a tua cor favorita."),
++  securityQ2: NumberAnswer,
++  securityQ3: registrationAnswer(
++    "Indica o nome da tua igreja ou uma resposta que recordes.",
++  ),
++});
+ export type RegisterRequest = z.infer<typeof RegisterRequest>;
+ 
+ export const RegisterResponse = z.object({

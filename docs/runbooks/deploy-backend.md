@@ -64,6 +64,7 @@ contínuo depois do deploy está em [gestao-e-controlo](gestao-e-controlo.md).
 
 - [x] Par de chaves JWT: `pnpm --filter @comunidade/api generate-jwt-keys`.
 - [x] `IP_HASH_SECRET`: `openssl rand -base64 48`.
+- [ ] E12.A.1c: `RECOVERY_LOOKUP_SECRET` independente, `openssl rand -hex 32`, guardar no cofre e configurar antes de aplicar a nova versão.
 - [x] Tabela de variáveis de produção preenchida ([servico-render](servico-render.md) §3), com cópia no cofre.
 
 **Saída**: nenhuma variável obrigatória em falta (a API recusa arrancar sem elas).

@@ -26,7 +26,11 @@ import { requireAuth } from "../auth/middleware.js";
 import type { PasswordService } from "../auth/password.js";
 import type { RateLimiters } from "../auth/rate-limit.js";
 import { generateRefreshToken, hashRefreshToken } from "../auth/refresh.js";
-import type { RecoveryService } from "../auth/recovery.js";
+import {
+  recoveryGeneration,
+  recoveryLookup,
+  type RecoveryService,
+} from "../auth/recovery.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { accountDeletionRepo } from "../repositories/account-deletion.js";
@@ -92,6 +96,10 @@ export async function authRoutes(
           username: body.username,
           passwordHash,
           recoveryCodeHash,
+          recoveryLookup: recoveryLookup(
+            code.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
           securityQ1Hash: q1,
           securityQ2Hash: q2,
           securityQ3Hash: q3,
@@ -182,6 +190,10 @@ export async function authRoutes(
           userId: user.id,
           expectedPasswordHash: pending.passwordHash,
           recoveryCodeHash: await recovery.hashCode(code.canonical),
+          recoveryLookup: recoveryLookup(
+            code.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
         });
         if (!applied) {
           return reply.code(401).send({ error: "invalid_credentials" });
@@ -338,9 +350,16 @@ export async function authRoutes(
     { schema: { body: RecoverVerifyRequest } },
     async (request, reply) => {
       const body = request.body;
+      const lookupOnly = body.mode === "code" && body.username === undefined;
+      const lookup =
+        body.mode === "code"
+          ? recoveryLookup(body.code, env.RECOVERY_LOOKUP_SECRET)
+          : null;
+      // Balde por código derivado, nunca pelo código em claro. O limite IP é partilhado.
+      const rateKey = body.username ?? `:lookup:${lookup ?? "invalid"}`;
       const rl = await limiters.checkRecover(
         request.clientIp,
-        body.username,
+        rateKey,
         body.mode,
       );
       if (!rl.allowed) {
@@ -350,7 +369,12 @@ export async function authRoutes(
           .send({ error: "rate_limited" });
       }
 
-      const user = await users.findByUsername(body.username);
+      const user =
+        body.username !== undefined
+          ? await users.findByUsername(body.username)
+          : lookup
+            ? await users.findByRecoveryLookup(lookup)
+            : null;
       const sentinel = await password.getSentinelHash();
 
       let ok: boolean;
@@ -371,20 +395,56 @@ export async function authRoutes(
         ok = a && b && c;
       }
 
-      if (!user || !ok) {
+      if (!user || !ok || (body.mode === "code" && !user.recoveryCodeHash)) {
         return reply.code(401).send({ error: "invalid_recovery" });
       }
 
-      await limiters.recoverSucceeded(
-        request.clientIp,
-        body.username,
-        body.mode,
-      );
+      // Revalidar após Argon2: a conta pode ter mudado entretanto.
+      let current = await users.findById(user.id);
+      if (
+        !current ||
+        recoveryGeneration(current) !== recoveryGeneration(user) ||
+        (lookupOnly &&
+          (current.recoveryLookup !== lookup || current.recoveryLookupBlocked))
+      ) {
+        return reply.code(401).send({ error: "invalid_recovery" });
+      }
+      if (!lookupOnly) {
+        if (
+          lookup &&
+          !current.recoveryLookupBlocked &&
+          current.recoveryLookup !== lookup
+        ) {
+          try {
+            await users.indexRecoveryCode(current, lookup);
+          } catch (err) {
+            // Não escolher arbitrariamente uma das contas em caso de colisão conhecida.
+            if (!isUniqueViolation(err)) throw err;
+            await users.blockRecoveryLookupCollision(current, lookup);
+            const blocked = await users.findById(user.id);
+            if (
+              !blocked ||
+              blocked.passwordHash !== user.passwordHash ||
+              blocked.recoveryCodeHash !== user.recoveryCodeHash ||
+              !blocked.recoveryLookupBlocked
+            ) {
+              return reply.code(401).send({ error: "invalid_recovery" });
+            }
+            current = blocked;
+          }
+        }
+        await limiters.recoverSucceeded(request.clientIp, rateKey, body.mode);
+      }
 
-      const recoverySession = await jwt.signRecoverySession(user.id, body.mode);
+      const recoverySession = await jwt.signRecoverySession(
+        current.id,
+        body.mode,
+        recoveryGeneration(current),
+      );
       const response: RecoverVerifyResponse = {
         recoverySession,
         expiresIn: 5 * 60,
+        ...(lookupOnly ? { username: current.username } : {}),
       };
       return reply.code(200).send(response);
     },
@@ -402,7 +462,11 @@ export async function authRoutes(
       }
 
       const user = await users.findById(session.sub);
-      if (!user)
+      if (
+        !user ||
+        !session.generation ||
+        recoveryGeneration(user) !== session.generation
+      )
         return reply.code(401).send({ error: "invalid_recovery_session" });
 
       if (containsUsername(request.body.newPassword, user.username)) {
@@ -415,7 +479,11 @@ export async function authRoutes(
       const newPasswordHash = await password.hashPassword(
         request.body.newPassword,
       );
-      const consumed = { jti: session.jti, expiresAt: session.expiresAt };
+      const consumed = {
+        jti: session.jti,
+        expiresAt: session.expiresAt,
+        generation: session.generation,
+      };
 
       if (session.method === "code") {
         const newCode = recovery.generate();
@@ -424,6 +492,10 @@ export async function authRoutes(
           userId: user.id,
           passwordHash: newPasswordHash,
           recoveryCodeHash: await recovery.hashCode(newCode.canonical),
+          recoveryLookup: recoveryLookup(
+            newCode.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
         });
         if (outcome === "replayed") {
           return reply.code(401).send({ error: "invalid_recovery_session" });

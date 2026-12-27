@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { RecoverResetResponse } from "@comunidade/shared";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { PasswordField } from "@/components/auth/PasswordField";
@@ -14,7 +14,7 @@ export const Route = createFileRoute("/recover")({
   component: RecoverPage,
 });
 
-type Step = "identify" | "verify" | "reset" | "done";
+type Step = "identify" | "lookup" | "found" | "verify" | "reset" | "done";
 type Mode = "code" | "questions";
 
 function RecoverPage() {
@@ -29,10 +29,38 @@ function RecoverPage() {
       <IdentifyStep
         initialUsername={username}
         initialMode={mode}
+        onForgot={() => setStep("lookup")}
         onNext={(u, m) => {
           setUsername(u);
           setMode(m);
           setStep("verify");
+        }}
+      />
+    );
+  }
+
+  if (step === "lookup") {
+    return (
+      <LookupStep
+        onBack={() => setStep("identify")}
+        onSuccess={(name, session) => {
+          setUsername(name);
+          setMode("code");
+          setRecoverySession(session);
+          setStep("found");
+        }}
+      />
+    );
+  }
+
+  if (step === "found") {
+    return (
+      <FoundStep
+        username={username}
+        onReset={() => setStep("reset")}
+        onBack={() => {
+          setRecoverySession(null);
+          setStep("identify");
         }}
       />
     );
@@ -56,7 +84,12 @@ function RecoverPage() {
     return (
       <ResetStep
         recoverySession={recoverySession}
+        onRestart={() => {
+          setRecoverySession(null);
+          setStep("identify");
+        }}
         onSuccess={(res) => {
+          setRecoverySession(null);
           setResult(res);
           setStep("done");
         }}
@@ -74,10 +107,12 @@ function RecoverPage() {
 function IdentifyStep({
   initialUsername,
   initialMode,
+  onForgot,
   onNext,
 }: {
   initialUsername: string;
   initialMode: Mode;
+  onForgot: () => void;
   onNext: (username: string, mode: Mode) => void;
 }) {
   const [username, setUsername] = useState(initialUsername);
@@ -115,6 +150,14 @@ function IdentifyStep({
           autoFocus
           required
         />
+
+        <button
+          type="button"
+          onClick={onForgot}
+          className="min-h-11 text-left text-[length:var(--fs-sm)] underline"
+        >
+          Esqueceste-te do nome de utilizador?
+        </button>
 
         <fieldset className="flex flex-col gap-2">
           <legend className="text-[length:var(--fs-sm)] font-medium mb-1">
@@ -164,6 +207,154 @@ function IdentifyStep({
           <Link to="/login">Voltar ao login</Link>
         </p>
       </form>
+    </AuthLayout>
+  );
+}
+
+function LookupStep({
+  onBack,
+  onSuccess,
+}: {
+  onBack: () => void;
+  onSuccess: (username: string, session: string) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy.current) return;
+    if (!code.trim()) {
+      setError("Indica o código de recuperação.");
+      return;
+    }
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await authApi.recoverVerify({
+        mode: "code",
+        code: code.trim(),
+      });
+      if (!result.username) {
+        setError("Não foi possível recuperar o nome de utilizador.");
+        return;
+      }
+      setCode("");
+      onSuccess(result.username, result.recoverySession);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.status === 429
+            ? "Demasiadas tentativas. Tenta novamente daqui a pouco."
+            : "Não foi possível recuperar o nome de utilizador com este código. Se a conta for antiga, tenta recuperar com o nome de utilizador."
+          : "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
+      );
+    } finally {
+      busy.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthLayout requiresOnline>
+      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="font-serif text-[length:var(--fs-2xl)]"
+        >
+          Recuperar nome de utilizador
+        </h2>
+        <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+          Introduz o código que guardaste ao criar ou recuperar a conta. Algumas
+          contas antigas ainda necessitam do nome de utilizador.
+        </p>
+        <Input
+          label="Código de recuperação"
+          placeholder="XXXX-XXXX-XXXX-XXXX"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          maxLength={30}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          disabled={submitting}
+          required
+        />
+        {error && (
+          <p
+            role="alert"
+            className="text-[length:var(--fs-sm)] text-[color:var(--color-danger)]"
+          >
+            {error}
+          </p>
+        )}
+        <Button type="submit" fullWidth loading={submitting}>
+          Recuperar nome de utilizador
+        </Button>
+        <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+          Nunca partilhes o código, nem com a equipa de apoio.
+        </p>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={onBack}
+          className="min-h-11 underline"
+        >
+          Voltar
+        </button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+function FoundStep({
+  username,
+  onReset,
+  onBack,
+}: {
+  username: string;
+  onReset: () => void;
+  onBack: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  return (
+    <AuthLayout>
+      <div className="flex flex-col gap-4">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="font-serif text-[length:var(--fs-2xl)]"
+        >
+          Encontrámos a tua conta
+        </h2>
+        <p>
+          O teu nome de utilizador:{" "}
+          <strong className="break-all">{username}</strong>
+        </p>
+        <Link
+          to="/login"
+          className="flex min-h-11 items-center justify-center rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-4 font-medium text-[color:var(--color-primary-fg)]"
+        >
+          Iniciar sessão
+        </Link>
+        <Button onClick={onReset} fullWidth>
+          Redefinir palavra-passe
+        </Button>
+        <button type="button" onClick={onBack} className="min-h-11 underline">
+          Voltar
+        </button>
+      </div>
     </AuthLayout>
   );
 }
@@ -318,9 +509,11 @@ function VerifyStep({
 
 function ResetStep({
   recoverySession,
+  onRestart,
   onSuccess,
 }: {
   recoverySession: string;
+  onRestart: () => void;
   onSuccess: (result: RecoverResetResponse) => void;
 }) {
   const [newPassword, setNewPassword] = useState("");
@@ -407,6 +600,14 @@ function ResetStep({
         <Button type="submit" loading={submitting} fullWidth>
           {submitting ? loadingText : "Aplicar"}
         </Button>
+        <button
+          type="button"
+          onClick={onRestart}
+          disabled={submitting}
+          className="min-h-11 underline text-[length:var(--fs-sm)]"
+        >
+          Recomeçar recuperação
+        </button>
       </form>
     </AuthLayout>
   );

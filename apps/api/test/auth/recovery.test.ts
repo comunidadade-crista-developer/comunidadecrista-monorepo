@@ -4,6 +4,8 @@ import {
   createRecoveryService,
   generateRecoveryCode,
   normalizeRecoveryCode,
+  recoveryLookup,
+  recoveryGeneration,
 } from "../../src/auth/recovery.js";
 import { loadEnv } from "../../src/env.js";
 
@@ -38,5 +40,32 @@ describe("recovery codes", () => {
       Array.from({ length: 50 }, () => generateRecoveryCode().canonical),
     );
     expect(codes.size).toBe(50);
+  });
+});
+
+describe("E12.A.1c — pesquisa e geração", () => {
+  it("HMAC canónico, independente do formato e do segredo", () => {
+    const code = "ABCD-EFGH-IJKL-MNOP";
+    const key = "ab".repeat(32);
+    const lookup = recoveryLookup(code, key);
+    expect(lookup).toMatch(/^[a-f0-9]{64}$/);
+    expect(recoveryLookup("abcd efgh ijkl mnop", key)).toBe(lookup);
+    expect(recoveryLookup(code, "cd".repeat(32))).not.toBe(lookup);
+    expect(recoveryLookup(code, undefined)).toBeNull();
+    expect(recoveryLookup("invalid", key)).toBeNull();
+  });
+
+  it("a geração muda com qualquer uma das duas credenciais", () => {
+    const original = { passwordHash: "hash1", recoveryCodeHash: "hash2" };
+    expect(recoveryGeneration(original)).toMatch(/^[a-f0-9]{64}$/);
+    expect(recoveryGeneration({ ...original, passwordHash: "new" })).not.toBe(
+      recoveryGeneration(original),
+    );
+    expect(
+      recoveryGeneration({ ...original, recoveryCodeHash: "new" }),
+    ).not.toBe(recoveryGeneration(original));
+    expect(
+      recoveryGeneration({ ...original, recoveryLookupBlocked: true }),
+    ).not.toBe(recoveryGeneration(original));
   });
 });

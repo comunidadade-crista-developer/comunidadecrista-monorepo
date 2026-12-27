@@ -56,24 +56,25 @@ CPU. Para comparar variantes sem mexer no ambiente, o script aceita `--memory-kb
 
 Introduzir em Render → Environment; guardar uma cópia **no cofre**. A API recusa arrancar se faltar uma obrigatória.
 
-| Variável                             | Valor                                                                    | Notas                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `NODE_ENV`                           | `production`                                                             | Obrigatória.                                           |
-| `NODE_VERSION`                       | `24.22.3`                                                                | Lida pelo Render, não pela API.                        |
-| `APP_VERSION`                        | _commit_ ou _tag_ lançada                                                | Atualizar em cada deploy.                              |
-| `LOG_LEVEL`                          | `info`                                                                   |                                                        |
-| `CORS_ORIGIN`                        | origem(ns) do frontend, separadas por vírgula                            | Sem `*`.                                               |
-| `DATABASE_URL`                       | Neon, **role `comunidade_app`**, ligação com _pooler_, `sslmode=require` | Obrigatória.                                           |
-| `REDIS_URL`                          | Upstash `rediss://…`                                                     | Obrigatória.                                           |
-| `JWT_PRIVATE_JWK` / `JWT_PUBLIC_JWK` | par gerado por `generate-jwt-keys`                                       | Obrigatórias.                                          |
-| `IP_HASH_SECRET`                     | `openssl rand -base64 48`                                                | Obrigatória (≥ 32 caracteres).                         |
-| `EDGE_MODE`                          | `none`                                                                   | Sem domínio não há Cloudflare à frente.                |
-| `TRUST_PROXY`                        | `true`                                                                   | Sem isto todos os clientes partilham o IP do proxy.    |
-| `TRUST_PROXY_HOPS`                   | **`3`** (validado em 2026-11-25, secção 6)                               | Por omissão 1; 1 e 2 não chegam no Render.             |
-| `DB_POOL_MAX`                        | `5` a `10`                                                               | Uma instância; confirmar o limite de ligações da Neon. |
-| `ARGON2_*`                           | por omissão (19456 KiB, 2 iterações, 1)                                  | Mínimos de produção; medir o tempo por hash (Etapa 5). |
-| `OUTBOX_WORKER_INTERVAL_MS`          | `5000` (ver risco R2)                                                    | Alargar se a Neon gastar as CU-horas.                  |
-| restantes                            | valores por omissão do `.env.example`                                    |                                                        |
+| Variável                             | Valor                                                                    | Notas                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `NODE_ENV`                           | `production`                                                             | Obrigatória.                                                                    |
+| `NODE_VERSION`                       | `24.22.3`                                                                | Lida pelo Render, não pela API.                                                 |
+| `APP_VERSION`                        | _commit_ ou _tag_ lançada                                                | Atualizar em cada deploy.                                                       |
+| `LOG_LEVEL`                          | `info`                                                                   |                                                                                 |
+| `CORS_ORIGIN`                        | origem(ns) do frontend, separadas por vírgula                            | Sem `*`.                                                                        |
+| `DATABASE_URL`                       | Neon, **role `comunidade_app`**, ligação com _pooler_, `sslmode=require` | Obrigatória.                                                                    |
+| `REDIS_URL`                          | Upstash `rediss://…`                                                     | Obrigatória.                                                                    |
+| `JWT_PRIVATE_JWK` / `JWT_PUBLIC_JWK` | par gerado por `generate-jwt-keys`                                       | Obrigatórias.                                                                   |
+| `IP_HASH_SECRET`                     | `openssl rand -base64 48`                                                | Obrigatória (≥ 32 caracteres).                                                  |
+| `RECOVERY_LOOKUP_SECRET`             | `openssl rand -hex 32`                                                   | Obrigatória a partir da E12.A.1c; exclusiva do backend e estável entre deploys. |
+| `EDGE_MODE`                          | `none`                                                                   | Sem domínio não há Cloudflare à frente.                                         |
+| `TRUST_PROXY`                        | `true`                                                                   | Sem isto todos os clientes partilham o IP do proxy.                             |
+| `TRUST_PROXY_HOPS`                   | **`3`** (validado em 2026-11-25, secção 6)                               | Por omissão 1; 1 e 2 não chegam no Render.                                      |
+| `DB_POOL_MAX`                        | `5` a `10`                                                               | Uma instância; confirmar o limite de ligações da Neon.                          |
+| `ARGON2_*`                           | por omissão (19456 KiB, 2 iterações, 1)                                  | Mínimos de produção; medir o tempo por hash (Etapa 5).                          |
+| `OUTBOX_WORKER_INTERVAL_MS`          | `5000` (ver risco R2)                                                    | Alargar se a Neon gastar as CU-horas.                                           |
+| restantes                            | valores por omissão do `.env.example`                                    |                                                                                 |
 
 `PORT` e `HOST`: o Render fornece a porta; a API escuta em `0.0.0.0`.
 
