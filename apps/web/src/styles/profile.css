@@ -1,0 +1,78 @@
+/* Preservar a ordem de leitura e de foco: identidade antes da gestão. */
+.profile-grid,
+.profile-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.profile-page,
+.profile-history {
+  --color-border: #817970;
+  --color-text-muted: #6b625c;
+}
+
+[data-theme="dark"] .profile-page,
+[data-theme="dark"] .profile-history {
+  --color-text-muted: #b5aea8;
+}
+
+.profile-history-list {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 80rem) {
+  .profile-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  .profile-page,
+  .profile-history {
+    --fs-xs: 0.875rem;
+    --fs-sm: 0.9375rem;
+    --fs-3xl: 2rem;
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+
+  .profile-page .text-sm,
+  .profile-history .text-sm {
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+}
+
+/* Apenas com altura suficiente; o documento continua a poder crescer quando
+   os controlos ou o texto ampliado necessitam de mais espaço. */
+@media (min-width: 80rem) and (min-height: 56.25rem) {
+  .profile-history {
+    min-height: calc(100dvh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
+  }
+
+  .profile-history-body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .profile-history-body > :not(.profile-history-list) {
+    flex-shrink: 0;
+  }
+
+  .profile-history-list {
+    flex: 1 1 auto;
+    min-height: 12rem;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 0.25rem;
+  }
+
+  .profile-history-list > * {
+    flex-shrink: 0;
+  }
+}

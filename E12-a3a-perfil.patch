@@ -1,0 +1,1020 @@
+diff --git a/apps/web/e2e/profile-experience.spec.ts b/apps/web/e2e/profile-experience.spec.ts
+new file mode 100644
+index 0000000..418f026
+--- /dev/null
++++ b/apps/web/e2e/profile-experience.spec.ts
+@@ -0,0 +1,141 @@
++import { expect, test, type Locator, type Page } from "@playwright/test";
++import { createTestUser } from "./helpers";
++import { removeProfileHistory, seedProfileHistory } from "./profile-history-fixture";
++import { openProfile, signIn, signOut } from "./session-helpers";
++
++test.use({ baseURL: "http://localhost:4173", colorScheme: "light" });
++test.describe.configure({ timeout: 120_000 });
++
++async function noHorizontalOverflow(page: Page) {
++  await expect.poll(() => page.evaluate(() =>
++    document.documentElement.scrollWidth - document.documentElement.clientWidth,
++  )).toBeLessThanOrEqual(1);
++}
++
++async function box(locator: Locator) {
++  const value = await locator.boundingBox();
++  if (!value) throw new Error("Elemento sem dimensões visíveis.");
++  return value;
++}
++
++async function contrast(locator: Locator) {
++  return locator.evaluate((node) => {
++    const style = getComputedStyle(node);
++    const luminance = (color: string) => {
++      const rgb = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
++      if (!rgb || rgb.length !== 3) throw new Error("Cor RGB inválida");
++      const linear = rgb.map((v) => {
++        const s = v / 255;
++        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++      });
++      return linear.reduce((sum, v, i) => sum + v * ([0.2126, 0.7152, 0.0722][i] ?? 0), 0);
++    };
++    const values = [luminance(style.color), luminance(style.backgroundColor)];
++    return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
++  });
++}
++
++test("E12.A.3a: perfil responsivo conserva a ordem e as acções da conta", async ({ page, context }) => {
++  const user = await createTestUser();
++  await page.setViewportSize({ width: 1440, height: 960 });
++  await signIn(page, user);
++  await openProfile(page);
++  const identity = page.getByTestId("profile-identity");
++  const management = page.getByTestId("profile-management");
++  const left = await box(identity);
++  const right = await box(management);
++  expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
++  expect(Math.abs(right.y - left.y)).toBeLessThanOrEqual(2);
++  for (const width of [1024, 768, 393, 320]) {
++    await page.setViewportSize({ width, height: 878 });
++    const first = await box(identity);
++    const second = await box(management);
++    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
++    await noHorizontalOverflow(page);
++  }
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  try {
++    await page.reload();
++    await expect(page.getByRole("button", { name: "Alterar nome de utilizador" })).toBeDisabled();
++    await expect(page.getByRole("button", { name: "Alterar palavra-passe" })).toBeDisabled();
++    await expect(page.getByRole("link", { name: /As minhas partilhas/ })).toBeVisible();
++    await expect(page.getByRole("link", { name: /As minhas denúncias/ })).toBeVisible();
++  } finally {
++    await context.setOffline(false);
++  }
++});
++
++test("E12.A.3a: históricos extensos paginados, rolagem e contraste sem misturar contas", async ({ page }) => {
++  const owner = await createTestUser();
++  const author = await createTestUser();
++  try {
++    await seedProfileHistory(owner.username, author.username);
++    await page.setViewportSize({ width: 1440, height: 960 });
++    await signIn(page, owner);
++    await openProfile(page);
++    await page.getByRole("link", { name: /As minhas partilhas/ }).click();
++    const posts = page.getByRole("region", { name: "Lista das minhas partilhas" });
++    await expect(page.getByTestId("own-posts-total")).toHaveText("100");
++    await expect(posts.getByTestId("post-card")).toHaveCount(20);
++    const badges = ["Publicado", "Em revisão", "Rejeitado", "Oculto"].map((name) =>
++      posts.getByText(name, { exact: true }).first(),
++    );
++    for (const badge of badges) {
++      await expect(badge).toBeVisible();
++      expect(await contrast(badge)).toBeGreaterThanOrEqual(4.5);
++    }
++    await page.getByRole("button", { name: "Activar modo escuro" }).click();
++    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
++    for (const badge of badges)
++      expect(await contrast(badge)).toBeGreaterThanOrEqual(4.5);
++    const filter = page.getByLabel("Estado da partilha", { exact: true });
++    const before = await box(filter);
++    await posts.focus();
++    await page.keyboard.press("PageDown");
++    await expect.poll(() => posts.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
++    expect(Math.abs((await box(filter)).y - before.y)).toBeLessThanOrEqual(2);
++    for (const count of [40, 60, 80, 100]) {
++      await posts.getByRole("button", { name: "Ver mais" }).click();
++      await expect(posts.getByTestId("post-card")).toHaveCount(count);
++    }
++    const titles = await posts.getByRole("heading", { level: 3 }).allTextContents();
++    expect(new Set(titles).size).toBe(100);
++    await expect(posts.getByRole("button", { name: "Ver mais" })).toHaveCount(0);
++    await page.setViewportSize({ width: 320, height: 800 });
++    await expect(posts).toHaveCSS("overflow-y", "visible");
++    await noHorizontalOverflow(page);
++    await page.setViewportSize({ width: 1440, height: 960 });
++    await page.getByRole("link", { name: "Voltar ao Perfil" }).click();
++    await page.getByRole("link", { name: /As minhas denúncias/ }).click();
++    const reports = page.getByRole("region", { name: "Lista das minhas denúncias" });
++    await expect(page.getByTestId("reports-open")).toHaveText("50");
++    await expect(reports.getByTestId("own-report")).toHaveCount(20);
++    const reportFilter = page.getByLabel("Estado da denúncia", { exact: true });
++    const reportFilterBefore = await box(reportFilter);
++    await reports.focus();
++    await page.keyboard.press("PageDown");
++    await expect.poll(() => reports.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
++    expect(Math.abs((await box(reportFilter)).y - reportFilterBefore.y)).toBeLessThanOrEqual(2);
++    for (const count of [40, 50]) {
++      await reports.getByRole("button", { name: "Ver mais" }).click();
++      await expect(reports.getByTestId("own-report")).toHaveCount(count);
++    }
++    const reasons = await reports.getByText(/^O teu motivo: Motivo privado /).allTextContents();
++    expect(new Set(reasons).size).toBe(50);
++    await page.setViewportSize({ width: 393, height: 878 });
++    await expect(reports).toHaveCSS("overflow-y", "visible");
++    await noHorizontalOverflow(page);
++    await page.getByLabel("Estado da denúncia", { exact: true }).selectOption("closed");
++    await expect(reports.getByText("Sem denúncias neste filtro.")).toBeVisible();
++    await signOut(page);
++    await signIn(page, author);
++    await openProfile(page);
++    await page.getByRole("link", { name: /As minhas denúncias/ }).click();
++    await expect(page.getByTestId("reports-open")).toHaveText("0");
++    await expect(page.getByText("Sem denúncias neste filtro.")).toBeVisible();
++    await expect(page.getByText(/^O teu motivo: Motivo privado /)).toHaveCount(0);
++  } finally {
++    await removeProfileHistory(owner.username, author.username);
++  }
++});
+diff --git a/apps/web/e2e/profile-history-fixture.ts b/apps/web/e2e/profile-history-fixture.ts
+new file mode 100644
+index 0000000..1183875
+--- /dev/null
++++ b/apps/web/e2e/profile-history-fixture.ts
+@@ -0,0 +1,116 @@
++import { execFileSync } from "node:child_process";
++import { fileURLToPath } from "node:url";
++import { Redis } from "ioredis";
++import { E2E_REDIS_URL } from "./environment";
++
++function runFixtureSql(owner: string, author: string, sql: string): string {
++  if (
++    !/^e2e[0-9]+$/.test(owner) ||
++    !/^e2e[0-9]+$/.test(author) ||
++    owner === author
++  )
++    throw new Error("Fixture recusada: contas E2E distintas obrigatórias.");
++  const compose = fileURLToPath(
++    new URL("../../../docker-compose.test.yml", import.meta.url),
++  );
++  return execFileSync(
++    "docker",
++    [
++      "compose",
++      "-f",
++      compose,
++      "-p",
++      "comunidade-test",
++      "exec",
++      "-T",
++      "postgres-e2e",
++      "psql",
++      "-X",
++      "-qAt",
++      "-v",
++      "ON_ERROR_STOP=1",
++      "-U",
++      "comunidade_e2e",
++      "-d",
++      "comunidade_e2e",
++      "-v",
++      `owner=${owner}`,
++      "-v",
++      `author=${author}`,
++      "-f",
++      "-",
++    ],
++    {
++      encoding: "utf8",
++      timeout: 30_000,
++      input: `BEGIN;
++SELECT (current_database() = 'comunidade_e2e' AND current_user = 'comunidade_e2e'
++  AND (SELECT count(*) FROM users WHERE username IN (:'owner', :'author')) = 2) AS allowed \\gset
++\\if :allowed
++${sql}
++COMMIT;
++\\else
++ROLLBACK;
++\\endif`,
++    },
++  ).trim();
++}
++
++async function invalidateFixtureFeed() {
++  // Mesma chave de versão da feed-cache, exclusivamente no Redis E2E.
++  const redis = new Redis(E2E_REDIS_URL, {
++    lazyConnect: true,
++    maxRetriesPerRequest: 2,
++    connectTimeout: 3000,
++  });
++  try {
++    await redis.connect();
++    await redis.incr("cc:v1:feed:version");
++  } finally {
++    redis.disconnect();
++  }
++}
++
++/** Volume sintético, exclusivamente em E2E. Não testa criação/moderação. */
++export async function seedProfileHistory(owner: string, author: string) {
++  const result = runFixtureSql(owner, author, `
++WITH own AS (
++  INSERT INTO posts (id, author_id, category, title, content, status, published_at, created_at)
++  SELECT gen_random_uuid(), u.id, 'entendimento', 'Histórico próprio ' || n,
++    CASE WHEN n = 4 THEN repeat('reflexao', 50) ELSE 'Reflexão de teste do histórico privado.' END,
++    (CASE n WHEN 1 THEN 'published' WHEN 2 THEN 'pending_review'
++      WHEN 3 THEN 'rejected' ELSE 'hidden' END)::post_status,
++    CASE WHEN n = 1 THEN now() - interval '2 years' ELSE NULL END,
++    now() - interval '2 years' - n * interval '1 second'
++  FROM users u CROSS JOIN generate_series(1, 100) n WHERE u.username = :'owner'
++  RETURNING id
++), other_posts AS (
++  INSERT INTO posts (id, author_id, category, title, content, status, reports_count, created_at)
++  SELECT gen_random_uuid(), u.id, 'entendimento', 'Histórico denunciado ' || n,
++    'Partilha de teste de outro irmão.', 'hidden', 1, now() - interval '2 years'
++  FROM users u CROSS JOIN generate_series(1, 50) n WHERE u.username = :'author'
++  RETURNING id
++), own_reports AS (
++  INSERT INTO reports (id, post_id, reporter_id, category, reason)
++  SELECT gen_random_uuid(), p.id, u.id, 'other', 'Motivo privado ' || p.id
++  FROM other_posts p CROSS JOIN users u WHERE u.username = :'owner'
++  RETURNING id
++)
++SELECT (SELECT count(*) FROM own) || ':' || (SELECT count(*) FROM own_reports);`);
++  if (result !== "100:50")
++    throw new Error("Fixture do histórico não foi criada integralmente.");
++  await invalidateFixtureFeed();
++}
++
++/** Remover apenas os registos sintéticos das duas contas desta execução. */
++export async function removeProfileHistory(owner: string, author: string) {
++  const result = runFixtureSql(owner, author, `
++WITH removed AS (
++  DELETE FROM posts p USING users u WHERE p.author_id = u.id AND (
++    (u.username = :'owner' AND p.title ~ '^Histórico próprio [0-9]+$') OR
++    (u.username = :'author' AND p.title ~ '^Histórico denunciado [0-9]+$')
++  ) RETURNING p.id
++) SELECT count(*) FROM removed;`);
++  if (!/^\d+$/.test(result)) throw new Error("Limpeza da fixture recusada.");
++  await invalidateFixtureFeed();
++}
+diff --git a/apps/web/src/components/Badge.tsx b/apps/web/src/components/Badge.tsx
+index 22da12d..ca2f56d 100644
+--- a/apps/web/src/components/Badge.tsx
++++ b/apps/web/src/components/Badge.tsx
+@@ -3,15 +3,16 @@ import { cn } from "@/lib/utils/cn";
+ export type BadgeTone =
+   "neutral" | "success" | "warning" | "danger" | "info" | "primary";
+ 
++// Fundos opacos com texto branco: contraste independente do tema.
+ const tones: Record<BadgeTone, string> = {
+   neutral:
+-    "bg-[color:var(--color-surface-2)] text-[color:var(--color-text-muted)]",
++    "bg-[color:var(--color-surface-2)] text-[color:var(--color-text)]",
+   primary:
+     "bg-[color:var(--color-primary)] text-[color:var(--color-primary-fg)]",
+-  success: "bg-[color:var(--color-success)] text-white",
+-  warning: "bg-[color:var(--color-warning)] text-white",
+-  danger: "bg-[color:var(--color-danger)] text-white",
+-  info: "bg-[color:var(--color-info)] text-white",
++  success: "bg-[#166534] text-white",
++  warning: "bg-[#92400e] text-white",
++  danger: "bg-[#991b1b] text-white",
++  info: "bg-[#1e40af] text-white",
+ };
+ 
+ export interface BadgeProps {
+diff --git a/apps/web/src/components/profile/MyPostsCard.tsx b/apps/web/src/components/profile/MyPostsCard.tsx
+index f9eba5d..cce28a0 100644
+--- a/apps/web/src/components/profile/MyPostsCard.tsx
++++ b/apps/web/src/components/profile/MyPostsCard.tsx
+@@ -1,4 +1,4 @@
+-import { useId, useState } from "react";
++import { useId, useRef, useState } from "react";
+ import { PostStatus } from "@comunidade/shared";
+ import { Button } from "@/components/Button";
+ import { Card } from "@/components/Card";
+@@ -19,6 +19,8 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+   const [search, setSearch] = useState("");
+   const [status, setStatus] = useState<Selection>("all");
+   const statusId = useId();
++  const listRef = useRef<HTMLDivElement>(null);
++  const resetScroll = () => listRef.current?.scrollTo({ top: 0 });
+   const online = useOnline();
+   const pending = usePendingPosts();
+   const like = useLikePost();
+@@ -38,7 +40,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+       : [];
+   const localOnly = status === "local";
+   return (
+-    <Card className="flex flex-col gap-3">
++    <Card className="profile-history-body flex flex-col gap-3">
+       <p className="text-sm">
+         Total de partilhas no servidor (última consulta):{" "}
+         <strong data-testid="own-posts-total">{total ?? "—"}</strong>
+@@ -51,6 +53,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+         className="flex flex-col gap-2"
+         onSubmit={(event) => {
+           event.preventDefault();
++          if (draft.trim() !== search) resetScroll();
+           setSearch(draft.trim());
+         }}
+       >
+@@ -69,6 +72,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+             type="button"
+             variant="ghost"
+             onClick={() => {
++              if (search) resetScroll();
+               setDraft("");
+               setSearch("");
+             }}
+@@ -87,8 +91,11 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+         onChange={(event) => {
+           const value = event.target.value;
+           const parsed = PostStatus.safeParse(value);
+-          if (value === "all" || value === "local") setStatus(value);
+-          else if (parsed.success) setStatus(parsed.data);
++          if (value === "all" || value === "local" || parsed.success) {
++            if (value !== status) resetScroll();
++            if (value === "all" || value === "local") setStatus(value);
++            else if (parsed.success) setStatus(parsed.data);
++          }
+         }}
+       >
+         <option value="all">Todos os estados</option>
+@@ -98,33 +105,41 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
+         <option value="hidden">Ocultas</option>
+         <option value="local">Fila local</option>
+       </select>
+-      <PostList
+-        management
+-        posts={
+-          localOnly
+-            ? []
+-            : (query.data?.pages.flatMap((page) => page.posts) ?? [])
+-        }
+-        pending={visiblePending}
+-        loading={!localOnly && query.isLoading}
+-        error={localOnly ? null : query.error}
+-        errorDescription={
+-          query.error instanceof ApiError &&
+-          query.error.code === "offline_no_cache"
+-            ? "Esta pesquisa ou filtro ainda não está disponível offline."
+-            : undefined
+-        }
+-        emptyTitle="Sem partilhas neste filtro"
+-        emptyDescription="Experimenta outra pesquisa ou estado."
+-        hasNextPage={!localOnly && query.hasNextPage}
+-        isFetchingNextPage={query.isFetchingNextPage}
+-        onLoadMore={() => query.fetchNextPage()}
+-        onRetry={() => query.refetch()}
+-        onLike={like}
+-        onDelete={del}
+-        onPendingRetry={retryOp}
+-        onPendingDiscard={removeOp}
+-      />
++      <div
++        ref={listRef}
++        className="profile-history-list"
++        role="region"
++        aria-label="Lista das minhas partilhas"
++        tabIndex={0}
++      >
++        <PostList
++          management
++          posts={
++            localOnly
++              ? []
++              : (query.data?.pages.flatMap((page) => page.posts) ?? [])
++          }
++          pending={visiblePending}
++          loading={!localOnly && query.isLoading}
++          error={localOnly ? null : query.error}
++          errorDescription={
++            query.error instanceof ApiError &&
++            query.error.code === "offline_no_cache"
++              ? "Esta pesquisa ou filtro ainda não está disponível offline."
++              : undefined
++          }
++          emptyTitle="Sem partilhas neste filtro"
++          emptyDescription="Experimenta outra pesquisa ou estado."
++          hasNextPage={!localOnly && query.hasNextPage}
++          isFetchingNextPage={query.isFetchingNextPage}
++          onLoadMore={() => query.fetchNextPage()}
++          onRetry={() => query.refetch()}
++          onLike={like}
++          onDelete={del}
++          onPendingRetry={retryOp}
++          onPendingDiscard={removeOp}
++        />
++      </div>
+     </Card>
+   );
+ }
+diff --git a/apps/web/src/components/profile/MyReportsCard.tsx b/apps/web/src/components/profile/MyReportsCard.tsx
+index 91d1f61..1b5bc71 100644
+--- a/apps/web/src/components/profile/MyReportsCard.tsx
++++ b/apps/web/src/components/profile/MyReportsCard.tsx
+@@ -1,4 +1,4 @@
+-import { useState } from "react";
++import { useId, useRef, useState } from "react";
+ import type {
+   OwnReportsQuery,
+   OwnReportsResponse,
+@@ -32,6 +32,8 @@ const statuses: Record<ViewerReportStatus, string> = {
+ type Report = OwnReportsResponse["reports"][number];
+ 
+ export function MyReportsCard({ ownerId }: { ownerId: string }) {
++  const filterId = useId();
++  const listRef = useRef<HTMLDivElement>(null);
+   const [filter, setFilter] = useState<OwnReportsQuery["filter"]>("all");
+   const [selected, setSelected] = useState<Report | null>(null);
+   const query = useOwnReports(ownerId, filter);
+@@ -85,7 +87,7 @@ export function MyReportsCard({ ownerId }: { ownerId: string }) {
+     }
+   }
+   return (
+-    <div className="flex flex-col gap-3">
++    <div className="profile-history-body flex flex-col gap-3">
+       <Card className="flex flex-col gap-3">
+         <div className="grid grid-cols-2 gap-3">
+           <div>
+@@ -105,119 +107,130 @@ export function MyReportsCard({ ownerId }: { ownerId: string }) {
+           Totais da última consulta ao servidor.{" "}
+           {!online && "Dados guardados; podem estar desactualizados."}
+         </p>
+-        <label className="flex flex-col gap-2">
+-          Estado da denúncia
++        <div className="flex flex-col gap-2">
++          <label htmlFor={filterId}>Estado da denúncia</label>
+           <select
++            id={filterId}
+             className="min-h-11 rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3"
+             value={filter}
+             onChange={(e) => {
+               const value = e.target.value;
+-              if (value === "all" || value === "open" || value === "closed")
++              if (value === "all" || value === "open" || value === "closed") {
++                if (value !== filter) listRef.current?.scrollTo({ top: 0 });
+                 setFilter(value);
++              }
+             }}
+           >
+             <option value="all">Todas</option>
+             <option value="open">Abertas</option>
+             <option value="closed">Fechadas</option>
+           </select>
+-        </label>
++        </div>
+       </Card>
+-      {relevant.length > 0 && (
+-        <Card className="flex flex-col gap-3">
+-          <h2 className="font-semibold">Fila local de denúncias</h2>
+-          {relevant.map((op) => (
+-            <div
+-              key={op.id}
+-              className="flex flex-col gap-2 border-b border-[color:var(--color-border)] pb-2 last:border-0"
+-            >
+-              <p className="text-sm">
+-                {op.type === "post.report" ? "Denúncia" : "Retirada"} ·{" "}
+-                {String(op.payload.postId ?? "")}
+-              </p>
++      <div
++        ref={listRef}
++        className="profile-history-list flex flex-col gap-3"
++        role="region"
++        aria-label="Lista das minhas denúncias"
++        tabIndex={0}
++      >
++        {relevant.length > 0 && (
++          <Card className="flex flex-col gap-3">
++            <h2 className="font-semibold">Fila local de denúncias</h2>
++            {relevant.map((op) => (
++              <div
++                key={op.id}
++                className="flex flex-col gap-2 border-b border-[color:var(--color-border)] pb-2 last:border-0"
++              >
++                <p className="text-sm">
++                  {op.type === "post.report" ? "Denúncia" : "Retirada"} ·{" "}
++                  {String(op.payload.postId ?? "")}
++                </p>
++                <p role="status" className="text-sm">
++                  {op.status === "failed"
++                    ? "Falhou"
++                    : op.status === "rejected"
++                      ? "Pedido recusado"
++                      : "Aguardando envio"}
++                </p>
++                {op.status === "failed" && (
++                  <Button variant="secondary" onClick={() => void retryOp(op.id)}>
++                    Tentar novamente
++                  </Button>
++                )}
++                {(op.status === "failed" || op.status === "rejected") && (
++                  <Button variant="ghost" onClick={() => void removeOp(op.id)}>
++                    Descartar pedido local
++                  </Button>
++                )}
++              </div>
++            ))}
++          </Card>
++        )}
++        {query.isLoading && <p role="status">A carregar denúncias…</p>}
++        {query.error && (
++          <Card className="flex flex-col gap-2">
++            <p role="status">
++              {query.error instanceof ApiError &&
++              query.error.code === "offline_no_cache"
++                ? "Este filtro ainda não está disponível offline."
++                : "Não foi possível actualizar as denúncias."}
++            </p>
++            {online && (
++              <Button variant="secondary" onClick={() => void query.refetch()}>
++                Tentar novamente
++              </Button>
++            )}
++          </Card>
++        )}
++        {query.isSuccess && reports.length === 0 && (
++          <Card>Sem denúncias neste filtro.</Card>
++        )}
++        {reports.map((report) => (
++          <Card
++            key={report.id}
++            data-testid="own-report"
++            className="flex flex-col gap-2"
++          >
++            <h2 className="font-semibold">{statuses[report.status]}</h2>
++            <p className="text-sm">
++              {categories[report.category]} ·{" "}
++              {new Date(report.createdAt).toLocaleDateString("pt-PT")}
++            </p>
++            <p className="text-xs break-all text-[color:var(--color-text-muted)]">
++              Referência da partilha: {report.postId}
++            </p>
++            {report.reason && (
++              <p className="text-sm break-words">O teu motivo: {report.reason}</p>
++            )}
++            {busy(report.postId) && (
+               <p role="status" className="text-sm">
+-                {op.status === "failed"
+-                  ? "Falhou"
+-                  : op.status === "rejected"
+-                    ? "Pedido recusado"
+-                    : "Aguardando envio"}
++                Pedido a sincronizar
+               </p>
+-              {op.status === "failed" && (
+-                <Button variant="secondary" onClick={() => void retryOp(op.id)}>
+-                  Tentar novamente
+-                </Button>
+-              )}
+-              {(op.status === "failed" || op.status === "rejected") && (
+-                <Button variant="ghost" onClick={() => void removeOp(op.id)}>
+-                  Descartar pedido local
+-                </Button>
+-              )}
+-            </div>
+-          ))}
+-        </Card>
+-      )}
+-      {query.isLoading && <p role="status">A carregar denúncias…</p>}
+-      {query.error && (
+-        <Card className="flex flex-col gap-2">
+-          <p role="status">
+-            {query.error instanceof ApiError &&
+-            query.error.code === "offline_no_cache"
+-              ? "Este filtro ainda não está disponível offline."
+-              : "Não foi possível actualizar as denúncias."}
+-          </p>
+-          {online && (
+-            <Button variant="secondary" onClick={() => void query.refetch()}>
+-              Tentar novamente
+-            </Button>
+-          )}
+-        </Card>
+-      )}
+-      {query.isSuccess && reports.length === 0 && (
+-        <Card>Sem denúncias neste filtro.</Card>
+-      )}
+-      {reports.map((report) => (
+-        <Card
+-          key={report.id}
+-          data-testid="own-report"
+-          className="flex flex-col gap-2"
+-        >
+-          <h2 className="font-semibold">{statuses[report.status]}</h2>
+-          <p className="text-sm">
+-            {categories[report.category]} ·{" "}
+-            {new Date(report.createdAt).toLocaleDateString("pt-PT")}
+-          </p>
+-          <p className="text-xs break-all text-[color:var(--color-text-muted)]">
+-            Referência da partilha: {report.postId}
+-          </p>
+-          {report.reason && (
+-            <p className="text-sm break-words">O teu motivo: {report.reason}</p>
+-          )}
+-          {busy(report.postId) && (
+-            <p role="status" className="text-sm">
+-              Pedido a sincronizar
+-            </p>
+-          )}
+-          {report.status === "open" && (
+-            <Button
+-              variant="secondary"
+-              disabled={
+-                isLoading || busy(report.postId) || hasWithdrawal(report.postId)
+-              }
+-              onClick={() => setSelected(report)}
+-            >
+-              Retirar denúncia
+-            </Button>
+-          )}
+-        </Card>
+-      ))}
+-      {query.hasNextPage && (
+-        <Button
+-          variant="secondary"
+-          loading={query.isFetchingNextPage}
+-          onClick={() => void query.fetchNextPage()}
+-        >
+-          Ver mais
+-        </Button>
+-      )}
++            )}
++            {report.status === "open" && (
++              <Button
++                variant="secondary"
++                disabled={
++                  isLoading || busy(report.postId) || hasWithdrawal(report.postId)
++                }
++                onClick={() => setSelected(report)}
++              >
++                Retirar denúncia
++              </Button>
++            )}
++          </Card>
++        ))}
++        {query.hasNextPage && (
++          <Button
++            variant="secondary"
++            loading={query.isFetchingNextPage}
++            onClick={() => void query.fetchNextPage()}
++          >
++            Ver mais
++          </Button>
++        )}
++      </div>
+       {selected && (
+         <ReportPostDialog
+           withdraw
+diff --git a/apps/web/src/components/profile/ProfileHeader.tsx b/apps/web/src/components/profile/ProfileHeader.tsx
+index 07727ca..38ae04e 100644
+--- a/apps/web/src/components/profile/ProfileHeader.tsx
++++ b/apps/web/src/components/profile/ProfileHeader.tsx
+@@ -16,7 +16,9 @@ export function ProfileHeader({
+   const online = useOnline();
+   return (
+     <Card className="flex flex-col items-center gap-3 py-6 text-center">
+-      <Avatar username={username} size="xl" />
++      <div aria-hidden="true">
++        <Avatar username={username} size="xl" />
++      </div>
+       <div className="min-w-0 max-w-full">
+         <h2 className="font-semibold break-all text-[length:var(--fs-xl)]">
+           {username}
+diff --git a/apps/web/src/components/profile/ProfileSubpage.tsx b/apps/web/src/components/profile/ProfileSubpage.tsx
+index 9458dcc..55b2585 100644
+--- a/apps/web/src/components/profile/ProfileSubpage.tsx
++++ b/apps/web/src/components/profile/ProfileSubpage.tsx
+@@ -1,6 +1,7 @@
+ import { Link } from "@tanstack/react-router";
+ import { ArrowLeft } from "lucide-react";
+ import type { ReactNode } from "react";
++import "@/styles/profile.css";
+ 
+ export function ProfileSubpage({
+   title,
+@@ -10,7 +11,7 @@ export function ProfileSubpage({
+   children: ReactNode;
+ }) {
+   return (
+-    <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
++    <div className="profile-history mx-auto max-w-2xl xl:max-w-4xl px-4 py-6 flex flex-col gap-4 lg:px-8">
+       <Link
+         to="/profile"
+         className="inline-flex self-start items-center gap-2 min-h-11 text-[color:var(--color-primary)]"
+diff --git a/apps/web/src/routes/profile.index.tsx b/apps/web/src/routes/profile.index.tsx
+index 83d75fc..e83b3fa 100644
+--- a/apps/web/src/routes/profile.index.tsx
++++ b/apps/web/src/routes/profile.index.tsx
+@@ -5,6 +5,7 @@ import { StudyProgressCard } from "@/components/profile/StudyProgressCard";
+ import { AccountSecurityCard } from "@/components/profile/AccountSecurityCard";
+ import { LogoutSection } from "@/components/profile/LogoutSection";
+ import { AuthorCredit } from "@/components/layout/AuthorCredit";
++import "@/styles/profile.css";
+ import { useAuth } from "@/lib/hooks/useAuth";
+ 
+ export const Route = createFileRoute("/profile/")({
+@@ -15,65 +16,75 @@ function ProfilePage() {
+   const { user, isAdmin } = useAuth();
+   if (!user) return null;
+   return (
+-    <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
++    <div className="profile-page mx-auto max-w-2xl xl:max-w-6xl px-4 py-6 flex flex-col gap-4 lg:px-8">
+       <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">
+         Perfil
+       </h1>
+-      <ProfileHeader key={user.id} ownerId={user.id} username={user.username} />
+-      <StudyProgressCard />
+-      <section
+-        aria-label="Gestão da minha actividade"
+-        className="flex flex-col gap-2"
+-      >
+-        <h2 className="font-semibold">Gestão da minha actividade</h2>
+-        <Link
+-          to="/profile/posts"
+-          className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
+-        >
+-          <LayoutList aria-hidden size={22} />
+-          <span className="flex-1">
+-            <strong>As minhas partilhas</strong>
+-            <span className="block text-sm text-[color:var(--color-text-muted)]">
+-              Consulta e gere as tuas publicações
+-            </span>
+-          </span>
+-          <ChevronRight aria-hidden />
+-        </Link>
+-        <Link
+-          to="/profile/reports"
+-          className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
+-        >
+-          <Flag aria-hidden size={22} />
+-          <span className="flex-1">
+-            <strong>As minhas denúncias</strong>
+-            <span className="block text-sm text-[color:var(--color-text-muted)]">
+-              Acompanha o estado das tuas denúncias
+-            </span>
+-          </span>
+-          <ChevronRight aria-hidden />
+-        </Link>
+-      </section>
+-      <AccountSecurityCard
+-        key={`security-${user.id}`}
+-        ownerId={user.id}
+-        username={user.username}
+-      />
+-      {isAdmin && (
+-        <Link
+-          to="/admin"
+-          className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
+-        >
+-          <ShieldCheck aria-hidden size={22} />
+-          <span className="flex-1">
+-            <strong>Administração</strong>
+-            <span className="block text-sm text-[color:var(--color-text-muted)]">
+-              Área de moderação e auditoria
+-            </span>
+-          </span>
+-          <ChevronRight aria-hidden />
+-        </Link>
+-      )}
+-      <LogoutSection />
++      <div className="profile-grid">
++        <div className="profile-column" data-testid="profile-identity">
++          <ProfileHeader
++            key={user.id}
++            ownerId={user.id}
++            username={user.username}
++          />
++          <StudyProgressCard />
++        </div>
++        <div className="profile-column" data-testid="profile-management">
++          <section
++            aria-label="Gestão da minha actividade"
++            className="flex flex-col gap-2"
++          >
++            <h2 className="font-semibold">Gestão da minha actividade</h2>
++            <Link
++              to="/profile/posts"
++              className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
++            >
++              <LayoutList aria-hidden size={22} className="shrink-0" />
++              <span className="min-w-0 flex-1">
++                <strong>As minhas partilhas</strong>
++                <span className="block text-sm text-[color:var(--color-text-muted)]">
++                  Consulta e gere as tuas publicações
++                </span>
++              </span>
++              <ChevronRight aria-hidden className="shrink-0" />
++            </Link>
++            <Link
++              to="/profile/reports"
++              className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
++            >
++              <Flag aria-hidden size={22} className="shrink-0" />
++              <span className="min-w-0 flex-1">
++                <strong>As minhas denúncias</strong>
++                <span className="block text-sm text-[color:var(--color-text-muted)]">
++                  Acompanha o estado das tuas denúncias
++                </span>
++              </span>
++              <ChevronRight aria-hidden className="shrink-0" />
++            </Link>
++          </section>
++          <AccountSecurityCard
++            key={`security-${user.id}`}
++            ownerId={user.id}
++            username={user.username}
++          />
++          {isAdmin && (
++            <Link
++              to="/admin"
++              className="flex items-center gap-3 min-h-16 p-4 rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)]"
++            >
++              <ShieldCheck aria-hidden size={22} className="shrink-0" />
++              <span className="min-w-0 flex-1">
++                <strong>Administração</strong>
++                <span className="block text-sm text-[color:var(--color-text-muted)]">
++                  Área de moderação e auditoria
++                </span>
++              </span>
++              <ChevronRight aria-hidden className="shrink-0" />
++            </Link>
++          )}
++          <LogoutSection />
++        </div>
++      </div>
+       <p className="text-center text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+         <AuthorCredit />
+       </p>
+diff --git a/apps/web/src/styles/profile.css b/apps/web/src/styles/profile.css
+new file mode 100644
+index 0000000..7ec9ec4
+--- /dev/null
++++ b/apps/web/src/styles/profile.css
+@@ -0,0 +1,78 @@
++/* Preservar a ordem de leitura e de foco: identidade antes da gestão. */
++.profile-grid,
++.profile-column {
++  display: flex;
++  flex-direction: column;
++  gap: 1rem;
++  min-width: 0;
++}
++
++.profile-page,
++.profile-history {
++  --color-border: #817970;
++  --color-text-muted: #6b625c;
++}
++
++[data-theme="dark"] .profile-page,
++[data-theme="dark"] .profile-history {
++  --color-text-muted: #b5aea8;
++}
++
++.profile-history-list {
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++
++@media (min-width: 80rem) {
++  .profile-grid {
++    display: grid;
++    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
++    align-items: start;
++    gap: 1.5rem;
++  }
++
++  .profile-page,
++  .profile-history {
++    --fs-xs: 0.875rem;
++    --fs-sm: 0.9375rem;
++    --fs-3xl: 2rem;
++    font-size: 1.0625rem;
++    line-height: 1.6;
++  }
++
++  .profile-page .text-sm,
++  .profile-history .text-sm {
++    font-size: 0.9375rem;
++    line-height: 1.6;
++  }
++}
++
++/* Apenas com altura suficiente; o documento continua a poder crescer quando
++   os controlos ou o texto ampliado necessitam de mais espaço. */
++@media (min-width: 80rem) and (min-height: 56.25rem) {
++  .profile-history {
++    min-height: calc(100dvh - var(--header-h));
++    height: calc(100dvh - var(--header-h));
++  }
++
++  .profile-history-body {
++    flex: 1 1 auto;
++    min-height: 0;
++  }
++
++  .profile-history-body > :not(.profile-history-list) {
++    flex-shrink: 0;
++  }
++
++  .profile-history-list {
++    flex: 1 1 auto;
++    min-height: 12rem;
++    overflow-y: auto;
++    scrollbar-gutter: stable;
++    padding: 0.25rem;
++  }
++
++  .profile-history-list > * {
++    flex-shrink: 0;
++  }
++}
+diff --git a/docs/registos/E12-a3a-perfil.md b/docs/registos/E12-a3a-perfil.md
+new file mode 100644
+index 0000000..9bf3137
+--- /dev/null
++++ b/docs/registos/E12-a3a-perfil.md
+@@ -0,0 +1,71 @@
++# E12.A.3a — Experiência visual do Perfil
++
++## Baseline e encerramento das intervenções anteriores
++
++Validação comunicada em 27/12/2026:
++
++- E12.A.2b: após correcção da associação explícita das etiquetas dos filtros,
++  cenário isolado 1/1, repetição 12/12, regressões 21/21 e PWA 2/2.
++  DEV inicialmente tinha dois cartões experimentais. O seed carregou os 71
++  ensinamentos e conservou os dois existentes (73 no total). Revisão visual
++  confirmada pelo responsável; não houve eliminação de dados.
++- E12.A.2c: novos cenários 2/2, repetição 6/6, regressões conjuntas 37/37,
++  fronteiras PWA 2/2 e suite integral 99/99 (11,1 minutos). Capturas confirmam
++  rolagem desktop, Amém à esquerda, partilha à direita e transição visual
++  da publicação pendente para confirmada.
++- Baseline integral: 798 backend (última execução na E12.A.1c) + 99 frontend
++  = 897 testes. Não repetir o backend por uma alteração exclusivamente visual
++  sem necessidade; gate de apagamento posterior exigirá nova validação integral.
++
++## Alterações
++
++- Perfil: duas colunas a partir de 80rem, identidade e estudo primeiro na ordem
++  do DOM, gestão da actividade, segurança, administração condicional e sessão
++  depois. Uma coluna em mobile/tablet. Conservar AuthorCredit.
++- Históricos: largura máxima de 56rem no desktop, controlos e totais fora da
++  lista, região identificada e focável. Rolagem interna a partir de 80rem de
++  largura e 56,25rem de altura; rolagem natural abaixo desses limites.
++  O documento não fica bloqueado se o conteúdo ampliado exigir mais espaço.
++  A mudança explícita de filtro/pesquisa reinicia a rolagem interna; a
++  paginação e a sincronização não a reiniciam deliberadamente.
++- Preservar a consulta por proprietário, cache, outbox, cursores, estados,
++  autorização e diálogos existentes. Não introduzir virtualização.
++- Contraste: fundos opacos para Badge success (#166534), warning (#92400e),
++  danger (#991b1b), info (#1e40af), com branco (respectivamente 7,13:1,
++  7,09:1, 8,31:1, 8,72:1). Neutral usa o texto principal do tema. Não mudar os
++  tokens globais de estado (também utilizados fora das badges).
++  Alteração de Badge é transversal; validar administração e Comunhão.
++- Avatar redundante no cabeçalho privado deixa de ser anunciado; o nome
++  continua exposto no título. Etiqueta do filtro de denúncias explicitamente
++  associada ao select. Não alterar o protocolo de autenticação.
++
++## Validação a realizar
++
++Dois novos cenários em `profile-experience.spec.ts`:
++
++1. Disposição responsiva, ordem de conteúdo, acções da conta e reabertura
++   offline com as alterações de credenciais desactivadas.
++2. 100 partilhas próprias em estados diferentes, 50 denúncias próprias,
++   paginação real (20 por página), unicidade, contraste renderizado das
++   badges, rolagem por teclado, reflow mobile e isolamento ao mudar de conta.
++
++O helper SQL usa exclusivamente o container postgres-e2e do compose TEST,
++confirma base e utilizador, restringe os nomes a duas contas E2E distintas,
++insere dados sintéticos numa transacção e remove os seus registos no finally.
++A versão de cache do feed é invalidada no Redis E2E antes/depois; a fixture
++não pretende testar criação nem moderação. Não executar sobre DEV/produção.
++As regressões existentes de perfil e integração cobrem operações locais,
++falhas de página seguinte, retiradas e acesso privado offline.
++
++Verificações auxiliares: contraste calculado, transpilação sintáctica e
++Chromium com HTML representativo e o CSS novo, seis dimensões, sem overflow
++horizontal; nas duas dimensões largas, PageDown desloca a lista e não o
++documento. Não equivalem a typecheck integral ou execução da aplicação.
++
++Objectivo após suite integral: 101 E2E + 798 backend = 899 testes.
++
++## Fora do âmbito
++
++Apagamento da conta (E12.A.3b): confirmação por código ou palavra-passe,
++frase explícita, destino das partilhas, revalidação sob lock e sessão/outbox.
++Não introduzir um botão destrutivo sem implementação completa e gate próprio.

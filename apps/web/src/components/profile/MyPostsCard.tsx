@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { PostStatus } from "@comunidade/shared";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -19,6 +19,8 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Selection>("all");
   const statusId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const resetScroll = () => listRef.current?.scrollTo({ top: 0 });
   const online = useOnline();
   const pending = usePendingPosts();
   const like = useLikePost();
@@ -38,7 +40,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
       : [];
   const localOnly = status === "local";
   return (
-    <Card className="flex flex-col gap-3">
+    <Card className="profile-history-body flex flex-col gap-3">
       <p className="text-sm">
         Total de partilhas no servidor (última consulta):{" "}
         <strong data-testid="own-posts-total">{total ?? "—"}</strong>
@@ -51,6 +53,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
+          if (draft.trim() !== search) resetScroll();
           setSearch(draft.trim());
         }}
       >
@@ -69,6 +72,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
             type="button"
             variant="ghost"
             onClick={() => {
+              if (search) resetScroll();
               setDraft("");
               setSearch("");
             }}
@@ -87,8 +91,11 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
         onChange={(event) => {
           const value = event.target.value;
           const parsed = PostStatus.safeParse(value);
-          if (value === "all" || value === "local") setStatus(value);
-          else if (parsed.success) setStatus(parsed.data);
+          if (value === "all" || value === "local" || parsed.success) {
+            if (value !== status) resetScroll();
+            if (value === "all" || value === "local") setStatus(value);
+            else if (parsed.success) setStatus(parsed.data);
+          }
         }}
       >
         <option value="all">Todos os estados</option>
@@ -98,33 +105,41 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
         <option value="hidden">Ocultas</option>
         <option value="local">Fila local</option>
       </select>
-      <PostList
-        management
-        posts={
-          localOnly
-            ? []
-            : (query.data?.pages.flatMap((page) => page.posts) ?? [])
-        }
-        pending={visiblePending}
-        loading={!localOnly && query.isLoading}
-        error={localOnly ? null : query.error}
-        errorDescription={
-          query.error instanceof ApiError &&
-          query.error.code === "offline_no_cache"
-            ? "Esta pesquisa ou filtro ainda não está disponível offline."
-            : undefined
-        }
-        emptyTitle="Sem partilhas neste filtro"
-        emptyDescription="Experimenta outra pesquisa ou estado."
-        hasNextPage={!localOnly && query.hasNextPage}
-        isFetchingNextPage={query.isFetchingNextPage}
-        onLoadMore={() => query.fetchNextPage()}
-        onRetry={() => query.refetch()}
-        onLike={like}
-        onDelete={del}
-        onPendingRetry={retryOp}
-        onPendingDiscard={removeOp}
-      />
+      <div
+        ref={listRef}
+        className="profile-history-list"
+        role="region"
+        aria-label="Lista das minhas partilhas"
+        tabIndex={0}
+      >
+        <PostList
+          management
+          posts={
+            localOnly
+              ? []
+              : (query.data?.pages.flatMap((page) => page.posts) ?? [])
+          }
+          pending={visiblePending}
+          loading={!localOnly && query.isLoading}
+          error={localOnly ? null : query.error}
+          errorDescription={
+            query.error instanceof ApiError &&
+            query.error.code === "offline_no_cache"
+              ? "Esta pesquisa ou filtro ainda não está disponível offline."
+              : undefined
+          }
+          emptyTitle="Sem partilhas neste filtro"
+          emptyDescription="Experimenta outra pesquisa ou estado."
+          hasNextPage={!localOnly && query.hasNextPage}
+          isFetchingNextPage={query.isFetchingNextPage}
+          onLoadMore={() => query.fetchNextPage()}
+          onRetry={() => query.refetch()}
+          onLike={like}
+          onDelete={del}
+          onPendingRetry={retryOp}
+          onPendingDiscard={removeOp}
+        />
+      </div>
     </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type {
   OwnReportsQuery,
   OwnReportsResponse,
@@ -32,6 +32,8 @@ const statuses: Record<ViewerReportStatus, string> = {
 type Report = OwnReportsResponse["reports"][number];
 
 export function MyReportsCard({ ownerId }: { ownerId: string }) {
+  const filterId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<OwnReportsQuery["filter"]>("all");
   const [selected, setSelected] = useState<Report | null>(null);
   const query = useOwnReports(ownerId, filter);
@@ -85,7 +87,7 @@ export function MyReportsCard({ ownerId }: { ownerId: string }) {
     }
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="profile-history-body flex flex-col gap-3">
       <Card className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -105,119 +107,137 @@ export function MyReportsCard({ ownerId }: { ownerId: string }) {
           Totais da última consulta ao servidor.{" "}
           {!online && "Dados guardados; podem estar desactualizados."}
         </p>
-        <label className="flex flex-col gap-2">
-          Estado da denúncia
+        <div className="flex flex-col gap-2">
+          <label htmlFor={filterId}>Estado da denúncia</label>
           <select
+            id={filterId}
             className="min-h-11 rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] px-3"
             value={filter}
             onChange={(e) => {
               const value = e.target.value;
-              if (value === "all" || value === "open" || value === "closed")
+              if (value === "all" || value === "open" || value === "closed") {
+                if (value !== filter) listRef.current?.scrollTo({ top: 0 });
                 setFilter(value);
+              }
             }}
           >
             <option value="all">Todas</option>
             <option value="open">Abertas</option>
             <option value="closed">Fechadas</option>
           </select>
-        </label>
+        </div>
       </Card>
-      {relevant.length > 0 && (
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-semibold">Fila local de denúncias</h2>
-          {relevant.map((op) => (
-            <div
-              key={op.id}
-              className="flex flex-col gap-2 border-b border-[color:var(--color-border)] pb-2 last:border-0"
-            >
-              <p className="text-sm">
-                {op.type === "post.report" ? "Denúncia" : "Retirada"} ·{" "}
-                {String(op.payload.postId ?? "")}
-              </p>
-              <p role="status" className="text-sm">
-                {op.status === "failed"
-                  ? "Falhou"
-                  : op.status === "rejected"
-                    ? "Pedido recusado"
-                    : "Aguardando envio"}
-              </p>
-              {op.status === "failed" && (
-                <Button variant="secondary" onClick={() => void retryOp(op.id)}>
-                  Tentar novamente
-                </Button>
-              )}
-              {(op.status === "failed" || op.status === "rejected") && (
-                <Button variant="ghost" onClick={() => void removeOp(op.id)}>
-                  Descartar pedido local
-                </Button>
-              )}
-            </div>
-          ))}
-        </Card>
-      )}
-      {query.isLoading && <p role="status">A carregar denúncias…</p>}
-      {query.error && (
-        <Card className="flex flex-col gap-2">
-          <p role="status">
-            {query.error instanceof ApiError &&
-            query.error.code === "offline_no_cache"
-              ? "Este filtro ainda não está disponível offline."
-              : "Não foi possível actualizar as denúncias."}
-          </p>
-          {online && (
-            <Button variant="secondary" onClick={() => void query.refetch()}>
-              Tentar novamente
-            </Button>
-          )}
-        </Card>
-      )}
-      {query.isSuccess && reports.length === 0 && (
-        <Card>Sem denúncias neste filtro.</Card>
-      )}
-      {reports.map((report) => (
-        <Card
-          key={report.id}
-          data-testid="own-report"
-          className="flex flex-col gap-2"
-        >
-          <h2 className="font-semibold">{statuses[report.status]}</h2>
-          <p className="text-sm">
-            {categories[report.category]} ·{" "}
-            {new Date(report.createdAt).toLocaleDateString("pt-PT")}
-          </p>
-          <p className="text-xs break-all text-[color:var(--color-text-muted)]">
-            Referência da partilha: {report.postId}
-          </p>
-          {report.reason && (
-            <p className="text-sm break-words">O teu motivo: {report.reason}</p>
-          )}
-          {busy(report.postId) && (
-            <p role="status" className="text-sm">
-              Pedido a sincronizar
+      <div
+        ref={listRef}
+        className="profile-history-list flex flex-col gap-3"
+        role="region"
+        aria-label="Lista das minhas denúncias"
+        tabIndex={0}
+      >
+        {relevant.length > 0 && (
+          <Card className="flex flex-col gap-3">
+            <h2 className="font-semibold">Fila local de denúncias</h2>
+            {relevant.map((op) => (
+              <div
+                key={op.id}
+                className="flex flex-col gap-2 border-b border-[color:var(--color-border)] pb-2 last:border-0"
+              >
+                <p className="text-sm">
+                  {op.type === "post.report" ? "Denúncia" : "Retirada"} ·{" "}
+                  {String(op.payload.postId ?? "")}
+                </p>
+                <p role="status" className="text-sm">
+                  {op.status === "failed"
+                    ? "Falhou"
+                    : op.status === "rejected"
+                      ? "Pedido recusado"
+                      : "Aguardando envio"}
+                </p>
+                {op.status === "failed" && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => void retryOp(op.id)}
+                  >
+                    Tentar novamente
+                  </Button>
+                )}
+                {(op.status === "failed" || op.status === "rejected") && (
+                  <Button variant="ghost" onClick={() => void removeOp(op.id)}>
+                    Descartar pedido local
+                  </Button>
+                )}
+              </div>
+            ))}
+          </Card>
+        )}
+        {query.isLoading && <p role="status">A carregar denúncias…</p>}
+        {query.error && (
+          <Card className="flex flex-col gap-2">
+            <p role="status">
+              {query.error instanceof ApiError &&
+              query.error.code === "offline_no_cache"
+                ? "Este filtro ainda não está disponível offline."
+                : "Não foi possível actualizar as denúncias."}
             </p>
-          )}
-          {report.status === "open" && (
-            <Button
-              variant="secondary"
-              disabled={
-                isLoading || busy(report.postId) || hasWithdrawal(report.postId)
-              }
-              onClick={() => setSelected(report)}
-            >
-              Retirar denúncia
-            </Button>
-          )}
-        </Card>
-      ))}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          loading={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          Ver mais
-        </Button>
-      )}
+            {online && (
+              <Button variant="secondary" onClick={() => void query.refetch()}>
+                Tentar novamente
+              </Button>
+            )}
+          </Card>
+        )}
+        {query.isSuccess && reports.length === 0 && (
+          <Card>Sem denúncias neste filtro.</Card>
+        )}
+        {reports.map((report) => (
+          <Card
+            key={report.id}
+            data-testid="own-report"
+            className="flex flex-col gap-2"
+          >
+            <h2 className="font-semibold">{statuses[report.status]}</h2>
+            <p className="text-sm">
+              {categories[report.category]} ·{" "}
+              {new Date(report.createdAt).toLocaleDateString("pt-PT")}
+            </p>
+            <p className="text-xs break-all text-[color:var(--color-text-muted)]">
+              Referência da partilha: {report.postId}
+            </p>
+            {report.reason && (
+              <p className="text-sm break-words">
+                O teu motivo: {report.reason}
+              </p>
+            )}
+            {busy(report.postId) && (
+              <p role="status" className="text-sm">
+                Pedido a sincronizar
+              </p>
+            )}
+            {report.status === "open" && (
+              <Button
+                variant="secondary"
+                disabled={
+                  isLoading ||
+                  busy(report.postId) ||
+                  hasWithdrawal(report.postId)
+                }
+                onClick={() => setSelected(report)}
+              >
+                Retirar denúncia
+              </Button>
+            )}
+          </Card>
+        ))}
+        {query.hasNextPage && (
+          <Button
+            variant="secondary"
+            loading={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+          >
+            Ver mais
+          </Button>
+        )}
+      </div>
       {selected && (
         <ReportPostDialog
           withdraw
