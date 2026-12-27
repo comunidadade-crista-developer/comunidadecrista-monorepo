@@ -56,7 +56,7 @@ export function PostCard({
     "[removido]";
 
   return (
-    <Card className="flex flex-col gap-3" data-testid="post-card">
+    <Card className="flex flex-col gap-4 lg:p-6" data-testid="post-card">
       <header className="flex items-center gap-3">
         <Avatar username={authorName} size="md" />
         <div className="flex-1 min-w-0">
@@ -76,10 +76,10 @@ export function PostCard({
       </header>
 
       <div>
-        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">
+        <h3 className="font-semibold text-[length:var(--fs-lg)] mb-2 [overflow-wrap:anywhere]">
           {post.title}
         </h3>
-        <p className="text-[length:var(--fs-sm)] leading-relaxed whitespace-pre-wrap">
+        <p className="text-[length:var(--fs-base)] lg:text-[1.0625rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
           {post.content}
         </p>
       </div>
@@ -90,7 +90,7 @@ export function PostCard({
         </p>
       )}
       {!readOnly && (
-        <footer className="flex items-center pt-2 border-t border-[color:var(--color-border)]">
+        <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[color:var(--color-border)] [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-[color:var(--color-primary)]">
           <LikeButton
             disabled={post.status !== "published"}
             isLiked={post.isLiked}

@@ -120,11 +120,15 @@ test("Amém offline persiste após reload e usa resultado definitivo do servidor
     .getByRole("button", { name: "Dar Amém" })
     .click();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Remover Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Remover Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("1");
   await page.reload();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Remover Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Remover Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("1", { timeout: 20_000 });
   const response = nextResult(page, post.id, "post.like");
   await context.setOffline(false);
@@ -136,7 +140,9 @@ test("Amém offline persiste após reload e usa resultado definitivo do servidor
   await context.setOffline(true);
   await page.reload();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Remover Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Remover Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("1", { timeout: 20_000 });
 });
 
@@ -155,7 +161,9 @@ test("Amém rejeitado por publicação apagada remove cache e explica motivo", a
     .getByRole("button", { name: "Dar Amém" })
     .click();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Remover Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Remover Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("1");
   const deleted = await request.delete(`${apiUrl}/posts/${post.id}`, {
     headers: { Authorization: `Bearer ${author.accessToken}` },

@@ -132,9 +132,7 @@ function GospelListPage({ session }: { session: string }) {
               id="gospel-book"
               className="min-h-11 w-full rounded-md border border-[#817970] bg-[color:var(--color-surface)] px-2"
               value={book}
-              onChange={(e) =>
-                change({ book: e.target.value as GospelBook })
-              }
+              onChange={(e) => change({ book: e.target.value as GospelBook })}
             >
               <option value="all">Todos</option>
               {GOSPEL_BOOKS.map((b) => (
@@ -238,4 +236,4 @@ function GospelListPage({ session }: { session: string }) {
       </div>
     </AppLayout>
   );
-}   
+}

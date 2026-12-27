@@ -49,7 +49,7 @@ export function PostList({
 }: PostListProps) {
   if (loading && posts.length === 0 && pending.length === 0) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4 lg:gap-6">
         {Array.from({ length: 3 }).map((_, i) => (
           <Skeleton key={i} className="h-40 w-full" />
         ))}
@@ -91,7 +91,7 @@ export function PostList({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4 lg:gap-6">
       {visiblePending.map((p) => (
         <PendingPostCard
           key={p.opId}

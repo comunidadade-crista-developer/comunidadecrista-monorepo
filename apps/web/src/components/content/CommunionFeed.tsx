@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CategoryFilter, type CategorySelection } from "./CategoryFilter";
 import { ApiError } from "@/lib/api/client";
 import { FilterTabs } from "./FilterTabs";
@@ -23,6 +23,7 @@ export function CommunionFeed({
   const { isAuthenticated } = useAuth();
   const [filter, setFilter] = useState<Filter>("recent");
   const [category, setCategory] = useState<CategorySelection>("all");
+  const scrollRegion = useRef<HTMLDivElement>(null);
   const pending = usePendingPosts();
   const like = useLikePost();
   const del = useDeletePost();
@@ -56,46 +57,77 @@ export function CommunionFeed({
       : [];
 
   return (
-    <div className="flex flex-col gap-4">
-      <ComposerTrigger
-        placeholder={slug ? "Partilha o teu entendimento..." : undefined}
-        prefill={slug ? { gospelCardSlug: slug, title } : undefined}
-      />
+    <div className={slug ? "flex flex-col gap-4" : "communion-feed"}>
+      <div className="communion-composer min-w-0">
+        <ComposerTrigger
+          placeholder={slug ? "Partilha o teu entendimento..." : undefined}
+          prefill={slug ? { gospelCardSlug: slug, title } : undefined}
+        />
+      </div>
 
-      <FilterTabs
-        tabs={tabs}
-        value={filter}
-        onChange={setFilter}
-        ariaLabel="Filtrar partilhas"
-      />
+      <div className={slug ? "flex flex-col gap-4" : "communion-filters"}>
+        {!slug && (
+          <h2 className="hidden text-lg font-semibold xl:block">Filtros</h2>
+        )}
+        <FilterTabs
+          tabs={tabs}
+          value={filter}
+          onChange={(value) => {
+            setFilter(value);
+            if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+          }}
+          ariaLabel="Filtrar partilhas"
+        />
 
-      {!slug && <CategoryFilter value={category} onChange={setCategory} />}
+        {!slug && (
+          <CategoryFilter
+            value={category}
+            onChange={(value) => {
+              setCategory(value);
+              if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+            }}
+          />
+        )}
+        {!slug && (
+          <p className="hidden text-sm leading-relaxed text-[color:var(--color-text-muted)] xl:block">
+            Partilha com respeito, amor e responsabilidade.
+          </p>
+        )}
+      </div>
 
-      <PostList
-        posts={posts}
-        pending={visiblePending}
-        emptyDescription={
-          slug
-            ? "Partilha o teu entendimento deste ensinamento ou selecciona outro filtro."
-            : "Experimenta seleccionar outro filtro ou categoria."
-        }
-        errorDescription={
-          query.error instanceof ApiError &&
-          query.error.code === "offline_no_cache"
-            ? "Esta combinação de filtros ainda não está disponível offline."
-            : undefined
-        }
-        loading={query.isLoading}
-        error={query.error as Error | null}
-        hasNextPage={query.hasNextPage}
-        isFetchingNextPage={query.isFetchingNextPage}
-        onLoadMore={() => query.fetchNextPage()}
-        onRetry={() => query.refetch()}
-        onLike={like}
-        onDelete={del}
-        onPendingRetry={retryOp}
-        onPendingDiscard={removeOp}
-      />
+      <div
+        ref={scrollRegion}
+        className={slug ? "min-w-0" : "communion-posts"}
+        role={slug ? undefined : "region"}
+        aria-label={slug ? undefined : "Lista de partilhas"}
+        tabIndex={slug ? undefined : 0}
+      >
+        <PostList
+          posts={posts}
+          pending={visiblePending}
+          emptyDescription={
+            slug
+              ? "Partilha o teu entendimento deste ensinamento ou selecciona outro filtro."
+              : "Experimenta seleccionar outro filtro ou categoria."
+          }
+          errorDescription={
+            query.error instanceof ApiError &&
+            query.error.code === "offline_no_cache"
+              ? "Esta combinação de filtros ainda não está disponível offline."
+              : undefined
+          }
+          loading={query.isLoading}
+          error={query.error as Error | null}
+          hasNextPage={query.hasNextPage}
+          isFetchingNextPage={query.isFetchingNextPage}
+          onLoadMore={() => query.fetchNextPage()}
+          onRetry={() => query.refetch()}
+          onLike={like}
+          onDelete={del}
+          onPendingRetry={retryOp}
+          onPendingDiscard={removeOp}
+        />
+      </div>
     </div>
   );
 }

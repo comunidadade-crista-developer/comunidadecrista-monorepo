@@ -202,19 +202,19 @@ test.describe("Composer", () => {
     });
 
     // Estado inicial.
-    await expect(likeButton).toHaveText("0");
+    await expect(likeButton.getByTestId("like-count")).toHaveText("0");
     await expect(likeButton).toHaveAttribute("aria-pressed", "false");
 
     // Dar Amém.
     await likeButton.click();
 
-    await expect(unlikeButton).toHaveText("1");
+    await expect(unlikeButton.getByTestId("like-count")).toHaveText("1");
     await expect(unlikeButton).toHaveAttribute("aria-pressed", "true");
 
     // Remover Amém.
     await unlikeButton.click();
 
-    await expect(likeButton).toHaveText("0");
+    await expect(likeButton.getByTestId("like-count")).toHaveText("0");
     await expect(likeButton).toHaveAttribute("aria-pressed", "false");
   });
 });

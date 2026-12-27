@@ -69,7 +69,7 @@ export function PendingPostCard({
   }
 
   return (
-    <Card className="flex flex-col gap-3 border-dashed">
+    <Card className="flex flex-col gap-4 lg:p-6 border-dashed">
       <header className="flex items-center gap-3">
         <Avatar username={authorName} size="md" />
         <div className="flex-1 min-w-0">
@@ -86,10 +86,10 @@ export function PendingPostCard({
       </header>
 
       <div>
-        <h3 className="font-semibold text-[length:var(--fs-base)] mb-1">
+        <h3 className="font-semibold text-[length:var(--fs-lg)] mb-2 [overflow-wrap:anywhere]">
           {post.title}
         </h3>
-        <p className="text-[length:var(--fs-sm)] leading-relaxed whitespace-pre-wrap">
+        <p className="text-[length:var(--fs-base)] lg:text-[1.0625rem] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
           {post.content}
         </p>
       </div>
@@ -99,13 +99,13 @@ export function PendingPostCard({
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-danger)]">
             {errorMessage(error?.code, error?.message)}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {status === "failed" && (
-              <Button variant="secondary" size="sm" onClick={onRetry}>
+              <Button variant="secondary" onClick={onRetry}>
                 Tentar novamente
               </Button>
             )}
-            <Button variant="ghost" size="sm" onClick={onDiscard}>
+            <Button variant="ghost" onClick={onDiscard}>
               Apagar
             </Button>
           </div>

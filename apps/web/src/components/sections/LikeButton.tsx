@@ -37,19 +37,22 @@ export function LikeButton({
       aria-pressed={isLiked}
       aria-label={isLiked ? "Remover Amém" : "Dar Amém"}
       className={cn(
-        "flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] text-[length:var(--fs-sm)] transition-colors",
+        "min-h-11 px-3 inline-flex items-center justify-start gap-2 rounded-[var(--radius-md)] text-[length:var(--fs-sm)] transition-colors",
         "hover:bg-[color:var(--color-surface-2)]",
         disabled && "opacity-50 cursor-not-allowed",
         isLiked && "text-[color:var(--color-danger)]",
       )}
     >
       <Heart
-        size={16}
+        size={20}
         fill={isLiked ? "currentColor" : "none"}
         className={cn("transition-transform", pulse && "scale-125")}
         aria-hidden
       />
-      <span>{formatLikeCount(count)}</span>
+      <span>Amém</span>
+      <span data-testid="like-count" className="tabular-nums">
+        {formatLikeCount(count)}
+      </span>
     </button>
   );
 }

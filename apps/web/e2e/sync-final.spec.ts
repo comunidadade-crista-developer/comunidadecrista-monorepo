@@ -119,7 +119,9 @@ async function toggle(page: Page, title: string, liked: boolean) {
     .getByRole("button", { name: liked ? "Dar Amém" : "Remover Amém" })
     .click();
   await expect(
-    item.getByRole("button", { name: liked ? "Remover Amém" : "Dar Amém" }),
+    item
+      .getByRole("button", { name: liked ? "Remover Amém" : "Dar Amém" })
+      .getByTestId("like-count"),
   ).toHaveText(liked ? "1" : "0");
 }
 
@@ -144,7 +146,9 @@ test("intenções offline consecutivas mantêm ordem e estado final após reload
   expect(new Set(before.map((op) => op.idempotencyKey)).size).toBe(4);
   await page.reload();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Dar Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Dar Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("0");
   await context.setOffline(false);
   await expect
@@ -156,7 +160,9 @@ test("intenções offline consecutivas mantêm ordem e estado final após reload
   await context.setOffline(true);
   await page.reload();
   await expect(
-    card(page, post.title).getByRole("button", { name: "Dar Amém" }),
+    card(page, post.title)
+      .getByRole("button", { name: "Dar Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("0");
 });
 
@@ -198,7 +204,9 @@ test("backoff bloqueia apenas intenções posteriores da mesma publicação", as
     )
     .toEqual(["synced", "synced"]);
   await expect(
-    card(page, first.title).getByRole("button", { name: "Dar Amém" }),
+    card(page, first.title)
+      .getByRole("button", { name: "Dar Amém" })
+      .getByTestId("like-count"),
   ).toHaveText("0");
 });
 
@@ -232,7 +240,7 @@ test("falha local ao gravar Amém não altera contador nem cria operação", asy
   await expect(
     page.getByText("Não foi possível guardar o Amém.", { exact: true }),
   ).toBeVisible();
-  await expect(button).toHaveText("0");
+  await expect(button.getByTestId("like-count")).toHaveText("0");
   expect(await operations(page, post.id)).toEqual([]);
   // O reload restaura a implementação nativa do IndexedDB.
   await page.reload();
