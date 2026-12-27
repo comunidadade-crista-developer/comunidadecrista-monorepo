@@ -7,6 +7,8 @@ export interface PendingRecoveryCode {
 
 interface TransientAuthState {
   pendingRecoveryCode: PendingRecoveryCode | null;
+  deletionPurgeAt: string | null;
+  setDeletionPurgeAt: (v: string | null) => void;
   setPendingRecoveryCode: (v: PendingRecoveryCode | null) => void;
 }
 
@@ -17,5 +19,7 @@ interface TransientAuthState {
  */
 export const useTransientAuthStore = create<TransientAuthState>((set) => ({
   pendingRecoveryCode: null,
+  deletionPurgeAt: null,
+  setDeletionPurgeAt: (v) => set({ deletionPurgeAt: v }),
   setPendingRecoveryCode: (v) => set({ pendingRecoveryCode: v }),
 }));

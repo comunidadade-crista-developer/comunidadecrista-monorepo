@@ -233,8 +233,8 @@ describe("accountDeletionRepo.restore", () => {
     const user = await makeUser();
     const repo = accountDeletionRepo(db);
     await repo.request({ userId: user.id, postsMode: "anonymize" });
-    await ageDeletion(user.id, 31);
-    await repo.restore(user.id);
+    await ageDeletion(user.id, 29);
+    expect(await repo.restore(user.id)).toBe("restored");
     const summary = await repo.purgeDue();
     expect(summary.accounts).toBe(0);
     expect(await userRow(user.id)).toBeDefined();

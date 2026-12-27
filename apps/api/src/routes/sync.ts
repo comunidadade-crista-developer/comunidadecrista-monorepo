@@ -115,7 +115,7 @@ export async function syncRoutes(
   { env, db, jwt, limiters, feedCache, cardsCache }: SyncRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const authPre = requireAuth(jwt);
+  const authPre = requireAuth(jwt, db);
   const deps = { db };
 
   function checkOpLimit(

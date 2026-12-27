@@ -188,10 +188,22 @@ export type RecoverResetResponse = z.infer<typeof RecoverResetResponse>;
 export const DeletionPostsMode = z.enum(["anonymize", "delete"]);
 export type DeletionPostsMode = z.infer<typeof DeletionPostsMode>;
 
-export const DeleteAccountRequest = z.object({
-  password: LoginPassword,
-  postsMode: DeletionPostsMode,
-});
+export const DELETE_ACCOUNT_CONFIRMATION = "QUERO APAGAR A MINHA CONTA";
+
+// O contrato por palavra-passe anterior continua disponível para clientes antigos.
+// A confirmação escrita é obrigatória no fluxo por código e na nova interface.
+export const DeleteAccountRequest = z.union([
+  z.strictObject({
+    password: LoginPassword,
+    postsMode: DeletionPostsMode,
+    confirmation: z.literal(DELETE_ACCOUNT_CONFIRMATION).optional(),
+  }),
+  z.strictObject({
+    code: z.string().min(1).max(30),
+    postsMode: DeletionPostsMode,
+    confirmation: z.literal(DELETE_ACCOUNT_CONFIRMATION),
+  }),
+]);
 export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequest>;
 
 export const DeleteAccountResponse = z.object({

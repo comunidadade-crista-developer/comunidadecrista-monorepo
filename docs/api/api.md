@@ -145,7 +145,7 @@ ADR-006/011/012.
 | Método | Rota                   | Sucesso | Notas                                                                                                                                                                                                                                    |
 | ------ | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                                                                                                                                           |
-| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento.                                                                                                                                                     |
+| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento dentro do prazo permitido.                                                                                                                           |
 | POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».                                                                                                                                   |
 | POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                                                                                                                                                     |
 | GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                                                                                                                                         |
@@ -403,3 +403,16 @@ pnpm --filter @comunidade/api admin:demote  <username>
 ```
 
 Saída: `0` sucesso (incluindo «nada a fazer»), `1` erro de uso ou de ambiente, `2` utilizador inexistente ou em apagamento, `3` recusado (último admin).
+
+### E12.A.3b — Pedido de apagamento
+
+`POST /users/me/deletion` aceita o contrato antigo ou
+`{ code, postsMode, confirmation: "QUERO APAGAR A MINHA CONTA" }`.
+O método por palavra-passe também aceita a frase. Não enviar ambos os
+métodos. Credencial incorrecta no contrato novo: 403 `invalid_credentials`
+(no contrato legado: 401). `409 account_changed` quando a autorização
+deixa de ser actual; `409 last_admin` protege o último administrador.
+Ambos os métodos partilham os limites de tentativas. A resposta 200
+contém `purgeAt`, não confirma purga física. JWT anteriores ao pedido
+não autorizam uma conta reactivada. Uma resposta perdida não deve provocar
+repetição automática; iniciar sessão dentro do prazo cancela o pedido.

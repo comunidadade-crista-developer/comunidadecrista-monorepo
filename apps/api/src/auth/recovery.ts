@@ -41,6 +41,7 @@ export function recoveryGeneration(user: {
   passwordHash: string;
   recoveryCodeHash: string | null;
   recoveryLookupBlocked?: boolean;
+  accessEpoch?: string | null;
 }): string {
   return createHash("sha256")
     .update(
@@ -48,6 +49,7 @@ export function recoveryGeneration(user: {
         user.passwordHash,
         user.recoveryCodeHash,
         user.recoveryLookupBlocked ?? false,
+        ...(user.accessEpoch ? [user.accessEpoch] : []),
       ]),
     )
     .digest("hex");

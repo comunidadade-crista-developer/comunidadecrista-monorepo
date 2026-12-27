@@ -10,5 +10,6 @@ export function clearLocalAuthState() {
   syncManager.stop();
   useComposerStore.getState().close();
   useTransientAuthStore.getState().setPendingRecoveryCode(null);
+  useTransientAuthStore.getState().setDeletionPurgeAt(null);
   useAuthStore.getState().clear();
 }

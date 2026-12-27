@@ -19,6 +19,8 @@ function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const toast = useToast();
+  const deletionPurgeAt = useTransientAuthStore((s) => s.deletionPurgeAt);
+  const setDeletionPurgeAt = useTransientAuthStore((s) => s.setDeletionPurgeAt);
   const setPendingRecoveryCode = useTransientAuthStore(
     (s) => s.setPendingRecoveryCode,
   );
@@ -54,6 +56,12 @@ function LoginPage() {
     try {
       const res = await login(parsed.data.username, parsed.data.password);
 
+      if (res.accountRestored) {
+        toast.push(
+          "success",
+          "O pedido de apagamento foi cancelado. A tua conta foi reactivada.",
+        );
+      }
       if (res.pendingRecoveryCancelled) {
         toast.push("info", "Um pedido de recuperação pendente foi cancelado.");
       }
@@ -89,6 +97,40 @@ function LoginPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (deletionPurgeAt) {
+    return (
+      <AuthLayout>
+        <section
+          className="flex flex-col gap-4"
+          aria-labelledby="deletion-receipt-title"
+        >
+          <h2 id="deletion-receipt-title" className="font-serif text-xl">
+            Pedido de apagamento recebido
+          </h2>
+          <p>
+            A tua conta encontra-se desactivada. As sessões anteriores foram
+            invalidadas.
+          </p>
+          <p>
+            Podes cancelar o pedido iniciando sessão com a tua palavra-passe
+            antes de{" "}
+            <time dateTime={deletionPurgeAt}>
+              {new Date(deletionPurgeAt).toLocaleString("pt-PT")}
+            </time>
+            . Depois desse prazo, a conta poderá ser apagada definitivamente.
+          </p>
+          <p className="text-sm text-[color:var(--color-text-muted)]">
+            O apagamento no servidor não elimina automaticamente os dados locais
+            de todos os teus dispositivos.
+          </p>
+          <Button fullWidth onClick={() => setDeletionPurgeAt(null)}>
+            Voltar ao início de sessão
+          </Button>
+        </section>
+      </AuthLayout>
+    );
   }
 
   return (

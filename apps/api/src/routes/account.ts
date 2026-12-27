@@ -13,6 +13,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { JwtService } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import type { PasswordService } from "../auth/password.js";
+import { createRecoveryService, recoveryGeneration } from "../auth/recovery.js";
 import type { RateLimiters } from "../auth/rate-limit.js";
 import type { FeedCache } from "../cache/feed-cache.js";
 import { isUniqueViolation } from "../errors.js";
@@ -38,11 +39,12 @@ export async function accountRoutes(
   const f = app.withTypeProvider<ZodTypeProvider>();
   const users = usersRepo(db);
   const deletion = accountDeletionRepo(db);
+  const recovery = createRecoveryService(password);
 
   f.patch(
     "/users/me/password",
     {
-      preHandler: requireAuth(jwt),
+      preHandler: requireAuth(jwt, db),
       schema: {
         body: ChangePasswordRequest,
         response: {
@@ -96,7 +98,7 @@ export async function accountRoutes(
   f.patch(
     "/users/me/username",
     {
-      preHandler: requireAuth(jwt),
+      preHandler: requireAuth(jwt, db),
       schema: {
         body: ChangeUsernameRequest,
         response: {
@@ -159,12 +161,13 @@ export async function accountRoutes(
   f.post(
     "/users/me/deletion",
     {
-      preHandler: requireAuth(jwt),
+      preHandler: requireAuth(jwt, db, { deletionReplay: true }),
       schema: {
         body: DeleteAccountRequest,
         response: {
           200: DeleteAccountResponse,
           401: ErrorResponse,
+          403: ErrorResponse,
           409: ErrorResponse,
           429: ErrorResponse,
         },
@@ -181,17 +184,34 @@ export async function accountRoutes(
           .header("Retry-After", String(rl.retryAfter ?? 60))
           .send({ error: "rate_limited" });
       }
-      const ok = await password.verifyPassword(
-        user.passwordHash,
-        request.body.password,
-      );
-      if (!ok) return reply.code(401).send({ error: "invalid_credentials" });
-      await limiters.loginSucceeded(request.clientIp, user.username);
+      // Só a repetição idempotente com credencial válida é admitida quando pendente.
+      if (
+        !user.deletionRequestedAt &&
+        (request.user!.accessEpoch ?? null) !== user.accessEpoch
+      )
+        return reply.code(401).send({ error: "invalid_token" });
+      // Ambos os métodos partilham os limites IP/conta; não alternar baldes.
+      const body = request.body;
+      const ok =
+        "password" in body
+          ? await password.verifyPassword(user.passwordHash, body.password)
+          : (await recovery.verifyCode(
+              user.recoveryCodeHash ?? (await password.getSentinelHash()),
+              body.code,
+            )) && !!user.recoveryCodeHash;
+      if (!ok)
+        return reply
+          .code(
+            "password" in body && body.confirmation === undefined ? 401 : 403,
+          )
+          .send({ error: "invalid_credentials" });
 
       const result = await deletion.request({
         userId: user.id,
         postsMode: request.body.postsMode,
         graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+        expectedGeneration: recoveryGeneration(user),
+        expectedAccessEpoch: request.user!.accessEpoch ?? null,
       });
       if (result.outcome === "not_found") {
         return reply.code(401).send({ error: "invalid_token" });
@@ -199,10 +219,19 @@ export async function accountRoutes(
       if (result.outcome === "last_admin") {
         return reply.code(409).send({ error: "last_admin" });
       }
-      return reply.code(200).send({
-        status: "pending_deletion" as const,
-        purgeAt: result.purgeAt.toISOString(),
-      });
+      if (result.outcome === "account_changed") {
+        return reply.code(409).send({ error: "account_changed" });
+      }
+      await limiters.loginSucceeded(request.clientIp, user.username);
+      // Também repetir a invalidação se o pedido já estava pendente.
+      await feedCache.invalidate();
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(200)
+        .send({
+          status: "pending_deletion" as const,
+          purgeAt: result.purgeAt.toISOString(),
+        });
     },
   );
 }

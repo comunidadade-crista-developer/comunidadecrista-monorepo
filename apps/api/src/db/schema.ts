@@ -111,6 +111,8 @@ export const users = pgTable(
       withTimezone: true,
     }),
     deletionPostsMode: deletionPostsModeEnum("deletion_posts_mode"),
+    // Muda em cada pedido de apagamento e sobrevive à reactivação.
+    accessEpoch: uuid("access_epoch"),
   },
   (t) => [
     uniqueIndex("users_username_unique").on(t.username),

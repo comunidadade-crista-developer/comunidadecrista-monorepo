@@ -1,0 +1,3380 @@
+diff --git a/apps/api/drizzle/0010_account_access_epoch.sql b/apps/api/drizzle/0010_account_access_epoch.sql
+new file mode 100644
+index 0000000..508dc27
+--- /dev/null
++++ b/apps/api/drizzle/0010_account_access_epoch.sql
+@@ -0,0 +1,3 @@
++ALTER TABLE "users" ADD COLUMN "access_epoch" uuid;
++--> statement-breakpoint
++UPDATE "users" SET "access_epoch" = gen_random_uuid() WHERE "deletion_requested_at" IS NOT NULL;
+diff --git a/apps/api/drizzle/meta/0010_snapshot.json b/apps/api/drizzle/meta/0010_snapshot.json
+new file mode 100644
+index 0000000..20e4417
+--- /dev/null
++++ b/apps/api/drizzle/meta/0010_snapshot.json
+@@ -0,0 +1,1564 @@
++{
++  "id": "31d42273-506d-422f-936b-c150762f130b",
++  "prevId": "c51fc96f-a530-4d37-aaa2-2f3cfbba6f66",
++  "version": "7",
++  "dialect": "postgresql",
++  "tables": {
++    "public.gospel_cards": {
++      "name": "gospel_cards",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "slug": {
++          "name": "slug",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "title": {
++          "name": "title",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "gospel_reference": {
++          "name": "gospel_reference",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "summary": {
++          "name": "summary",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "ot_references": {
++          "name": "ot_references",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'[]'::jsonb"
++        },
++        "nt_references": {
++          "name": "nt_references",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'[]'::jsonb"
++        },
++        "order_index": {
++          "name": "order_index",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {
++        "gospel_cards_slug_unique": {
++          "name": "gospel_cards_slug_unique",
++          "columns": [
++            {
++              "expression": "slug",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "gospel_cards_order_idx": {
++          "name": "gospel_cards_order_idx",
++          "columns": [
++            {
++              "expression": "order_index",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {},
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.idempotency_keys": {
++      "name": "idempotency_keys",
++      "schema": "",
++      "columns": {
++        "key": {
++          "name": "key",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "operation": {
++          "name": "operation",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "request_hash": {
++          "name": "request_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "response": {
++          "name": "response",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true
++        }
++      },
++      "indexes": {
++        "idempotency_keys_expires_idx": {
++          "name": "idempotency_keys_expires_idx",
++          "columns": [
++            {
++              "expression": "expires_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "idempotency_keys_user_id_users_id_fk": {
++          "name": "idempotency_keys_user_id_users_id_fk",
++          "tableFrom": "idempotency_keys",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {
++        "idempotency_keys_user_id_key_pk": {
++          "name": "idempotency_keys_user_id_key_pk",
++          "columns": [
++            "user_id",
++            "key"
++          ]
++        }
++      },
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.moderation_log": {
++      "name": "moderation_log",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "post_id": {
++          "name": "post_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "moderator_id": {
++          "name": "moderator_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "action": {
++          "name": "action",
++          "type": "moderation_action",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "reason": {
++          "name": "reason",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "target_user_id": {
++          "name": "target_user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {
++        "moderation_log_post_created_idx": {
++          "name": "moderation_log_post_created_idx",
++          "columns": [
++            {
++              "expression": "post_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "created_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "moderation_log_created_idx": {
++          "name": "moderation_log_created_idx",
++          "columns": [
++            {
++              "expression": "created_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "moderation_log_post_id_posts_id_fk": {
++          "name": "moderation_log_post_id_posts_id_fk",
++          "tableFrom": "moderation_log",
++          "tableTo": "posts",
++          "columnsFrom": [
++            "post_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        },
++        "moderation_log_moderator_id_users_id_fk": {
++          "name": "moderation_log_moderator_id_users_id_fk",
++          "tableFrom": "moderation_log",
++          "tableTo": "users",
++          "columnsFrom": [
++            "moderator_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        },
++        "moderation_log_target_user_id_users_id_fk": {
++          "name": "moderation_log_target_user_id_users_id_fk",
++          "tableFrom": "moderation_log",
++          "tableTo": "users",
++          "columnsFrom": [
++            "target_user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.outbox": {
++      "name": "outbox",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "aggregate_type": {
++          "name": "aggregate_type",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "aggregate_id": {
++          "name": "aggregate_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "event_type": {
++          "name": "event_type",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "payload": {
++          "name": "payload",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "status": {
++          "name": "status",
++          "type": "outbox_status",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'pending'"
++        },
++        "attempts": {
++          "name": "attempts",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true,
++          "default": 0
++        },
++        "next_attempt_at": {
++          "name": "next_attempt_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "processed_at": {
++          "name": "processed_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {
++        "outbox_status_next_attempt_idx": {
++          "name": "outbox_status_next_attempt_idx",
++          "columns": [
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "next_attempt_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {},
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.pending_password_resets": {
++      "name": "pending_password_resets",
++      "schema": "",
++      "columns": {
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "password_hash": {
++          "name": "password_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "requested_at": {
++          "name": "requested_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "effective_at": {
++          "name": "effective_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true
++        }
++      },
++      "indexes": {
++        "pending_password_resets_effective_idx": {
++          "name": "pending_password_resets_effective_idx",
++          "columns": [
++            {
++              "expression": "effective_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "pending_password_resets_user_id_users_id_fk": {
++          "name": "pending_password_resets_user_id_users_id_fk",
++          "tableFrom": "pending_password_resets",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.post_likes": {
++      "name": "post_likes",
++      "schema": "",
++      "columns": {
++        "post_id": {
++          "name": "post_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {
++        "post_likes_user_id_idx": {
++          "name": "post_likes_user_id_idx",
++          "columns": [
++            {
++              "expression": "user_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "post_likes_post_id_posts_id_fk": {
++          "name": "post_likes_post_id_posts_id_fk",
++          "tableFrom": "post_likes",
++          "tableTo": "posts",
++          "columnsFrom": [
++            "post_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "post_likes_user_id_users_id_fk": {
++          "name": "post_likes_user_id_users_id_fk",
++          "tableFrom": "post_likes",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {
++        "post_likes_post_id_user_id_pk": {
++          "name": "post_likes_post_id_user_id_pk",
++          "columns": [
++            "post_id",
++            "user_id"
++          ]
++        }
++      },
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.posts": {
++      "name": "posts",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "author_id": {
++          "name": "author_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "gospel_card_id": {
++          "name": "gospel_card_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "category": {
++          "name": "category",
++          "type": "post_category",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "title": {
++          "name": "title",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "content": {
++          "name": "content",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "status": {
++          "name": "status",
++          "type": "post_status",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'published'"
++        },
++        "likes_count": {
++          "name": "likes_count",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true,
++          "default": 0
++        },
++        "reports_count": {
++          "name": "reports_count",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true,
++          "default": 0
++        },
++        "author_hidden": {
++          "name": "author_hidden",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "suspended_status": {
++          "name": "suspended_status",
++          "type": "post_status",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "review_flags": {
++          "name": "review_flags",
++          "type": "text[]",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "deleted_at": {
++          "name": "deleted_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "published_at": {
++          "name": "published_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "creation_key": {
++          "name": "creation_key",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "creation_request_hash": {
++          "name": "creation_request_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {
++        "posts_status_created_idx": {
++          "name": "posts_status_created_idx",
++          "columns": [
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "created_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "posts_card_status_idx": {
++          "name": "posts_card_status_idx",
++          "columns": [
++            {
++              "expression": "gospel_card_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "posts_author_created_idx": {
++          "name": "posts_author_created_idx",
++          "columns": [
++            {
++              "expression": "author_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "created_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "posts_category_status_idx": {
++          "name": "posts_category_status_idx",
++          "columns": [
++            {
++              "expression": "category",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "posts_author_creation_key_unique": {
++          "name": "posts_author_creation_key_unique",
++          "columns": [
++            {
++              "expression": "author_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "creation_key",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "posts_author_id_users_id_fk": {
++          "name": "posts_author_id_users_id_fk",
++          "tableFrom": "posts",
++          "tableTo": "users",
++          "columnsFrom": [
++            "author_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        },
++        "posts_gospel_card_id_gospel_cards_id_fk": {
++          "name": "posts_gospel_card_id_gospel_cards_id_fk",
++          "tableFrom": "posts",
++          "tableTo": "gospel_cards",
++          "columnsFrom": [
++            "gospel_card_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.refresh_tokens": {
++      "name": "refresh_tokens",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "token_hash": {
++          "name": "token_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "family_id": {
++          "name": "family_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "revoked_at": {
++          "name": "revoked_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "rotated_at": {
++          "name": "rotated_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {
++        "refresh_tokens_token_hash_unique": {
++          "name": "refresh_tokens_token_hash_unique",
++          "columns": [
++            {
++              "expression": "token_hash",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "refresh_tokens_user_id_idx": {
++          "name": "refresh_tokens_user_id_idx",
++          "columns": [
++            {
++              "expression": "user_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "refresh_tokens_family_idx": {
++          "name": "refresh_tokens_family_idx",
++          "columns": [
++            {
++              "expression": "family_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "refresh_tokens_expires_idx": {
++          "name": "refresh_tokens_expires_idx",
++          "columns": [
++            {
++              "expression": "expires_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "refresh_tokens_user_id_users_id_fk": {
++          "name": "refresh_tokens_user_id_users_id_fk",
++          "tableFrom": "refresh_tokens",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.reports": {
++      "name": "reports",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "post_id": {
++          "name": "post_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "reporter_id": {
++          "name": "reporter_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "reason": {
++          "name": "reason",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "category": {
++          "name": "category",
++          "type": "report_category",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "severity": {
++          "name": "severity",
++          "type": "report_severity",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true,
++          "generated": {
++            "as": "CASE \"category\" WHEN 'offensive' THEN 'medium'::\"report_severity\" WHEN 'doctrine' THEN 'high'::\"report_severity\" ELSE 'basic'::\"report_severity\" END",
++            "type": "stored"
++          }
++        },
++        "status": {
++          "name": "status",
++          "type": "report_status",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'open'"
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "resolved_at": {
++          "name": "resolved_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "withdrawn_at": {
++          "name": "withdrawn_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "resolved_by": {
++          "name": "resolved_by",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {
++        "reports_post_reporter_unique": {
++          "name": "reports_post_reporter_unique",
++          "columns": [
++            {
++              "expression": "post_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "reporter_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "reports_post_status_idx": {
++          "name": "reports_post_status_idx",
++          "columns": [
++            {
++              "expression": "post_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "reports_reporter_status_idx": {
++          "name": "reports_reporter_status_idx",
++          "columns": [
++            {
++              "expression": "reporter_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "reports_post_category_status_idx": {
++          "name": "reports_post_category_status_idx",
++          "columns": [
++            {
++              "expression": "post_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "category",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "reports_status_created_idx": {
++          "name": "reports_status_created_idx",
++          "columns": [
++            {
++              "expression": "status",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "created_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            },
++            {
++              "expression": "id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "reports_post_id_posts_id_fk": {
++          "name": "reports_post_id_posts_id_fk",
++          "tableFrom": "reports",
++          "tableTo": "posts",
++          "columnsFrom": [
++            "post_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "reports_reporter_id_users_id_fk": {
++          "name": "reports_reporter_id_users_id_fk",
++          "tableFrom": "reports",
++          "tableTo": "users",
++          "columnsFrom": [
++            "reporter_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "reports_resolved_by_users_id_fk": {
++          "name": "reports_resolved_by_users_id_fk",
++          "tableFrom": "reports",
++          "tableTo": "users",
++          "columnsFrom": [
++            "resolved_by"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {
++        "reports_other_requires_reason": {
++          "name": "reports_other_requires_reason",
++          "value": "\"reports\".\"category\" <> 'other' OR (\"reports\".\"reason\" IS NOT NULL AND btrim(\"reports\".\"reason\") <> '')"
++        }
++      },
++      "isRLSEnabled": false
++    },
++    "public.used_recovery_sessions": {
++      "name": "used_recovery_sessions",
++      "schema": "",
++      "columns": {
++        "jti": {
++          "name": "jti",
++          "type": "text",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true
++        }
++      },
++      "indexes": {
++        "used_recovery_sessions_expires_idx": {
++          "name": "used_recovery_sessions_expires_idx",
++          "columns": [
++            {
++              "expression": "expires_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {},
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.users": {
++      "name": "users",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true
++        },
++        "username": {
++          "name": "username",
++          "type": "citext",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "password_hash": {
++          "name": "password_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "recovery_code_hash": {
++          "name": "recovery_code_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "recovery_lookup": {
++          "name": "recovery_lookup",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "recovery_lookup_blocked": {
++          "name": "recovery_lookup_blocked",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "security_q1_hash": {
++          "name": "security_q1_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "security_q2_hash": {
++          "name": "security_q2_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "security_q3_hash": {
++          "name": "security_q3_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "avatar_seed": {
++          "name": "avatar_seed",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "role": {
++          "name": "role",
++          "type": "role",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'user'"
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "updated_at": {
++          "name": "updated_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "last_login_at": {
++          "name": "last_login_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "deleted_at": {
++          "name": "deleted_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "deletion_requested_at": {
++          "name": "deletion_requested_at",
++          "type": "timestamp with time zone",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "deletion_posts_mode": {
++          "name": "deletion_posts_mode",
++          "type": "deletion_posts_mode",
++          "typeSchema": "public",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "access_epoch": {
++          "name": "access_epoch",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {
++        "users_username_unique": {
++          "name": "users_username_unique",
++          "columns": [
++            {
++              "expression": "username",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "users_recovery_lookup_unique": {
++          "name": "users_recovery_lookup_unique",
++          "columns": [
++            {
++              "expression": "recovery_lookup",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "users_role_idx": {
++          "name": "users_role_idx",
++          "columns": [
++            {
++              "expression": "role",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "users_deletion_requested_idx": {
++          "name": "users_deletion_requested_idx",
++          "columns": [
++            {
++              "expression": "deletion_requested_at",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {},
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    }
++  },
++  "enums": {
++    "public.deletion_posts_mode": {
++      "name": "deletion_posts_mode",
++      "schema": "public",
++      "values": [
++        "anonymize",
++        "delete"
++      ]
++    },
++    "public.moderation_action": {
++      "name": "moderation_action",
++      "schema": "public",
++      "values": [
++        "approved",
++        "rejected",
++        "admin.promoted",
++        "admin.demoted"
++      ]
++    },
++    "public.outbox_status": {
++      "name": "outbox_status",
++      "schema": "public",
++      "values": [
++        "pending",
++        "processing",
++        "done",
++        "failed"
++      ]
++    },
++    "public.post_category": {
++      "name": "post_category",
++      "schema": "public",
++      "values": [
++        "entendimento",
++        "ensinamento",
++        "letra_cancao"
++      ]
++    },
++    "public.post_status": {
++      "name": "post_status",
++      "schema": "public",
++      "values": [
++        "published",
++        "pending_review",
++        "hidden",
++        "rejected"
++      ]
++    },
++    "public.report_category": {
++      "name": "report_category",
++      "schema": "public",
++      "values": [
++        "spam",
++        "off_topic",
++        "offensive",
++        "doctrine",
++        "other"
++      ]
++    },
++    "public.report_severity": {
++      "name": "report_severity",
++      "schema": "public",
++      "values": [
++        "basic",
++        "medium",
++        "high"
++      ]
++    },
++    "public.report_status": {
++      "name": "report_status",
++      "schema": "public",
++      "values": [
++        "open",
++        "resolved_kept",
++        "resolved_removed",
++        "withdrawn"
++      ]
++    },
++    "public.role": {
++      "name": "role",
++      "schema": "public",
++      "values": [
++        "user",
++        "admin"
++      ]
++    }
++  },
++  "schemas": {},
++  "sequences": {},
++  "roles": {},
++  "policies": {},
++  "views": {},
++  "_meta": {
++    "columns": {},
++    "schemas": {},
++    "tables": {}
++  }
++}
+diff --git a/apps/api/drizzle/meta/_journal.json b/apps/api/drizzle/meta/_journal.json
+index b2895ab..95922b7 100644
+--- a/apps/api/drizzle/meta/_journal.json
++++ b/apps/api/drizzle/meta/_journal.json
+@@ -71,6 +71,13 @@
+       "when": 1794200000000,
+       "tag": "0009_recovery_lookup",
+       "breakpoints": true
++    },
++    {
++      "idx": 10,
++      "version": "7",
++      "when": 1794300000000,
++      "tag": "0010_account_access_epoch",
++      "breakpoints": true
+     }
+   ]
+ }
+diff --git a/apps/api/src/auth/jwt.ts b/apps/api/src/auth/jwt.ts
+index 2ef6fc4..a2956e9 100644
+--- a/apps/api/src/auth/jwt.ts
++++ b/apps/api/src/auth/jwt.ts
+@@ -13,6 +13,7 @@ import type { Env } from "../env.js";
+ export interface AccessTokenPayload {
+   sub: string;
+   role: "user" | "admin";
++  accessEpoch?: string;
+ }
+ 
+ export type RecoveryMethod = "code" | "questions";
+@@ -157,8 +158,8 @@ export async function createJwtService(env: Env): Promise<JwtService> {
+ 
+   return {
+     keyId: current.kid,
+-    async signAccessToken({ sub, role }) {
+-      return new SignJWT({ role })
++    async signAccessToken({ sub, role, accessEpoch }) {
++      return new SignJWT({ role, ...(accessEpoch ? { accessEpoch } : {}) })
+         .setProtectedHeader(header)
+         .setSubject(sub)
+         .setIssuedAt()
+@@ -171,7 +172,9 @@ export async function createJwtService(env: Env): Promise<JwtService> {
+       const payload = await verify(token, accessOpts);
+       if (typeof payload.sub !== "string") throw new Error("invalid_subject");
+       const role = payload.role === "admin" ? "admin" : "user";
+-      return { sub: payload.sub, role };
++      if (payload.accessEpoch !== undefined && typeof payload.accessEpoch !== "string")
++        throw new Error("invalid_access_epoch");
++      return { sub: payload.sub, role, ...(typeof payload.accessEpoch === "string" ? { accessEpoch: payload.accessEpoch } : {}) };
+     },
+     async signRecoverySession(userId, method = "questions", generation) {
+       return new SignJWT({
+diff --git a/apps/api/src/auth/middleware.ts b/apps/api/src/auth/middleware.ts
+index 010c504..27d5a9e 100644
+--- a/apps/api/src/auth/middleware.ts
++++ b/apps/api/src/auth/middleware.ts
+@@ -1,43 +1,62 @@
+ import type { preHandlerAsyncHookHandler } from "fastify";
+ import type { Database } from "../db/client.js";
+ import { usersRepo } from "../repositories/users.js";
+-import type { JwtService } from "./jwt.js";
++import type { AccessTokenPayload, JwtService } from "./jwt.js";
+ 
+ declare module "fastify" {
+   interface FastifyRequest {
+-    user?: { id: string; role: "user" | "admin" };
++    user?: { id: string; role: "user" | "admin"; accessEpoch?: string };
+   }
+ }
+ 
+-export function requireAuth(jwt: JwtService): preHandlerAsyncHookHandler {
++// A consulta é por PK, não lê hashes. Falha de BD propaga como erro transitório,
++// nunca permite autenticação em aberto nem é confundida com credencial inválida.
++async function currentEpoch(db: Database, payload: AccessTokenPayload) {
++  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub)) return false;
++  return usersRepo(db).matchesAccessEpoch(payload.sub, payload.accessEpoch ?? null);
++}
++
++export function requireAuth(
++  jwt: JwtService,
++  db: Database,
++  options: { deletionReplay?: true } = {},
++): preHandlerAsyncHookHandler {
+   return async (request, reply) => {
+     const auth = request.headers.authorization;
+     if (!auth?.startsWith("Bearer ")) {
+       return reply.code(401).send({ error: "missing_token" });
+     }
+-    const token = auth.slice(7).trim();
++    let payload: AccessTokenPayload;
+     try {
+-      const payload = await jwt.verifyAccessToken(token);
+-      request.user = { id: payload.sub, role: payload.role };
++      payload = await jwt.verifyAccessToken(auth.slice(7).trim());
+     } catch {
+       return reply.code(401).send({ error: "invalid_token" });
+     }
++    // Só a rota de apagamento pode aceitar uma repetição autenticada por credencial
++    // quando pendente. A autorização da mutação é revalidada sob lock nessa rota.
++    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub) ||
++        (!options.deletionReplay && !(await currentEpoch(db, payload))))
++      return reply.code(401).send({ error: "invalid_token" });
++    request.user = { id: payload.sub, role: payload.role, ...(payload.accessEpoch ? { accessEpoch: payload.accessEpoch } : {}) };
+   };
+ }
+ 
+-export function optionalAuth(jwt: JwtService): preHandlerAsyncHookHandler {
++export function optionalAuth(jwt: JwtService, db: Database): preHandlerAsyncHookHandler {
+   return async (request, reply) => {
+     const auth = request.headers.authorization;
+     if (auth === undefined) return;
+     if (!auth.startsWith("Bearer ")) {
+       return reply.code(401).send({ error: "invalid_token" });
+     }
++    let payload: AccessTokenPayload;
+     try {
+-      const payload = await jwt.verifyAccessToken(auth.slice(7).trim());
+-      request.user = { id: payload.sub, role: payload.role };
++      payload = await jwt.verifyAccessToken(auth.slice(7).trim());
+     } catch {
+       return reply.code(401).send({ error: "invalid_token" });
+     }
++    if (!(await currentEpoch(db, payload)))
++      return reply.code(401).send({ error: "invalid_token" });
++    request.user = { id: payload.sub, role: payload.role, ...(payload.accessEpoch ? { accessEpoch: payload.accessEpoch } : {}) };
+   };
+ }
+ 
+diff --git a/apps/api/src/auth/recovery.ts b/apps/api/src/auth/recovery.ts
+index 7a79ced..52c201c 100644
+--- a/apps/api/src/auth/recovery.ts
++++ b/apps/api/src/auth/recovery.ts
+@@ -41,6 +41,7 @@ export function recoveryGeneration(user: {
+   passwordHash: string;
+   recoveryCodeHash: string | null;
+   recoveryLookupBlocked?: boolean;
++  accessEpoch?: string | null;
+ }): string {
+   return createHash("sha256")
+     .update(
+@@ -48,6 +49,7 @@ export function recoveryGeneration(user: {
+         user.passwordHash,
+         user.recoveryCodeHash,
+         user.recoveryLookupBlocked ?? false,
++        ...(user.accessEpoch ? [user.accessEpoch] : []),
+       ]),
+     )
+     .digest("hex");
+diff --git a/apps/api/src/cache/feed-cache.ts b/apps/api/src/cache/feed-cache.ts
+index 47824f0..19e5bc4 100644
+--- a/apps/api/src/cache/feed-cache.ts
++++ b/apps/api/src/cache/feed-cache.ts
+@@ -1,6 +1,8 @@
+ import { PostPublic } from "@comunidade/shared";
+ import type { PostCategory } from "@comunidade/shared";
+ import type { Redis } from "ioredis";
++import { eq, inArray } from "drizzle-orm";
++import { posts, users } from "../db/schema.js";
+ import { z } from "zod";
+ import type { Executor } from "../db/client.js";
+ import { postsRepo } from "../repositories/posts.js";
+@@ -125,6 +127,27 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
+     }
+   }
+ 
++  // Redis não é autoridade sobre a visibilidade. Se uma invalidação falhar,
++  // uma página anterior pode reaparecer quando o Redis recuperar. Consulta
++  // apenas metadados por PK, num lote, sem ler hashes ou o conteúdo dos posts.
++  async function stillPublic(page: FeedPage): Promise<boolean> {
++    if (!page.posts.length) return true;
++    const rows = await db.select({
++      id: posts.id, status: posts.status, deletedAt: posts.deletedAt,
++      authorId: posts.authorId, authorHidden: posts.authorHidden,
++      username: users.username, authorDeleted: users.deletedAt,
++      authorPending: users.deletionRequestedAt,
++    }).from(posts).leftJoin(users, eq(users.id, posts.authorId))
++      .where(inArray(posts.id, page.posts.map((post) => post.id)));
++    const byId = new Map(rows.map((row) => [row.id, row]));
++    return page.posts.every((post, i) => {
++      const row = byId.get(post.id);
++      if (!row || row.deletedAt || row.status !== "published" || row.authorId !== page.authorIds[i]) return false;
++      const username = row.authorHidden || row.authorDeleted || row.authorPending ? null : row.username;
++      return (post.author?.username ?? null) === username;
++    });
++  }
++
+   return {
+     async list(opts) {
+       // Páginas seguintes: sempre à base de dados.
+@@ -142,7 +165,7 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
+         `${opts.category ?? "all"}:${opts.gospelCardId ?? "all"}:${opts.limit}`;
+ 
+       const cached = await readPage(key);
+-      if (cached) return { ...cached, cacheHit: true };
++      if (cached && await stillPublic(cached)) return { ...cached, cacheHit: true };
+ 
+       // Anti-stampede: pedidos concorrentes à mesma chave fazem uma só carga.
+       let running = inflight.get(key);
+@@ -157,7 +180,14 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
+         inflight.set(key, promise);
+         running = promise;
+       }
+-      return { ...(await running), cacheHit: false };
++      const page = await running;
++      // Também proteger quem se juntou a uma carga que começou antes do apagamento.
++      if (!(await stillPublic(page))) {
++        const current = await loadFromDb(opts);
++        await writePage(key, current);
++        return { ...current, cacheHit: false };
++      }
++      return { ...page, cacheHit: false };
+     },
+ 
+     async invalidate() {
+diff --git a/apps/api/src/db/schema.ts b/apps/api/src/db/schema.ts
+index 5a44d49..4dd176a 100644
+--- a/apps/api/src/db/schema.ts
++++ b/apps/api/src/db/schema.ts
+@@ -111,6 +111,8 @@ export const users = pgTable(
+       withTimezone: true,
+     }),
+     deletionPostsMode: deletionPostsModeEnum("deletion_posts_mode"),
++    // Muda em cada pedido de apagamento e sobrevive à reactivação.
++    accessEpoch: uuid("access_epoch"),
+   },
+   (t) => [
+     uniqueIndex("users_username_unique").on(t.username),
+diff --git a/apps/api/src/repositories/account-deletion.ts b/apps/api/src/repositories/account-deletion.ts
+index cd579f9..82cdb31 100644
+--- a/apps/api/src/repositories/account-deletion.ts
++++ b/apps/api/src/repositories/account-deletion.ts
+@@ -1,5 +1,7 @@
++import { randomUUID } from "node:crypto";
+ import { and, count, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+ import type { Database } from "../db/client.js";
++import { recoveryGeneration } from "../auth/recovery.js";
+ import { lockAdminRoster } from "./admin-roster.js";
+ import {
+   outbox,
+@@ -20,6 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
+ export type RequestDeletionResult =
+   | { outcome: "requested"; purgeAt: Date }
+   | { outcome: "already_pending"; purgeAt: Date }
++  | { outcome: "account_changed" }
+   | { outcome: "last_admin" }
+   | { outcome: "not_found" };
+ 
+@@ -42,12 +45,23 @@ function addDays(date: Date, days: number): Date {
+   return new Date(date.getTime() + days * DAY_MS);
+ }
+ 
++export function withinDeletionGrace(
++  requestedAt: Date | null,
++  graceDays: number,
++  now = new Date(),
++): boolean {
++  return requestedAt === null || addDays(requestedAt, graceDays) > now;
++}
++
+ export function accountDeletionRepo(db: Database) {
+   return {
+     async request(args: {
+       userId: string;
+       postsMode: DeletionPostsMode;
+       graceDays?: number;
++      // Geração verificada por Argon2 antes de adquirir o lock.
++      expectedGeneration?: string;
++      expectedAccessEpoch?: string | null;
+     }): Promise<RequestDeletionResult> {
+       const graceDays = args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS;
+ 
+@@ -55,6 +69,10 @@ export function accountDeletionRepo(db: Database) {
+         const [user] = await tx
+           .select({
+             role: users.role,
++            passwordHash: users.passwordHash,
++            recoveryCodeHash: users.recoveryCodeHash,
++            recoveryLookupBlocked: users.recoveryLookupBlocked,
++            accessEpoch: users.accessEpoch,
+             deletionRequestedAt: users.deletionRequestedAt,
+             deletedAt: users.deletedAt,
+           })
+@@ -63,6 +81,12 @@ export function accountDeletionRepo(db: Database) {
+           .for("update")
+           .limit(1);
+         if (!user || user.deletedAt) return { outcome: "not_found" as const };
++        if (
++          args.expectedGeneration !== undefined &&
++          recoveryGeneration(user) !== args.expectedGeneration
++        ) {
++          return { outcome: "account_changed" as const };
++        }
+         if (user.deletionRequestedAt) {
+           return {
+             outcome: "already_pending" as const,
+@@ -70,6 +94,9 @@ export function accountDeletionRepo(db: Database) {
+           };
+         }
+ 
++        if (args.expectedAccessEpoch !== undefined && args.expectedAccessEpoch !== user.accessEpoch)
++          return { outcome: "account_changed" as const };
++
+         if (user.role === "admin") {
+           await lockAdminRoster(tx);
+           const [others] = await tx
+@@ -93,6 +120,7 @@ export function accountDeletionRepo(db: Database) {
+           .update(users)
+           .set({
+             deletionRequestedAt: now,
++            accessEpoch: randomUUID(),
+             deletionPostsMode: args.postsMode,
+             updatedAt: now,
+           })
+@@ -138,16 +166,29 @@ export function accountDeletionRepo(db: Database) {
+       });
+     },
+ 
+-    async restore(userId: string): Promise<RestoreResult> {
++    async restore(
++      userId: string,
++      authorization?: { passwordHash: string; graceDays: number; accessEpoch: string | null },
++    ): Promise<RestoreResult> {
+       return db.transaction(async (tx) => {
+         const [row] = await tx
+-          .select({ pending: users.deletionRequestedAt })
++          .select({
++            pending: users.deletionRequestedAt,
++            accessEpoch: users.accessEpoch,
++            passwordHash: users.passwordHash,
++            deletedAt: users.deletedAt,
++          })
+           .from(users)
+           .where(eq(users.id, userId))
+           .for("update")
+           .limit(1);
+-        if (!row) return "gone" as const;
++        if (!row || row.deletedAt) return "gone" as const;
++        if (authorization && (row.passwordHash !== authorization.passwordHash || row.accessEpoch !== authorization.accessEpoch))
++          return "gone" as const;
+         if (!row.pending) return "already_active" as const;
++        if (
++          !withinDeletionGrace(row.pending, authorization?.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS)
++        ) return "gone" as const;
+ 
+         await tx
+           .update(users)
+diff --git a/apps/api/src/repositories/recovery.ts b/apps/api/src/repositories/recovery.ts
+index 151ba75..d497835 100644
+--- a/apps/api/src/repositories/recovery.ts
++++ b/apps/api/src/repositories/recovery.ts
+@@ -1,5 +1,6 @@
+ import { and, eq, isNull, lt, sql } from "drizzle-orm";
+ import { recoveryGeneration } from "../auth/recovery.js";
++import { ACCOUNT_DELETION_GRACE_DAYS, withinDeletionGrace } from "./account-deletion.js";
+ import type { Database } from "../db/client.js";
+ import {
+   pendingPasswordResets,
+@@ -15,6 +16,7 @@ export interface ConsumedSession {
+   jti: string;
+   expiresAt: Date;
+   generation?: string;
++  graceDays?: number;
+ }
+ 
+ export type ResetOutcome = "ok" | "replayed";
+@@ -32,6 +34,7 @@ async function lockRecoveryAccount(
+   return (
+     !!user &&
+     !user.deletedAt &&
++    withinDeletionGrace(user.deletionRequestedAt, session.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS) &&
+     !!session.generation &&
+     session.expiresAt > new Date() &&
+     recoveryGeneration(user) === session.generation
+@@ -145,16 +148,17 @@ export function recoveryRepo(db: Database) {
+     async applyPendingIfDue(args: {
+       userId: string;
+       expectedPasswordHash: string;
++      graceDays?: number;
+       recoveryCodeHash: string;
+       recoveryLookup: string | null;
+     }): Promise<boolean> {
+       return db.transaction(async (tx) => {
+         const [user] = await tx
+-          .select({ deletedAt: users.deletedAt })
++          .select({ deletedAt: users.deletedAt, deletionRequestedAt: users.deletionRequestedAt })
+           .from(users)
+           .where(eq(users.id, args.userId))
+           .for("update");
+-        if (!user || user.deletedAt) return false;
++        if (!user || user.deletedAt || !withinDeletionGrace(user.deletionRequestedAt, args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS)) return false;
+         const [pending] = await tx
+           .select()
+           .from(pendingPasswordResets)
+diff --git a/apps/api/src/repositories/users.ts b/apps/api/src/repositories/users.ts
+index 26d9ffa..da7796b 100644
+--- a/apps/api/src/repositories/users.ts
++++ b/apps/api/src/repositories/users.ts
+@@ -16,6 +16,7 @@ export type RotateResult =
+       familyId: string;
+       /** O token apresentado já tinha sido rotacionado, mas dentro da janela de tolerância. */
+       withinGrace: boolean;
++      accessEpoch: string | null;
+     }
+   | { status: "not_found" }
+   | { status: "reuse_detected"; familyId: string }
+@@ -23,6 +24,11 @@ export type RotateResult =
+ 
+ export function usersRepo(db: Executor) {
+   return {
++    async matchesAccessEpoch(id: string, epoch: string | null): Promise<boolean> {
++      const [row] = await db.select({ accessEpoch: users.accessEpoch }).from(users).where(eq(users.id, id)).limit(1);
++      return !!row && row.accessEpoch === epoch;
++    },
++
+     async findById(id: string): Promise<User | null> {
+       const [row] = await db
+         .select()
+@@ -188,10 +194,11 @@ export function refreshTokensRepo(db: Database) {
+       data: NewRefreshToken,
+       verifiedHash: string,
+       cancelPending = false,
+-    ): Promise<{ pendingRecoveryCancelled: boolean } | null> {
++      expectedAccessEpoch?: string | null,
++    ): Promise<{ pendingRecoveryCancelled: boolean; accessEpoch: string | null } | null> {
+       return db.transaction(async (tx) => {
+         const [user] = await tx
+-          .select({ passwordHash: users.passwordHash })
++          .select({ passwordHash: users.passwordHash, accessEpoch: users.accessEpoch })
+           .from(users)
+           .where(
+             and(
+@@ -202,7 +209,7 @@ export function refreshTokensRepo(db: Database) {
+           )
+           .for("update")
+           .limit(1);
+-        if (!user || user.passwordHash !== verifiedHash) return null;
++        if (!user || user.passwordHash !== verifiedHash || (expectedAccessEpoch !== undefined && user.accessEpoch !== expectedAccessEpoch)) return null;
+         let pendingRecoveryCancelled = false;
+         if (cancelPending) {
+           const removed = await tx
+@@ -212,7 +219,7 @@ export function refreshTokensRepo(db: Database) {
+           pendingRecoveryCancelled = removed.length > 0;
+         }
+         await tx.insert(refreshTokens).values(data);
+-        return { pendingRecoveryCancelled };
++        return { pendingRecoveryCancelled, accessEpoch: user.accessEpoch };
+       });
+     },
+ 
+@@ -245,7 +252,7 @@ export function refreshTokensRepo(db: Database) {
+         if (!candidate) return { status: "not_found" as const };
+         // Lock da conta ANTES do token: serializa com alteração/recuperação da password.
+         const [activeUser] = await tx
+-          .select({ id: users.id })
++          .select({ id: users.id, accessEpoch: users.accessEpoch })
+           .from(users)
+           .where(
+             and(
+@@ -302,6 +309,7 @@ export function refreshTokensRepo(db: Database) {
+                 userId: row.userId,
+                 familyId: row.familyId,
+                 withinGrace: true,
++                accessEpoch: activeUser.accessEpoch,
+               };
+             }
+           }
+@@ -343,6 +351,7 @@ export function refreshTokensRepo(db: Database) {
+           userId: row.userId,
+           familyId: row.familyId,
+           withinGrace: false,
++          accessEpoch: activeUser.accessEpoch,
+         };
+       });
+     },
+diff --git a/apps/api/src/routes/account.ts b/apps/api/src/routes/account.ts
+index bf6a27c..2bbd370 100644
+--- a/apps/api/src/routes/account.ts
++++ b/apps/api/src/routes/account.ts
+@@ -13,6 +13,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
+ import type { JwtService } from "../auth/jwt.js";
+ import { requireAuth } from "../auth/middleware.js";
+ import type { PasswordService } from "../auth/password.js";
++import { createRecoveryService, recoveryGeneration } from "../auth/recovery.js";
+ import type { RateLimiters } from "../auth/rate-limit.js";
+ import type { FeedCache } from "../cache/feed-cache.js";
+ import { isUniqueViolation } from "../errors.js";
+@@ -38,11 +39,12 @@ export async function accountRoutes(
+   const f = app.withTypeProvider<ZodTypeProvider>();
+   const users = usersRepo(db);
+   const deletion = accountDeletionRepo(db);
++  const recovery = createRecoveryService(password);
+ 
+   f.patch(
+     "/users/me/password",
+     {
+-      preHandler: requireAuth(jwt),
++      preHandler: requireAuth(jwt, db),
+       schema: {
+         body: ChangePasswordRequest,
+         response: {
+@@ -96,7 +98,7 @@ export async function accountRoutes(
+   f.patch(
+     "/users/me/username",
+     {
+-      preHandler: requireAuth(jwt),
++      preHandler: requireAuth(jwt, db),
+       schema: {
+         body: ChangeUsernameRequest,
+         response: {
+@@ -159,12 +161,13 @@ export async function accountRoutes(
+   f.post(
+     "/users/me/deletion",
+     {
+-      preHandler: requireAuth(jwt),
++      preHandler: requireAuth(jwt, db, { deletionReplay: true }),
+       schema: {
+         body: DeleteAccountRequest,
+         response: {
+           200: DeleteAccountResponse,
+           401: ErrorResponse,
++          403: ErrorResponse,
+           409: ErrorResponse,
+           429: ErrorResponse,
+         },
+@@ -181,17 +184,25 @@ export async function accountRoutes(
+           .header("Retry-After", String(rl.retryAfter ?? 60))
+           .send({ error: "rate_limited" });
+       }
+-      const ok = await password.verifyPassword(
+-        user.passwordHash,
+-        request.body.password,
+-      );
+-      if (!ok) return reply.code(401).send({ error: "invalid_credentials" });
+-      await limiters.loginSucceeded(request.clientIp, user.username);
++      // Só a repetição idempotente com credencial válida é admitida quando pendente.
++      if (!user.deletionRequestedAt && (request.user!.accessEpoch ?? null) !== user.accessEpoch)
++        return reply.code(401).send({ error: "invalid_token" });
++      // Ambos os métodos partilham os limites IP/conta; não alternar baldes.
++      const body = request.body;
++      const ok = "password" in body
++        ? await password.verifyPassword(user.passwordHash, body.password)
++        : await recovery.verifyCode(
++            user.recoveryCodeHash ?? await password.getSentinelHash(),
++            body.code,
++          ) && !!user.recoveryCodeHash;
++      if (!ok) return reply.code("password" in body && body.confirmation === undefined ? 401 : 403).send({ error: "invalid_credentials" });
+ 
+       const result = await deletion.request({
+         userId: user.id,
+         postsMode: request.body.postsMode,
+         graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
++        expectedGeneration: recoveryGeneration(user),
++        expectedAccessEpoch: request.user!.accessEpoch ?? null,
+       });
+       if (result.outcome === "not_found") {
+         return reply.code(401).send({ error: "invalid_token" });
+@@ -199,7 +210,13 @@ export async function accountRoutes(
+       if (result.outcome === "last_admin") {
+         return reply.code(409).send({ error: "last_admin" });
+       }
+-      return reply.code(200).send({
++      if (result.outcome === "account_changed") {
++        return reply.code(409).send({ error: "account_changed" });
++      }
++      await limiters.loginSucceeded(request.clientIp, user.username);
++      // Também repetir a invalidação se o pedido já estava pendente.
++      await feedCache.invalidate();
++      return reply.header("Cache-Control", "no-store").code(200).send({
+         status: "pending_deletion" as const,
+         purgeAt: result.purgeAt.toISOString(),
+       });
+diff --git a/apps/api/src/routes/admin.ts b/apps/api/src/routes/admin.ts
+index c96c27e..d333e75 100644
+--- a/apps/api/src/routes/admin.ts
++++ b/apps/api/src/routes/admin.ts
+@@ -84,7 +84,7 @@ export async function adminRoutes(
+   { db, jwt, limiters, feedCache }: AdminRoutesOptions,
+ ): Promise<void> {
+   const f = app.withTypeProvider<ZodTypeProvider>();
+-  const adminPre = [requireAuth(jwt), requireAdmin(db)];
++  const adminPre = [requireAuth(jwt, db), requireAdmin(db)];
+ 
+   // Prova de autorização sem devolver conteúdo de moderação.
+   f.get(
+diff --git a/apps/api/src/routes/auth.ts b/apps/api/src/routes/auth.ts
+index 5a9b6e9..11c554f 100644
+--- a/apps/api/src/routes/auth.ts
++++ b/apps/api/src/routes/auth.ts
+@@ -32,8 +32,9 @@ import {
+   type RecoveryService,
+ } from "../auth/recovery.js";
+ import type { Database } from "../db/client.js";
++import type { FeedCache } from "../cache/feed-cache.js";
+ import type { Env } from "../env.js";
+-import { accountDeletionRepo } from "../repositories/account-deletion.js";
++import { accountDeletionRepo, withinDeletionGrace } from "../repositories/account-deletion.js";
+ import { recoveryRepo } from "../repositories/recovery.js";
+ import { refreshTokensRepo, usersRepo } from "../repositories/users.js";
+ 
+@@ -44,6 +45,7 @@ export interface AuthRoutesOptions {
+   recovery: RecoveryService;
+   jwt: JwtService;
+   limiters: RateLimiters;
++  feedCache: FeedCache;
+ }
+ 
+ const RECOVERY_WARNING =
+@@ -54,7 +56,7 @@ export async function authRoutes(
+   opts: AuthRoutesOptions,
+ ): Promise<void> {
+   const f = app.withTypeProvider<ZodTypeProvider>();
+-  const { env, db, password, recovery, jwt, limiters } = opts;
++  const { env, db, password, recovery, jwt, limiters, feedCache } = opts;
+   const users = usersRepo(db);
+   const tokens = refreshTokensRepo(db);
+   const resets = recoveryRepo(db);
+@@ -124,12 +126,15 @@ export async function authRoutes(
+           expiresAt: new Date(Date.now() + refreshTtlMs),
+         },
+         user.passwordHash,
++        false,
++        user.accessEpoch,
+       );
+       if (!issued) return reply.code(409).send({ error: "account_changed" });
+ 
+       const accessToken = await jwt.signAccessToken({
+         sub: user.id,
+         role: user.role,
++        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
+       });
+ 
+       const response: RegisterResponse = {
+@@ -171,7 +176,7 @@ export async function authRoutes(
+             body.password,
+           );
+ 
+-      if (!user || (!currentOk && !pendingOk)) {
++      if (!user || (!currentOk && !pendingOk) || !withinDeletionGrace(user.deletionRequestedAt, env.ACCOUNT_DELETION_GRACE_DAYS)) {
+         return reply.code(401).send({ error: "invalid_credentials" });
+       }
+ 
+@@ -189,6 +194,7 @@ export async function authRoutes(
+         const applied = await resets.applyPendingIfDue({
+           userId: user.id,
+           expectedPasswordHash: pending.passwordHash,
++          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+           recoveryCodeHash: await recovery.hashCode(code.canonical),
+           recoveryLookup: recoveryLookup(
+             code.canonical,
+@@ -201,25 +207,28 @@ export async function authRoutes(
+         newRecoveryCode = code.formatted;
+       }
+ 
+-      // Conta em apagamento: a palavra-passe está validada, por isso este login reactiva-a.
++      const verifiedHash = currentOk ? user.passwordHash : pending?.passwordHash;
++      if (!verifiedHash)
++        return reply.code(401).send({ error: "invalid_credentials" });
++      // Revalidar a credencial e o prazo depois do lock, não só antes de restaurar.
+       let accountRestored = false;
+       if (user.deletionRequestedAt) {
+-        const restored = await deletion.restore(user.id);
++        const restored = await deletion.restore(user.id, {
++          passwordHash: verifiedHash,
++          accessEpoch: user.accessEpoch,
++          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
++        });
+         if (restored === "gone") {
+           return reply.code(401).send({ error: "invalid_credentials" });
+         }
+         accountRestored = restored === "restored";
++        if (accountRestored) await feedCache.invalidate();
+       }
+ 
+       await limiters.loginSucceeded(request.clientIp, body.username);
+ 
+       const familyId = uuidv7();
+       const refreshToken = generateRefreshToken();
+-      const verifiedHash = currentOk
+-        ? user.passwordHash
+-        : pending?.passwordHash;
+-      if (!verifiedHash)
+-        return reply.code(401).send({ error: "invalid_credentials" });
+       const issued = await tokens.createForLogin(
+         {
+           userId: user.id,
+@@ -229,6 +238,7 @@ export async function authRoutes(
+         },
+         verifiedHash,
+         currentOk,
++        user.accessEpoch,
+       );
+       if (!issued)
+         return reply.code(401).send({ error: "invalid_credentials" });
+@@ -238,6 +248,7 @@ export async function authRoutes(
+       const accessToken = await jwt.signAccessToken({
+         sub: user.id,
+         role: user.role,
++        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
+       });
+ 
+       const response: LoginResponse = {
+@@ -300,6 +311,7 @@ export async function authRoutes(
+       const accessToken = await jwt.signAccessToken({
+         sub: user.id,
+         role: user.role,
++        ...(result.accessEpoch ? { accessEpoch: result.accessEpoch } : {}),
+       });
+ 
+       const response: RefreshResponse = {
+@@ -320,7 +332,7 @@ export async function authRoutes(
+     },
+   );
+ 
+-  const authPre = requireAuth(jwt);
++  const authPre = requireAuth(jwt, db);
+ 
+   f.get(
+     "/auth/me",
+@@ -403,6 +415,7 @@ export async function authRoutes(
+       let current = await users.findById(user.id);
+       if (
+         !current ||
++        !withinDeletionGrace(current.deletionRequestedAt, env.ACCOUNT_DELETION_GRACE_DAYS) ||
+         recoveryGeneration(current) !== recoveryGeneration(user) ||
+         (lookupOnly &&
+           (current.recoveryLookup !== lookup || current.recoveryLookupBlocked))
+@@ -424,6 +437,8 @@ export async function authRoutes(
+             const blocked = await users.findById(user.id);
+             if (
+               !blocked ||
++              !withinDeletionGrace(blocked.deletionRequestedAt, env.ACCOUNT_DELETION_GRACE_DAYS) ||
++              blocked.accessEpoch !== user.accessEpoch ||
+               blocked.passwordHash !== user.passwordHash ||
+               blocked.recoveryCodeHash !== user.recoveryCodeHash ||
+               !blocked.recoveryLookupBlocked
+@@ -465,6 +480,7 @@ export async function authRoutes(
+       if (
+         !user ||
+         !session.generation ||
++        !withinDeletionGrace(user.deletionRequestedAt, env.ACCOUNT_DELETION_GRACE_DAYS) ||
+         recoveryGeneration(user) !== session.generation
+       )
+         return reply.code(401).send({ error: "invalid_recovery_session" });
+@@ -483,6 +499,7 @@ export async function authRoutes(
+         jti: session.jti,
+         expiresAt: session.expiresAt,
+         generation: session.generation,
++        graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+       };
+ 
+       if (session.method === "code") {
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index fc8b77f..2dbd60f 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -80,8 +80,8 @@ export async function postsRoutes(
+   const users = usersRepo(db);
+   const deps = { db };
+   // `preValidation`: sem sessão válida o pedido é recusado (401) antes de se olhar para o corpo.
+-  const authPre = requireAuth(jwt);
+-  const maybeAuth = optionalAuth(jwt);
++  const authPre = requireAuth(jwt, db);
++  const maybeAuth = optionalAuth(jwt, db);
+ 
+   f.get(
+     "/posts",
+diff --git a/apps/api/src/routes/sync.ts b/apps/api/src/routes/sync.ts
+index ebb2464..673b373 100644
+--- a/apps/api/src/routes/sync.ts
++++ b/apps/api/src/routes/sync.ts
+@@ -115,7 +115,7 @@ export async function syncRoutes(
+   { env, db, jwt, limiters, feedCache, cardsCache }: SyncRoutesOptions,
+ ): Promise<void> {
+   const f = app.withTypeProvider<ZodTypeProvider>();
+-  const authPre = requireAuth(jwt);
++  const authPre = requireAuth(jwt, db);
+   const deps = { db };
+ 
+   function checkOpLimit(
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index f0d5ae3..c04a0c5 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -208,14 +208,6 @@ export async function buildServer({
+   });
+ 
+   if (dbBundle) {
+-    await app.register(authRoutes, {
+-      env,
+-      db: dbBundle.db,
+-      password,
+-      recovery,
+-      jwt,
+-      limiters,
+-    });
+     const cardsCache = createCardsCache({
+       redis,
+       cards: cardsRepo(dbBundle.db),
+@@ -227,6 +219,15 @@ export async function buildServer({
+       logger: app.log,
+       ttlSeconds: env.FEED_CACHE_TTL_S,
+     });
++    await app.register(authRoutes, {
++      env,
++      db: dbBundle.db,
++      password,
++      recovery,
++      jwt,
++      limiters,
++      feedCache,
++    });
+     await app.register(accountRoutes, {
+       env,
+       db: dbBundle.db,
+@@ -267,6 +268,14 @@ export async function buildServer({
+           log: app.log,
+           intervalMs: env.OUTBOX_WORKER_INTERVAL_MS,
+           batchSize: env.OUTBOX_WORKER_BATCH_SIZE,
++          handlers: {
++            "user.deletion_requested": async () => {
++              if (!(await feedCache.invalidate())) throw new Error("feed_cache_invalidation_failed");
++            },
++            "user.deletion_cancelled": async () => {
++              if (!(await feedCache.invalidate())) throw new Error("feed_cache_invalidation_failed");
++            },
++          },
+         });
+       });
+       app.addHook("onClose", async () => {
+diff --git a/apps/api/test/cache/feed-cache.test.ts b/apps/api/test/cache/feed-cache.test.ts
+index b60a945..9697610 100644
+--- a/apps/api/test/cache/feed-cache.test.ts
++++ b/apps/api/test/cache/feed-cache.test.ts
+@@ -1,5 +1,6 @@
+ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+ import { createFeedCache } from "../../src/cache/feed-cache.js";
++import { accountDeletionRepo } from "../../src/repositories/account-deletion.js";
+ import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
+ import { makePost, makeUser } from "../helpers/factories.js";
+ 
+@@ -228,3 +229,23 @@ describe("feed-cache", () => {
+     expect(page.posts.map((p) => p.title)).toEqual(["visível"]);
+   });
+ });
++
++for (const postsMode of ["anonymize", "delete"] as const) {
++  it(`E12.A.3b: cache antiga após falha de invalidação (${postsMode}) não expõe a conta`, async () => {
++    const redis = new FakeRedis();
++    const cache = await build(redis);
++    const author = await makeUser({ username: "autor-apagamento" });
++    const post = await makePost(author.id);
++    expect((await cache.list(first)).posts[0]?.author?.username).toBe(author.username);
++    expect((await cache.list(first)).cacheHit).toBe(true);
++    await accountDeletionRepo(await getTestDb()).request({ userId: author.id, postsMode });
++    redis.failWith = new Error("Redis indisponível");
++    expect(await cache.invalidate()).toBe(false);
++    redis.failWith = null;
++    const page = await cache.list(first);
++    expect(page.cacheHit).toBe(false);
++    if (postsMode === "delete") expect(page.posts).toHaveLength(0);
++    else expect(page.posts).toEqual([expect.objectContaining({ id: post.id, author: null })]);
++    expect(JSON.stringify(page.posts)).not.toContain(author.username);
++  });
++}
+diff --git a/apps/api/test/middleware/auth.test.ts b/apps/api/test/middleware/auth.test.ts
+index 81b9cbd..f2bec3c 100644
+--- a/apps/api/test/middleware/auth.test.ts
++++ b/apps/api/test/middleware/auth.test.ts
+@@ -23,14 +23,14 @@ describe("middleware requireAuth + requireAdmin", () => {
+     app = Fastify();
+     app.get(
+       "/protected",
+-      { preHandler: requireAuth(jwt) },
++      { preHandler: requireAuth(jwt, db) },
+       async (req: FastifyRequest) => ({
+         userId: req.user!.id,
+       }),
+     );
+     app.get(
+       "/admin",
+-      { preHandler: [requireAuth(jwt), requireAdmin(db)] },
++      { preHandler: [requireAuth(jwt, db), requireAdmin(db)] },
+       async () => ({
+         ok: true,
+       }),
+diff --git a/apps/api/test/repositories/account-access-epoch-migration.test.ts b/apps/api/test/repositories/account-access-epoch-migration.test.ts
+new file mode 100644
+index 0000000..d4d3082
+--- /dev/null
++++ b/apps/api/test/repositories/account-access-epoch-migration.test.ts
+@@ -0,0 +1,24 @@
++import { readFile } from "node:fs/promises";
++import { sql } from "drizzle-orm";
++import { afterAll, expect, it } from "vitest";
++import { closeTestDb, getTestDb } from "../helpers/db.js";
++
++afterAll(async () => {
++  await closeTestDb();
++});
++
++it("E12.A.3b: migration conserva contas activas e invalida gerações de contas pendentes", async () => {
++  const migration = await readFile(new URL("../../drizzle/0010_account_access_epoch.sql", import.meta.url), "utf8");
++  await (await getTestDb()).transaction(async (tx) => {
++    await tx.execute(sql`CREATE TEMP TABLE users (id integer PRIMARY KEY, password_hash text, deletion_requested_at timestamptz) ON COMMIT DROP`);
++    await tx.execute(sql`INSERT INTO users VALUES (1, 'hash-a', NULL), (2, 'hash-b', now()), (3, 'hash-c', now())`);
++    for (const statement of migration.split("--> statement-breakpoint")) await tx.execute(sql.raw(statement));
++    const result = await tx.execute<{ id: number; password_hash: string; access_epoch: string | null }>(sql`SELECT id, password_hash, access_epoch FROM users ORDER BY id`);
++    expect(result.rows).toEqual([
++      { id: 1, password_hash: "hash-a", access_epoch: null },
++      { id: 2, password_hash: "hash-b", access_epoch: expect.stringMatching(/^[a-f0-9-]{36}$/) },
++      { id: 3, password_hash: "hash-c", access_epoch: expect.stringMatching(/^[a-f0-9-]{36}$/) },
++    ]);
++    expect(result.rows[1]?.access_epoch).not.toBe(result.rows[2]?.access_epoch);
++  });
++});
+diff --git a/apps/api/test/repositories/account-deletion.test.ts b/apps/api/test/repositories/account-deletion.test.ts
+index b48d44f..efa8174 100644
+--- a/apps/api/test/repositories/account-deletion.test.ts
++++ b/apps/api/test/repositories/account-deletion.test.ts
+@@ -233,8 +233,8 @@ describe("accountDeletionRepo.restore", () => {
+     const user = await makeUser();
+     const repo = accountDeletionRepo(db);
+     await repo.request({ userId: user.id, postsMode: "anonymize" });
+-    await ageDeletion(user.id, 31);
+-    await repo.restore(user.id);
++    await ageDeletion(user.id, 29);
++    expect(await repo.restore(user.id)).toBe("restored");
+     const summary = await repo.purgeDue();
+     expect(summary.accounts).toBe(0);
+     expect(await userRow(user.id)).toBeDefined();
+diff --git a/apps/api/test/repositories/session-locks.test.ts b/apps/api/test/repositories/session-locks.test.ts
+index a4ee7b3..dc8888e 100644
+--- a/apps/api/test/repositories/session-locks.test.ts
++++ b/apps/api/test/repositories/session-locks.test.ts
+@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
+ import { createDb, type DbTransaction } from "../../src/db/client.js";
+ import { refreshTokens, users } from "../../src/db/schema.js";
+ import { recoveryGeneration } from "../../src/auth/recovery.js";
++import { accountDeletionRepo } from "../../src/repositories/account-deletion.js";
+ import { recoveryRepo } from "../../src/repositories/recovery.js";
+ import { refreshTokensRepo } from "../../src/repositories/users.js";
+ import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
+@@ -190,3 +191,35 @@ it("E12.A.1c: uma sessão que esperou pelo lock revalida a geração dentro da t
+     await Promise.all([holder.pool.end(), waiter.pool.end()]);
+   }
+ }, 35_000);
++
++for (const field of ["passwordHash", "recoveryCodeHash"] as const) {
++  it(`E12.A.3b: apagamento revalida ${field} após esperar pelo lock`, async () => {
++    assertTestDatabase();
++    const user = await makeUser();
++    const holder = createDb(TEST_DATABASE_URL, { poolMax: 1, applicationName: "deletion-holder" });
++    const waiter = createDb(TEST_DATABASE_URL, { poolMax: 1, applicationName: "deletion-waiter" });
++    let pending: ReturnType<ReturnType<typeof accountDeletionRepo>["request"]> | undefined;
++    try {
++      for (const connection of [holder, waiter]) {
++        await connection.pool.query("SET statement_timeout = '12s'");
++        await connection.pool.query("SET lock_timeout = '10s'");
++      }
++      const holderPid = (await holder.pool.query<{pid: number}>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
++      const waiterPid = (await waiter.pool.query<{pid: number}>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
++      await holder.db.transaction(async (tx) => {
++        await tx.select({id: users.id}).from(users).where(eq(users.id, user.id)).for("update");
++        pending = accountDeletionRepo(waiter.db).request({ userId: user.id, postsMode: "delete", expectedGeneration: recoveryGeneration(user) });
++        void pending.catch(() => undefined);
++        await waitBlocked(tx, waiterPid, holderPid);
++        await tx.update(users).set({[field]: "hash-substituido"}).where(eq(users.id, user.id));
++      });
++      expect(await pending).toEqual({outcome: "account_changed"});
++      const [current] = await (await getTestDb()).select().from(users).where(eq(users.id, user.id));
++      expect(current?.deletionRequestedAt).toBeNull();
++      expect(current?.[field]).toBe("hash-substituido");
++    } finally {
++      if (pending) await Promise.allSettled([pending]);
++      await Promise.all([holder.pool.end(), waiter.pool.end()]);
++    }
++  }, 35_000);
++}
+diff --git a/apps/api/test/routes/account.deletion.test.ts b/apps/api/test/routes/account.deletion.test.ts
+index bb34b32..537810c 100644
+--- a/apps/api/test/routes/account.deletion.test.ts
++++ b/apps/api/test/routes/account.deletion.test.ts
+@@ -1,4 +1,6 @@
+ import { eq } from "drizzle-orm";
++import { Redis } from "ioredis";
++import { DELETE_ACCOUNT_CONFIRMATION } from "@comunidade/shared";
+ import request from "supertest";
+ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+ import { posts, users } from "../../src/db/schema.js";
+@@ -50,6 +52,11 @@ describe("POST /users/me/deletion", () => {
+   });
+   beforeEach(async () => {
+     await truncateAll();
++    if (env.REDIS_URL) {
++      const redis = new Redis(env.REDIS_URL);
++      try { await redis.incr("cc:v1:feed:version"); }
++      finally { await redis.quit(); }
++    }
+   });
+ 
+   it("sem token → 401", async () => {
+@@ -205,4 +212,136 @@ describe("POST /users/me/deletion", () => {
+     const [row] = await db.select().from(users).where(eq(users.id, user.id));
+     expect(row?.deletionRequestedAt).toBeInstanceOf(Date);
+   });
++
++  it("E12.A.3b: código exige confirmação escrita e rejeita credenciais ambíguas", async () => {
++    const { user, plainPassword, recoveryCode } = await makeUserWithPassword();
++    const { accessToken } = await loginOk(app, user.username, plainPassword);
++    const body = { code: recoveryCode, postsMode: "delete" };
++    for (const invalid of [body, { ...body, confirmation: "errada" }, { ...body, confirmation: DELETE_ACCOUNT_CONFIRMATION, password: plainPassword }]) {
++      expect((await requestDeletion(app, accessToken, invalid)).status).toBe(400);
++    }
++    const [row] = await (await getTestDb()).select().from(users).where(eq(users.id, user.id));
++    expect(row?.deletionRequestedAt).toBeNull();
++  });
++
++  it("E12.A.3b: código de outra conta, inválido ou substituído não autoriza apagamento", async () => {
++    const a = await makeUserWithPassword();
++    const b = await makeUserWithPassword();
++    const { accessToken } = await loginOk(app, a.user.username, a.plainPassword);
++    const body = { postsMode: "delete", confirmation: DELETE_ACCOUNT_CONFIRMATION };
++    const db = await getTestDb();
++    const c = await makeUserWithPassword();
++    expect((await requestDeletion(app, accessToken, { ...body, code: b.recoveryCode })).status).toBe(403);
++    // Rotação persistida para um terceiro código, sem reutilizar o código de B.
++    await db.update(users).set({ recoveryCodeHash: c.user.recoveryCodeHash }).where(eq(users.id, a.user.id));
++    for (const code of [a.recoveryCode, b.recoveryCode, "INVALIDO"]) {
++      const res = await requestDeletion(app, accessToken, { ...body, code });
++      expect(res.status).toBe(403);
++      expect(res.body.error).toBe("invalid_credentials");
++    }
++    const [row] = await db.select().from(users).where(eq(users.id, a.user.id));
++    expect(row?.deletionRequestedAt).toBeNull();
++  });
++
++  for (const postsMode of ["anonymize", "delete"] as const) {
++    it(`E12.A.3b: código válido (${postsMode}), invalida cache, revoga e reactiva`, async () => {
++      const { user, plainPassword, recoveryCode } = await makeUserWithPassword();
++      const post = await makePost(user.id);
++      const session = await loginOk(app, user.username, plainPassword);
++      const feed = () => request(app.server).get("/posts?filter=recent&limit=20");
++      const before = await feed();
++      expect(before.status).toBe(200);
++      expect(before.body.posts).toEqual(expect.arrayContaining([expect.objectContaining({ id: post.id, author: { username: user.username } })]));
++      const res = await requestDeletion(app, session.accessToken, {
++        code: recoveryCode.toLowerCase().replace(/-/g, " "), postsMode, confirmation: DELETE_ACCOUNT_CONFIRMATION,
++      });
++      expect(res.status).toBe(200);
++      expect(res.headers["cache-control"]).toBe("no-store");
++      expect(res.body.status).toBe("pending_deletion");
++      const after = await feed();
++      expect(after.status).toBe(200);
++      if (postsMode === "anonymize") {
++        expect(after.body.posts).toEqual(expect.arrayContaining([expect.objectContaining({ id: post.id, author: null })]));
++      } else {
++        expect(after.body.posts).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: post.id })]));
++      }
++      expect((await request(app.server).post("/auth/refresh").send({ refreshToken: session.refreshToken })).status).toBe(401);
++      expect((await request(app.server).get("/auth/me").set("Authorization", `Bearer ${session.accessToken}`)).status).toBe(401);
++      const repeat = await requestDeletion(app, session.accessToken, {
++        code: recoveryCode, postsMode: postsMode === "delete" ? "anonymize" : "delete", confirmation: DELETE_ACCOUNT_CONFIRMATION,
++      });
++      expect(repeat.status).toBe(200);
++      expect(repeat.body.purgeAt).toBe(res.body.purgeAt);
++      const [row] = await (await getTestDb()).select().from(users).where(eq(users.id, user.id));
++      expect(row?.deletionPostsMode).toBe(postsMode);
++      const restored = await loginOk(app, user.username, plainPassword);
++      expect(restored.accountRestored).toBe(true);
++      const me = (token: string) => request(app.server).get("/auth/me").set("Authorization", `Bearer ${token}`);
++      expect((await me(session.accessToken)).status).toBe(401);
++      expect((await me(restored.accessToken)).status).toBe(200);
++      expect((await request(app.server).get("/posts?filter=recent").set("Authorization", `Bearer ${session.accessToken}`)).status).toBe(401);
++      expect((await requestDeletion(app, session.accessToken, { code: recoveryCode, postsMode, confirmation: DELETE_ACCOUNT_CONFIRMATION })).status).toBe(401);
++      const refreshed = await request(app.server).post("/auth/refresh").send({ refreshToken: restored.refreshToken });
++      expect(refreshed.status).toBe(200);
++      expect((await me(refreshed.body.accessToken)).status).toBe(200);
++      expect((await feed()).body.posts).toEqual(expect.arrayContaining([expect.objectContaining({ id: post.id, author: { username: user.username } })]));
++    });
++  }
++
++  it("E12.A.3b: código não permite apagar o último administrador", async () => {
++    const { user, plainPassword, recoveryCode } = await makeUserWithPassword({ role: "admin" });
++    const { accessToken } = await loginOk(app, user.username, plainPassword);
++    const res = await requestDeletion(app, accessToken, { code: recoveryCode, confirmation: DELETE_ACCOUNT_CONFIRMATION, postsMode: "delete" });
++    expect(res.status).toBe(409);
++    expect(res.body.error).toBe("last_admin");
++  });
++
++  it("E12.A.3b: prazo expirado não reactiva antes da purga física", async () => {
++    const { user, plainPassword, recoveryCode } = await makeUserWithPassword();
++    const { accessToken } = await loginOk(app, user.username, plainPassword);
++    expect((await requestDeletion(app, accessToken, { code: recoveryCode, confirmation: DELETE_ACCOUNT_CONFIRMATION, postsMode: "delete" })).status).toBe(200);
++    const db = await getTestDb();
++    await db.update(users).set({ deletionRequestedAt: new Date(Date.now() - (env.ACCOUNT_DELETION_GRACE_DAYS + 1) * 86_400_000) }).where(eq(users.id, user.id));
++    const res = await request(app.server).post("/auth/login").send({ username: user.username, password: plainPassword });
++    expect(res.status).toBe(401);
++    expect((await request(app.server).post("/auth/recover/verify").send({ username: user.username, mode: "code", code: recoveryCode })).status).toBe(401);
++    const [row] = await db.select().from(users).where(eq(users.id, user.id));
++    expect(row?.deletionRequestedAt).toBeInstanceOf(Date);
++  });
++
++  it("E12.A.3b: sessão de recuperação anterior ao apagamento não sobrevive à reactivação", async () => {
++    const { user, plainPassword, recoveryCode } = await makeUserWithPassword();
++    const session = await loginOk(app, user.username, plainPassword);
++    const verify = () => request(app.server).post("/auth/recover/verify").send({ username: user.username, mode: "code", code: recoveryCode });
++    const before = await verify();
++    expect(before.status).toBe(200);
++    expect((await requestDeletion(app, session.accessToken, { code: recoveryCode, postsMode: "delete", confirmation: DELETE_ACCOUNT_CONFIRMATION })).status).toBe(200);
++    const reset = (recoverySession: string) => request(app.server).post("/auth/recover/reset").send({ recoverySession, newPassword: "Cavalo-azul-bateria-77", newPasswordConfirmation: "Cavalo-azul-bateria-77" });
++    expect((await reset(before.body.recoverySession)).status).toBe(401);
++    expect((await loginOk(app, user.username, plainPassword)).accountRestored).toBe(true);
++    expect((await reset(before.body.recoverySession)).status).toBe(401);
++    const fresh = await verify();
++    expect(fresh.status).toBe(200);
++    expect((await reset(fresh.body.recoverySession)).status).toBe(200);
++  });
++
++  it("E12.A.3b: alternar código e palavra-passe não contorna o limite", async () => {
++    const { user, plainPassword, recoveryCode } = await makeUserWithPassword({ username: `limite-${crypto.randomUUID().slice(0, 12)}` });
++    const limited = await buildServer({ env: { ...env, RATE_LIMIT_LOGIN_MAX: 2, RATE_LIMIT_LOGIN_ACCOUNT_MAX: 2, RATE_LIMIT_LOGIN_IP_MAX: 100 } });
++    try {
++      await limited.ready();
++      const { accessToken } = await loginOk(limited, user.username, plainPassword);
++      const body = { postsMode: "delete", confirmation: DELETE_ACCOUNT_CONFIRMATION };
++      expect((await requestDeletion(limited, accessToken, { ...body, code: "INVALIDO" })).status).toBe(403);
++      expect((await requestDeletion(limited, accessToken, { ...body, password: "errada-errada" })).status).toBe(403);
++      const denied = await requestDeletion(limited, accessToken, { ...body, code: recoveryCode });
++      expect(denied.status).toBe(429);
++      expect(denied.headers["retry-after"]).toBeDefined();
++      const [row] = await (await getTestDb()).select().from(users).where(eq(users.id, user.id));
++      expect(row?.deletionRequestedAt).toBeNull();
++    } finally {
++      await limited.close();
++    }
++  });
++
+ });
+diff --git a/apps/web/e2e/account-deletion.spec.ts b/apps/web/e2e/account-deletion.spec.ts
+new file mode 100644
+index 0000000..f2a12b7
+--- /dev/null
++++ b/apps/web/e2e/account-deletion.spec.ts
+@@ -0,0 +1,182 @@
++import { expect, test, type Page } from "@playwright/test";
++import { createTestUser } from "./helpers";
++import { openProfile, signIn } from "./session-helpers";
++import { E2E_API_URL } from "./environment";
++
++const phrase = "QUERO APAGAR A MINHA CONTA";
++test.use({ baseURL: "http://localhost:4173", serviceWorkers: "block" });
++test.describe.configure({ timeout: 120_000 });
++
++async function openDeletion(page: Page) {
++  await openProfile(page);
++  await page.getByRole("button", { name: "Apagar conta", exact: true }).click();
++  const dialog = page.getByRole("dialog", { name: "Apagar conta", exact: true });
++  await dialog.getByRole("radio", { name: /Apagar as minhas partilhas/ }).check();
++  await dialog.getByRole("button", { name: "Continuar" }).click();
++  return dialog;
++}
++
++test("E12.A.3b: confirmação por código, pedido exclusivamente online e reactivação", async ({ page, context, request }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  await openProfile(page);
++  await context.setOffline(true);
++  await expect(page.getByRole("button", {name: "Apagar conta", exact: true})).toBeDisabled();
++  await context.setOffline(false);
++  const oldAccess = await page.evaluate(() => localStorage.getItem("cc:access"));
++  expect(oldAccess).toBeTruthy();
++  const dialog = await openDeletion(page);
++  const submit = dialog.getByRole("button", {name: "Solicitar apagamento"});
++  await dialog.getByLabel("Código de recuperação", {exact: true}).fill(user.recoveryCode);
++  await expect(submit).toBeDisabled();
++  await dialog.getByLabel("Frase de confirmação").fill(phrase);
++  await dialog.getByLabel("Código de recuperação", {exact: true}).fill("INVALIDO");
++  await submit.click();
++  await expect(dialog.getByRole("alert")).toContainText("incorrecta");
++  await dialog.getByLabel("Código de recuperação", {exact: true}).fill(user.recoveryCode);
++  await submit.click();
++  await expect(page).toHaveURL(/\/login/);
++  await expect(page.getByRole("heading", {name: "Pedido de apagamento recebido"})).toBeVisible();
++  await expect(page.locator("time[datetime]")).toHaveCount(1);
++  expect(await page.evaluate(() => ["cc:access", "cc:refresh", "cc:user"].map(key => localStorage.getItem(key)))).toEqual([null, null, null]);
++  expect((await request.get(`${E2E_API_URL}/auth/me`, {headers: {Authorization: `Bearer ${oldAccess}`}})).status()).toBe(401);
++  await page.getByRole("button", {name: "Voltar ao início de sessão"}).click();
++  await signIn(page, user);
++  await openProfile(page);
++  await expect(page.getByRole("heading", {name: "Perfil", exact: true})).toBeVisible();
++  expect((await request.get(`${E2E_API_URL}/auth/me`, { headers: {Authorization: `Bearer ${oldAccess}`} })).status()).toBe(401);
++});
++
++test("E12.A.3b: resposta perdida depois da aceitação não repete nem confirma o pedido", async ({ page, request }) => {
++  const user = await createTestUser();
++  await signIn(page, user);
++  const dialog = await openDeletion(page);
++  await dialog.getByLabel("Frase de confirmação").fill(phrase);
++  await dialog.getByRole("radio", {name: "Usar palavra-passe actual"}).check();
++  await dialog.getByLabel("Palavra-passe actual", {exact: true}).fill(user.password);
++  let calls = 0;
++  let status = 0;
++  await page.route("**/users/me/deletion", async route => {
++    if (route.request().method() !== "POST") return route.continue();
++    calls++;
++    const response = await route.fetch();
++    status = response.status();
++    await route.abort("failed");
++  });
++  const submit = dialog.getByRole("button", {name: "Solicitar apagamento"});
++  await submit.click();
++  await expect(dialog.getByRole("alert")).toContainText("O servidor pode ter recebido o pedido");
++  expect(status).toBe(200);
++  expect(calls).toBe(1);
++  await expect(submit).toBeDisabled();
++  await expect(page.getByRole("heading", {name: "Pedido de apagamento recebido"})).toHaveCount(0);
++  expect((await request.get(`${E2E_API_URL}/auth/me`, {headers: {Authorization: `Bearer ${user.accessToken}`}})).status()).toBe(401);
++});
++
++async function outboxSnapshot(page: Page) {
++  return page.evaluate(() => new Promise<{ id: string; type: string; ownerId: string | null }[]>((resolve, reject) => {
++    const open = indexedDB.open("comunidade-crista");
++    open.onerror = () => reject(open.error);
++    open.onsuccess = () => {
++      const db = open.result;
++      const tx = db.transaction("outbox", "readonly");
++      const req = tx.objectStore("outbox").getAll();
++      tx.oncomplete = () => {
++        db.close();
++        resolve(req.result.map((op) => ({ id: op.id, type: op.type, ownerId: op.ownerId })));
++      };
++      tx.onabort = () => { db.close(); reject(tx.error); };
++    };
++  }));
++}
++
++test("E12.A.3b: fila local exige confirmação e não é apagada nem herdada pela conta seguinte", async ({ page, context }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  await signIn(page, a);
++  await page.goto("/explore");
++  await expect(page.getByRole("button", { name: /No que estás a pensar/ })).toBeVisible();
++  // Não permitir que o regresso online esvazie a fila antes da confirmação.
++  await page.route(`${E2E_API_URL}/sync`, (route) => route.abort("failed"));
++  await context.setOffline(true);
++  const title = "Partilha local antes do apagamento";
++  await page.getByRole("button", { name: /No que estás a pensar/ }).click();
++  await page.getByLabel("Título").fill(title);
++  await page.getByLabel("Conteúdo").fill("Uma reflexão preparada sem Internet.");
++  await page.getByRole("button", { name: "Publicar", exact: true }).click();
++  await expect(page.getByText(title, { exact: true })).toBeVisible();
++  const before = await outboxSnapshot(page);
++  expect(before).toHaveLength(1);
++  expect(before[0]?.type).toBe("post.create");
++  await openProfile(page);
++  await context.setOffline(false);
++  const dialog = await openDeletion(page);
++  await dialog.getByLabel("Frase de confirmação").fill(phrase);
++  await dialog.getByLabel("Código de recuperação", { exact: true }).fill(a.recoveryCode);
++  const submit = dialog.getByRole("button", { name: "Solicitar apagamento" });
++  await expect(dialog.getByText(/1 operação por sincronizar/)).toBeVisible();
++  await expect(submit).toBeDisabled();
++  await dialog.getByRole("checkbox", { name: /Compreendo o risco/ }).check();
++  await expect(submit).toBeEnabled();
++  await submit.click();
++  await expect(page.getByRole("heading", { name: "Pedido de apagamento recebido" })).toBeVisible();
++  expect(await outboxSnapshot(page)).toEqual(before);
++  await page.getByRole("button", { name: "Voltar ao início de sessão" }).click();
++  await signIn(page, b);
++  await page.goto("/profile/posts");
++  await expect(page.getByRole("heading", { name: "As minhas partilhas", exact: true })).toBeVisible();
++  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
++  expect(await outboxSnapshot(page)).toEqual(before);
++});
++
++test("E12.A.3b: resposta tardia de apagamento não termina a sessão de outra conta", async ({ page, context, request }) => {
++  const a = await createTestUser();
++  const b = await createTestUser();
++  // Exercitar o guard da resposta mesmo sem entrega imediata dos eventos de sessão.
++  await page.addInitScript(() => {
++    for (const event of ["storage", "focus"]) window.addEventListener(event, (e) => {
++      if (sessionStorage.getItem("e2e:delay-deletion-events")) e.stopImmediatePropagation();
++    }, true);
++  });
++  await signIn(page, a);
++  const other = await context.newPage();
++  await other.goto("/profile");
++  await expect(other.getByRole("heading", { name: a.username, exact: true })).toBeVisible();
++  const dialog = await openDeletion(page);
++  await dialog.getByLabel("Frase de confirmação").fill(phrase);
++  await dialog.getByLabel("Código de recuperação", { exact: true }).fill(a.recoveryCode);
++  await page.evaluate(() => sessionStorage.setItem("e2e:delay-deletion-events", "1"));
++  let release!: () => void;
++  const barrier = new Promise<void>((resolve) => { release = resolve; });
++  let status = 0;
++  let calls = 0;
++  await page.route("**/users/me/deletion", async (route) => {
++    if (route.request().method() !== "POST") return route.continue();
++    calls++;
++    const response = await route.fetch();
++    status = response.status();
++    await barrier;
++    await route.fulfill({ response });
++  });
++  try {
++    await dialog.getByRole("button", { name: "Solicitar apagamento" }).click();
++    await expect.poll(() => status).toBe(200);
++    // O bootstrap real constata que o refresh da conta A foi revogado.
++    await other.goto("/login");
++    await expect(other.getByLabel("Nome de utilizador")).toBeVisible();
++    await expect.poll(() => other.evaluate(() => localStorage.getItem("cc:access") === null)).toBe(true);
++    await signIn(other, b);
++    await openProfile(other);
++    const snapshot = () => other.evaluate(() => JSON.stringify(["cc:session", "cc:access", "cc:refresh", "cc:user"].map((key) => localStorage.getItem(key))));
++    const saved = await snapshot();
++    release();
++    await expect(dialog.getByRole("alert")).toContainText("A conta ou a sessão mudou");
++    expect(calls).toBe(1);
++    expect((await snapshot()) === saved).toBe(true);
++    await expect(other.getByRole("heading", { name: b.username, exact: true })).toBeVisible();
++    expect((await request.get(`${E2E_API_URL}/auth/me`, { headers: { Authorization: `Bearer ${b.accessToken}` } })).status()).toBe(200);
++  } finally {
++    release();
++    await other.close();
++  }
++});
+diff --git a/apps/web/src/components/profile/AccountSecurityCard.tsx b/apps/web/src/components/profile/AccountSecurityCard.tsx
+index 86d9f00..e68efd1 100644
+--- a/apps/web/src/components/profile/AccountSecurityCard.tsx
++++ b/apps/web/src/components/profile/AccountSecurityCard.tsx
+@@ -4,6 +4,7 @@ import { Button } from "@/components/Button";
+ import { Card } from "@/components/Card";
+ import { useOnline } from "@/lib/hooks/useOnline";
+ import { ChangePasswordDialog } from "./ChangePasswordDialog";
++import { DeleteAccountDialog } from "./DeleteAccountDialog";
+ 
+ export function AccountSecurityCard({
+   ownerId,
+@@ -13,6 +14,7 @@ export function AccountSecurityCard({
+   username: string;
+ }) {
+   const [open, setOpen] = useState(false);
++  const [deletionOpen, setDeletionOpen] = useState(false);
+   const online = useOnline();
+   return (
+     <Card className="flex flex-col gap-3">
+@@ -35,6 +37,17 @@ export function AccountSecurityCard({
+           Alterar a palavra-passe requer ligação à internet.
+         </p>
+       )}
++      <div className="flex flex-col gap-2 border-t border-[color:var(--color-border)] pt-3">
++        <h3 className="font-medium">Apagamento da conta</h3>
++        <p className="text-sm text-[color:var(--color-text-muted)]">
++          Podes solicitar o apagamento da tua conta e escolher o destino das tuas partilhas.
++        </p>
++        <Button variant="secondary" className="text-[color:var(--color-danger)]" fullWidth disabled={!online} onClick={() => setDeletionOpen(true)}>
++          Apagar conta
++        </Button>
++        {!online && <p className="text-sm">O apagamento requer ligação à Internet.</p>}
++      </div>
++      {deletionOpen && <DeleteAccountDialog ownerId={ownerId} onClose={() => setDeletionOpen(false)} />}
+       {open && (
+         <ChangePasswordDialog
+           ownerId={ownerId}
+diff --git a/apps/web/src/components/profile/DeleteAccountDialog.tsx b/apps/web/src/components/profile/DeleteAccountDialog.tsx
+new file mode 100644
+index 0000000..f6e4054
+--- /dev/null
++++ b/apps/web/src/components/profile/DeleteAccountDialog.tsx
+@@ -0,0 +1,171 @@
++import {
++  DELETE_ACCOUNT_CONFIRMATION,
++  DeleteAccountRequest,
++  type DeletionPostsMode,
++} from "@comunidade/shared";
++import { useEffect, useRef, useState } from "react";
++import { Button } from "@/components/Button";
++import { Dialog } from "@/components/Dialog";
++import { Input } from "@/components/Input";
++import { PasswordField } from "@/components/auth/PasswordField";
++import { requestAccountDeletion } from "@/lib/api/account";
++import { ApiError } from "@/lib/api/client";
++import { clearLocalAuthState } from "@/lib/auth/localSession";
++import { getActiveOwnerId } from "@/lib/auth/sessionOwner";
++import { tokenStorage, withSessionWrite } from "@/lib/auth/tokenStorage";
++import { useOnline } from "@/lib/hooks/useOnline";
++import { useOwnedOutbox } from "@/lib/hooks/useOwnedOutbox";
++import { useTransientAuthStore } from "@/lib/stores/transientAuthStore";
++
++const errors: Record<string, string> = {
++  invalid_credentials: "A credencial de confirmação está incorrecta.",
++  validation_error: "Verifica os dados de confirmação.",
++  rate_limited: "Demasiadas tentativas. Tenta mais tarde.",
++  last_admin: "Não é possível apagar a conta do último administrador.",
++  account_changed: "A conta ou a sessão mudou. Não repitas o pedido sem confirmar a situação da conta.",
++  invalid_token: "A sessão já não é válida. Iniciar sessão numa conta em apagamento cancela o pedido durante o prazo permitido.",
++  session_expired: "A sessão expirou.",
++};
++
++export function DeleteAccountDialog({ ownerId, onClose }: {
++  ownerId: string;
++  onClose: () => void;
++}) {
++  const [session] = useState(() => tokenStorage.bound());
++  const [step, setStep] = useState<1 | 2>(1);
++  const [postsMode, setPostsMode] = useState<DeletionPostsMode | "">("");
++  const [method, setMethod] = useState<"code" | "password">("code");
++  const [confirmation, setConfirmation] = useState("");
++  const [credential, setCredential] = useState("");
++  const [acknowledged, setAcknowledged] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [confirmed, setConfirmed] = useState(false);
++  const [uncertain, setUncertain] = useState(false);
++  const [error, setError] = useState("");
++  const submitting = useRef(false);
++  const heading = useRef<HTMLHeadingElement>(null);
++  const online = useOnline();
++  const { ops, isLoading } = useOwnedOutbox();
++  const pending = ops.filter((op) =>
++    op.status === "pending" || op.status === "syncing" || op.status === "failed",
++  ).length;
++  const parsed = DeleteAccountRequest.safeParse({
++    postsMode,
++    confirmation,
++    ...(method === "code" ? { code: credential } : { password: credential }),
++  });
++  const ready = !confirmed && !busy && !uncertain && online && !isLoading && (pending === 0 || acknowledged) &&
++    confirmation === DELETE_ACCOUNT_CONFIRMATION && parsed.success && !!postsMode;
++
++  useEffect(() => {
++    if (step === 2) heading.current?.focus();
++  }, [step]);
++
++  async function submit() {
++    if (submitting.current || confirmed || !ready || !parsed.success || !navigator.onLine) return;
++    if (!session || tokenStorage.bound() !== session || getActiveOwnerId() !== ownerId) {
++      setError(errors.account_changed ?? "A sessão mudou.");
++      return;
++    }
++    submitting.current = true;
++    setBusy(true);
++    setError("");
++    let accepted = false;
++    try {
++      const result = await requestAccountDeletion(ownerId, parsed.data);
++      accepted = true;
++      setConfirmed(true);
++      // A resposta já foi validada. Não terminar uma sessão nova, mesmo da mesma conta.
++      // O lock só protege as escritas locais; nunca é mantido durante o pedido HTTP.
++      await withSessionWrite(() => {
++        if (tokenStorage.bound() !== session || !tokenStorage.matches(session) || getActiveOwnerId() !== ownerId) return;
++        tokenStorage.clear();
++        clearLocalAuthState();
++        useTransientAuthStore.getState().setDeletionPurgeAt(result.purgeAt);
++      });
++    } catch (err) {
++      if (accepted) {
++        setError("O servidor confirmou o pedido, mas não foi possível terminar a sessão local. Fecha o diálogo e termina a sessão sem repetir o pedido.");
++        return;
++      }
++      if (!(err instanceof ApiError) || ![400, 403, 409, 429].includes(err.status) || err.code === "account_changed") {
++        setUncertain(true);
++      }
++      setError(err instanceof ApiError && errors[err.code] ? errors[err.code]! :
++        "Não foi possível confirmar todo o processo. O servidor pode ter recebido o pedido. Não repitas sem verificar a situação; iniciar sessão durante o prazo permitido cancela um apagamento pendente.");
++    } finally {
++      setCredential("");
++      submitting.current = false;
++      setBusy(false);
++    }
++  }
++
++  return (
++    <Dialog open onOpenChange={(value) => { if (!value && !submitting.current) onClose(); }}
++      title="Apagar conta" description="Escolhe o destino das partilhas e confirma a tua decisão.">
++      <form className="flex flex-col gap-4" noValidate onSubmit={(event) => {
++        event.preventDefault();
++        if (step === 2) void submit();
++      }}>
++        <p className="text-sm text-[color:var(--color-text-muted)]">Etapa {step} de 2</p>
++        {step === 1 ? (
++          <>
++            <p>Ao confirmares o pedido, a conta fica desactivada e as sessões deixam de poder ser renovadas.</p>
++            <p>Por defeito, tens 30 dias para cancelar o pedido iniciando sessão. A data exacta será confirmada pelo servidor.</p>
++            <fieldset className="flex flex-col gap-2" disabled={busy}>
++              <legend className="font-medium mb-2">O que desejas fazer com as tuas partilhas?</legend>
++              <label className="flex items-start gap-2 border rounded-md p-3 cursor-pointer">
++                <input type="radio" className="mt-1" name="deletion-posts-mode" value="anonymize" checked={postsMode === "anonymize"} onChange={() => setPostsMode("anonymize")} />
++                <span>Conservar sem associação à minha conta<span className="block text-sm text-[color:var(--color-text-muted)]">As partilhas ficam sem identificação da conta. O texto poderá continuar a conter informação que escreveste.</span></span>
++              </label>
++              <label className="flex items-start gap-2 border rounded-md p-3 cursor-pointer">
++                <input type="radio" className="mt-1" name="deletion-posts-mode" value="delete" checked={postsMode === "delete"} onChange={() => setPostsMode("delete")} />
++                <span>Apagar as minhas partilhas<span className="block text-sm text-[color:var(--color-text-muted)]">Ficam ocultas e serão removidas na purga definitiva.</span></span>
++              </label>
++            </fieldset>
++            <div className="flex flex-wrap justify-end gap-2">
++              <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
++              <Button type="button" disabled={!postsMode || !online || isLoading} onClick={() => setStep(2)}>Continuar</Button>
++            </div>
++          </>
++        ) : (
++          <>
++            <h3 ref={heading} tabIndex={-1} className="font-medium">Confirma a tua decisão</h3>
++            <p>Destino das partilhas: {postsMode === "delete" ? "Apagar" : "Conservar sem associação à conta"}.</p>
++            <p className="text-sm">Escreve exactamente a frase: <strong>{DELETE_ACCOUNT_CONFIRMATION}</strong></p>
++            <Input label="Frase de confirmação" value={confirmation} disabled={busy || confirmed || uncertain} autoComplete="off" onChange={(e) => setConfirmation(e.target.value)} />
++            <fieldset className="flex flex-col gap-2" disabled={busy || confirmed || uncertain}>
++              <legend className="font-medium">Método de confirmação</legend>
++              <label className="flex min-h-11 items-center gap-2 cursor-pointer">
++                <input type="radio" name="deletion-method" checked={method === "code"} onChange={() => { setMethod("code"); setCredential(""); setError(""); }} /> Usar código de recuperação
++              </label>
++              <label className="flex min-h-11 items-center gap-2 cursor-pointer">
++                <input type="radio" name="deletion-method" checked={method === "password"} onChange={() => { setMethod("password"); setCredential(""); setError(""); }} /> Usar palavra-passe actual
++              </label>
++            </fieldset>
++            {method === "code" ? (
++              <Input label="Código de recuperação" type="password" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={30} disabled={busy || confirmed || uncertain} value={credential} onChange={(e) => setCredential(e.target.value)} />
++            ) : (
++              <PasswordField label="Palavra-passe actual" autoComplete="current-password" maxLength={128} disabled={busy || confirmed || uncertain} value={credential} onChange={(e) => setCredential(e.target.value)} />
++            )}
++            <p className="text-sm text-[color:var(--color-text-muted)]">Não partilhes estas credenciais. Não serão guardadas pelo formulário.</p>
++            <div className="flex flex-wrap justify-end gap-2">
++              <Button type="button" variant="secondary" disabled={busy || confirmed || uncertain} onClick={() => { setStep(1); setCredential(""); setConfirmation(""); setError(""); }}>Voltar</Button>
++              <Button type="submit" variant="danger" className="bg-[#991b1b] text-white" loading={busy} disabled={!ready || confirmed}>Solicitar apagamento</Button>
++            </div>
++          </>
++        )}
++        {!online && <p role="status">É necessária uma ligação à Internet. O pedido não será colocado na fila.</p>}
++        {isLoading && <p role="status">A consultar as operações locais…</p>}
++        {pending > 0 && (
++          <div className="flex flex-col gap-2 text-sm">
++            <p role="status">{pending} {pending === 1 ? "operação por sincronizar" : "operações por sincronizar"} neste dispositivo. Podes aguardar pela sincronização ou continuar, sabendo que essas operações podem perder-se definitivamente.</p>
++            {step === 2 && <label className="flex items-start gap-2 min-h-11 cursor-pointer"><input type="checkbox" className="mt-1" checked={acknowledged} disabled={busy || confirmed || uncertain} onChange={(e) => setAcknowledged(e.target.checked)} /> Compreendo o risco de perder as operações locais.</label>}
++          </div>
++        )}
++        {confirmed && <p role="status">O servidor confirmou o pedido. Se a sessão local não terminou, fecha o diálogo e termina a sessão.</p>}
++        {error && <p role="alert" className="text-sm text-[color:var(--color-danger)]">{error}</p>}
++      </form>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/lib/api/account.ts b/apps/web/src/lib/api/account.ts
+index c5232de..131e3c7 100644
+--- a/apps/web/src/lib/api/account.ts
++++ b/apps/web/src/lib/api/account.ts
+@@ -1,5 +1,7 @@
+ import {
+   ChangePasswordResponse,
++  DeleteAccountResponse,
++  type DeleteAccountRequest,
+   ChangeUsernameResponse,
+   type ChangePasswordRequest,
+   type ChangeUsernameRequest,
+@@ -25,3 +27,14 @@ export function changePassword(ownerId: string, body: ChangePasswordRequest) {
+     cache: "no-store",
+   });
+ }
++
++export function requestAccountDeletion(ownerId: string, body: DeleteAccountRequest) {
++  return apiRequest("/users/me/deletion", {
++    method: "POST",
++    body,
++    schema: DeleteAccountResponse,
++    expectedOwnerId: ownerId,
++    skipAuthRetry: true,
++    cache: "no-store",
++  });
++}
+diff --git a/apps/web/src/lib/auth/localSession.ts b/apps/web/src/lib/auth/localSession.ts
+index 817692a..19b6cd5 100644
+--- a/apps/web/src/lib/auth/localSession.ts
++++ b/apps/web/src/lib/auth/localSession.ts
+@@ -10,5 +10,6 @@ export function clearLocalAuthState() {
+   syncManager.stop();
+   useComposerStore.getState().close();
+   useTransientAuthStore.getState().setPendingRecoveryCode(null);
++  useTransientAuthStore.getState().setDeletionPurgeAt(null);
+   useAuthStore.getState().clear();
+ }
+diff --git a/apps/web/src/lib/stores/transientAuthStore.ts b/apps/web/src/lib/stores/transientAuthStore.ts
+index 9e7bb28..8f89299 100644
+--- a/apps/web/src/lib/stores/transientAuthStore.ts
++++ b/apps/web/src/lib/stores/transientAuthStore.ts
+@@ -7,6 +7,8 @@ export interface PendingRecoveryCode {
+ 
+ interface TransientAuthState {
+   pendingRecoveryCode: PendingRecoveryCode | null;
++  deletionPurgeAt: string | null;
++  setDeletionPurgeAt: (v: string | null) => void;
+   setPendingRecoveryCode: (v: PendingRecoveryCode | null) => void;
+ }
+ 
+@@ -17,5 +19,7 @@ interface TransientAuthState {
+  */
+ export const useTransientAuthStore = create<TransientAuthState>((set) => ({
+   pendingRecoveryCode: null,
++  deletionPurgeAt: null,
++  setDeletionPurgeAt: (v) => set({ deletionPurgeAt: v }),
+   setPendingRecoveryCode: (v) => set({ pendingRecoveryCode: v }),
+ }));
+diff --git a/apps/web/src/routes/login.tsx b/apps/web/src/routes/login.tsx
+index 0865276..70b6c07 100644
+--- a/apps/web/src/routes/login.tsx
++++ b/apps/web/src/routes/login.tsx
+@@ -19,6 +19,8 @@ function LoginPage() {
+   const navigate = useNavigate();
+   const { login } = useAuth();
+   const toast = useToast();
++  const deletionPurgeAt = useTransientAuthStore((s) => s.deletionPurgeAt);
++  const setDeletionPurgeAt = useTransientAuthStore((s) => s.setDeletionPurgeAt);
+   const setPendingRecoveryCode = useTransientAuthStore(
+     (s) => s.setPendingRecoveryCode,
+   );
+@@ -54,6 +56,9 @@ function LoginPage() {
+     try {
+       const res = await login(parsed.data.username, parsed.data.password);
+ 
++      if (res.accountRestored) {
++        toast.push("success", "O pedido de apagamento foi cancelado. A tua conta foi reactivada.");
++      }
+       if (res.pendingRecoveryCancelled) {
+         toast.push("info", "Um pedido de recuperação pendente foi cancelado.");
+       }
+@@ -91,6 +96,32 @@ function LoginPage() {
+     }
+   }
+ 
++  if (deletionPurgeAt) {
++    return (
++      <AuthLayout>
++        <section className="flex flex-col gap-4" aria-labelledby="deletion-receipt-title">
++          <h2 id="deletion-receipt-title" className="font-serif text-xl">
++            Pedido de apagamento recebido
++          </h2>
++          <p>A tua conta encontra-se desactivada. As sessões anteriores foram invalidadas.</p>
++          <p>
++            Podes cancelar o pedido iniciando sessão com a tua palavra-passe antes de{" "}
++            <time dateTime={deletionPurgeAt}>
++              {new Date(deletionPurgeAt).toLocaleString("pt-PT")}
++            </time>.
++            Depois desse prazo, a conta poderá ser apagada definitivamente.
++          </p>
++          <p className="text-sm text-[color:var(--color-text-muted)]">
++            O apagamento no servidor não elimina automaticamente os dados locais de todos os teus dispositivos.
++          </p>
++          <Button fullWidth onClick={() => setDeletionPurgeAt(null)}>
++            Voltar ao início de sessão
++          </Button>
++        </section>
++      </AuthLayout>
++    );
++  }
++
+   return (
+     <AuthLayout requiresOnline>
+       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+diff --git a/docs/api/api.md b/docs/api/api.md
+index a4ce808..a571e46 100644
+--- a/docs/api/api.md
++++ b/docs/api/api.md
+@@ -145,7 +145,7 @@ ADR-006/011/012.
+ | Método | Rota                   | Sucesso | Notas                                                                                                                                                                                                                                    |
+ | ------ | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                                                                                                                                           |
+-| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento.                                                                                                                                                     |
++| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento dentro do prazo permitido.                                                                                                                                                     |
+ | POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».                                                                                                                                   |
+ | POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                                                                                                                                                     |
+ | GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                                                                                                                                         |
+@@ -403,3 +403,16 @@ pnpm --filter @comunidade/api admin:demote  <username>
+ ```
+ 
+ Saída: `0` sucesso (incluindo «nada a fazer»), `1` erro de uso ou de ambiente, `2` utilizador inexistente ou em apagamento, `3` recusado (último admin).
++
++### E12.A.3b — Pedido de apagamento
++
++`POST /users/me/deletion` aceita o contrato antigo ou
++`{ code, postsMode, confirmation: "QUERO APAGAR A MINHA CONTA" }`.
++O método por palavra-passe também aceita a frase. Não enviar ambos os
++métodos. Credencial incorrecta no contrato novo: 403 `invalid_credentials`
++(no contrato legado: 401). `409 account_changed` quando a autorização
++deixa de ser actual; `409 last_admin` protege o último administrador.
++Ambos os métodos partilham os limites de tentativas. A resposta 200
++contém `purgeAt`, não confirma purga física. JWT anteriores ao pedido
++não autorizam uma conta reactivada. Uma resposta perdida não deve provocar
++repetição automática; iniciar sessão dentro do prazo cancela o pedido.
+diff --git a/docs/registos/E12-a3a-perfil.md b/docs/registos/E12-a3a-perfil.md
+index 9bf3137..11908a1 100644
+--- a/docs/registos/E12-a3a-perfil.md
++++ b/docs/registos/E12-a3a-perfil.md
+@@ -69,3 +69,10 @@ Objectivo após suite integral: 101 E2E + 798 backend = 899 testes.
+ Apagamento da conta (E12.A.3b): confirmação por código ou palavra-passe,
+ frase explícita, destino das partilhas, revalidação sob lock e sessão/outbox.
+ Não introduzir um botão destrutivo sem implementação completa e gate próprio.
++
++## Encerramento — 27/12/2026
++
++Validação comunicada por Gekko: 2/2 novos cenários, 6/6 repetições,
++30/30 regressões e 101/101 suite integral frontend (11,5 min).
++Revisão visual aprovada. Última suite backend: 798/798. Baseline: 899.
++A execução isolada das fronteiras PWA não foi comunicada nesta etapa.
+diff --git a/docs/registos/E12-a3b-apagamento-conta.md b/docs/registos/E12-a3b-apagamento-conta.md
+new file mode 100644
+index 0000000..7315b2c
+--- /dev/null
++++ b/docs/registos/E12-a3b-apagamento-conta.md
+@@ -0,0 +1,63 @@
++# E12.A.3b — Apagamento seguro da conta
++
++## Baseline e âmbito
++
++Baseline validada: 798 backend + 101 E2E = 899. A interface do Perfil
++passa a permitir solicitar apagamento, online, com escolha explícita do
++destino das partilhas, frase de confirmação e código de recuperação
++(preferencial) ou palavra-passe. O contrato antigo por palavra-passe
++continua compatível. A frase não substitui a autorização criptográfica.
++
++## Segurança e continuidade
++
++- Ambos os métodos partilham limites por IP e conta. O código é verificado
++  contra o hash da conta autenticada, sem pesquisa HMAC. A geração das
++  credenciais e a geração de acesso são revalidadas sob lock PostgreSQL.
++- A migration 0010 acrescenta `users.access_epoch` (UUID opcional) e
++  atribui uma geração às contas já em apagamento. Ao solicitar apagamento,
++  a geração muda uma vez. Login e refresh obtêm a geração na transacção
++  de emissão; os JWT anteriores não voltam a ser válidos após reactivação.
++  A geração também integra a autorização de recuperação. JWT legados
++  sem geração continuam compatíveis com contas cuja coluna é nula.
++- A repetição autenticada do pedido pendente com credencial válida conserva
++  a data e a decisão originais; não autoriza novo apagamento após reactivação
++  com token antigo. O último administrador continua protegido.
++- Login/recuperação respeitam o prazo mesmo antes da purga física. A data
++  resulta da configuração de dias e da data do pedido; manter a configuração
++  estável enquanto houver pedidos pendentes.
++- A cache do feed é invalidada no pedido e na reactivação. Os eventos da
++  outbox do servidor permitem repetir a invalidação. Antes de servir uma
++  página em cache, consulta-se em lote a visibilidade e identidade pública
++  dos autores/posts na BD; uma página incompatível é reconstruída.
++- O pedido não entra na outbox do cliente, não é repetido automaticamente
++  após 401, e uma resposta perdida não é apresentada como confirmação.
++  O diálogo avisa sobre operações locais por sincronizar e exige aceitar
++  o risco. A resposta confirmada só termina a geração de sessão que
++  iniciou o pedido. Não se apaga o IndexedDB nem os dados de outra conta.
++
++## Operação e riscos residuais
++
++Aplicar migration 0010 antes da API nova; evitar coexistência de processos
++backend antigos e novos. A migration não identifica tokens emitidos antes
++de apagamentos e reactivações já concluídos no passado: considerar drenagem
++do TTL ou rotação das chaves antes da abertura ao público. Não se promete
++cancelar pedidos já autorizados e em execução. A purga não remove dados
++locais de todos os dispositivos, nem texto pessoal escrito em publicações
++conservadas. Uma falha Redis pode atrasar a inclusão de conteúdo restaurado
++até nova invalidação/TTL, mas a verificação de visibilidade impede servir
++uma página antiga incompatível com os dados consultados. Não se consegue
++retirar respostas anteriormente entregues ou leituras já em curso.
++A consulta de geração por PK em pedidos autenticados e a consulta de
++metadados em lote nos hits de cache acrescentam custo; medir em ambiente
++representativo antes de produção. Sem novas dependências ou lockfile.
++
++## Validação
++
++13 novos testes backend previstos: 8 HTTP, 2 locks reais, 2 cache, 1
++migration. Quatro E2E: fluxo confirmado, perda de resposta, fila local e
++mudança de sessão durante resposta tardia. Objectivo: 811 + 105 = 916.
++Executar typecheck, lint, build, Prettier, Drizzle check/generate, regressões
++de autenticação/cache/perfil/sync, repetições de concorrência e E2E, suites
++integrais e auditorias. Testar DEV apenas depois de confirmar base e
++migration. A execução real está pendente; a transpilação sintáctica e a
++verificação estrutural do snapshot não substituem estas verificações.
+diff --git a/packages/shared/src/auth.ts b/packages/shared/src/auth.ts
+index a324936..b48a9ef 100644
+--- a/packages/shared/src/auth.ts
++++ b/packages/shared/src/auth.ts
+@@ -188,10 +188,22 @@ export type RecoverResetResponse = z.infer<typeof RecoverResetResponse>;
+ export const DeletionPostsMode = z.enum(["anonymize", "delete"]);
+ export type DeletionPostsMode = z.infer<typeof DeletionPostsMode>;
+ 
+-export const DeleteAccountRequest = z.object({
+-  password: LoginPassword,
+-  postsMode: DeletionPostsMode,
+-});
++export const DELETE_ACCOUNT_CONFIRMATION = "QUERO APAGAR A MINHA CONTA";
++
++// O contrato por palavra-passe anterior continua disponível para clientes antigos.
++// A confirmação escrita é obrigatória no fluxo por código e na nova interface.
++export const DeleteAccountRequest = z.union([
++  z.strictObject({
++    password: LoginPassword,
++    postsMode: DeletionPostsMode,
++    confirmation: z.literal(DELETE_ACCOUNT_CONFIRMATION).optional(),
++  }),
++  z.strictObject({
++    code: z.string().min(1).max(30),
++    postsMode: DeletionPostsMode,
++    confirmation: z.literal(DELETE_ACCOUNT_CONFIRMATION),
++  }),
++]);
+ export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequest>;
+ 
+ export const DeleteAccountResponse = z.object({

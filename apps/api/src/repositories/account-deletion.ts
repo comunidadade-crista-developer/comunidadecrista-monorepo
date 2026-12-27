@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { and, count, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/client.js";
+import { recoveryGeneration } from "../auth/recovery.js";
 import { lockAdminRoster } from "./admin-roster.js";
 import {
   outbox,
@@ -20,6 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type RequestDeletionResult =
   | { outcome: "requested"; purgeAt: Date }
   | { outcome: "already_pending"; purgeAt: Date }
+  | { outcome: "account_changed" }
   | { outcome: "last_admin" }
   | { outcome: "not_found" };
 
@@ -42,12 +45,23 @@ function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * DAY_MS);
 }
 
+export function withinDeletionGrace(
+  requestedAt: Date | null,
+  graceDays: number,
+  now = new Date(),
+): boolean {
+  return requestedAt === null || addDays(requestedAt, graceDays) > now;
+}
+
 export function accountDeletionRepo(db: Database) {
   return {
     async request(args: {
       userId: string;
       postsMode: DeletionPostsMode;
       graceDays?: number;
+      // Geração verificada por Argon2 antes de adquirir o lock.
+      expectedGeneration?: string;
+      expectedAccessEpoch?: string | null;
     }): Promise<RequestDeletionResult> {
       const graceDays = args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS;
 
@@ -55,6 +69,10 @@ export function accountDeletionRepo(db: Database) {
         const [user] = await tx
           .select({
             role: users.role,
+            passwordHash: users.passwordHash,
+            recoveryCodeHash: users.recoveryCodeHash,
+            recoveryLookupBlocked: users.recoveryLookupBlocked,
+            accessEpoch: users.accessEpoch,
             deletionRequestedAt: users.deletionRequestedAt,
             deletedAt: users.deletedAt,
           })
@@ -63,12 +81,24 @@ export function accountDeletionRepo(db: Database) {
           .for("update")
           .limit(1);
         if (!user || user.deletedAt) return { outcome: "not_found" as const };
+        if (
+          args.expectedGeneration !== undefined &&
+          recoveryGeneration(user) !== args.expectedGeneration
+        ) {
+          return { outcome: "account_changed" as const };
+        }
         if (user.deletionRequestedAt) {
           return {
             outcome: "already_pending" as const,
             purgeAt: addDays(user.deletionRequestedAt, graceDays),
           };
         }
+
+        if (
+          args.expectedAccessEpoch !== undefined &&
+          args.expectedAccessEpoch !== user.accessEpoch
+        )
+          return { outcome: "account_changed" as const };
 
         if (user.role === "admin") {
           await lockAdminRoster(tx);
@@ -93,6 +123,7 @@ export function accountDeletionRepo(db: Database) {
           .update(users)
           .set({
             deletionRequestedAt: now,
+            accessEpoch: randomUUID(),
             deletionPostsMode: args.postsMode,
             updatedAt: now,
           })
@@ -138,16 +169,41 @@ export function accountDeletionRepo(db: Database) {
       });
     },
 
-    async restore(userId: string): Promise<RestoreResult> {
+    async restore(
+      userId: string,
+      authorization?: {
+        passwordHash: string;
+        graceDays: number;
+        accessEpoch: string | null;
+      },
+    ): Promise<RestoreResult> {
       return db.transaction(async (tx) => {
         const [row] = await tx
-          .select({ pending: users.deletionRequestedAt })
+          .select({
+            pending: users.deletionRequestedAt,
+            accessEpoch: users.accessEpoch,
+            passwordHash: users.passwordHash,
+            deletedAt: users.deletedAt,
+          })
           .from(users)
           .where(eq(users.id, userId))
           .for("update")
           .limit(1);
-        if (!row) return "gone" as const;
+        if (!row || row.deletedAt) return "gone" as const;
+        if (
+          authorization &&
+          (row.passwordHash !== authorization.passwordHash ||
+            row.accessEpoch !== authorization.accessEpoch)
+        )
+          return "gone" as const;
         if (!row.pending) return "already_active" as const;
+        if (
+          !withinDeletionGrace(
+            row.pending,
+            authorization?.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
+          )
+        )
+          return "gone" as const;
 
         await tx
           .update(users)

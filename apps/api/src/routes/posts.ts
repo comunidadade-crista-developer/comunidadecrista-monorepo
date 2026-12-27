@@ -80,8 +80,8 @@ export async function postsRoutes(
   const users = usersRepo(db);
   const deps = { db };
   // `preValidation`: sem sessão válida o pedido é recusado (401) antes de se olhar para o corpo.
-  const authPre = requireAuth(jwt);
-  const maybeAuth = optionalAuth(jwt);
+  const authPre = requireAuth(jwt, db);
+  const maybeAuth = optionalAuth(jwt, db);
 
   f.get(
     "/posts",

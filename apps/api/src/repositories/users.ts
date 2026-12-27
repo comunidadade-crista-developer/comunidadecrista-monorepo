@@ -16,6 +16,7 @@ export type RotateResult =
       familyId: string;
       /** O token apresentado já tinha sido rotacionado, mas dentro da janela de tolerância. */
       withinGrace: boolean;
+      accessEpoch: string | null;
     }
   | { status: "not_found" }
   | { status: "reuse_detected"; familyId: string }
@@ -23,6 +24,18 @@ export type RotateResult =
 
 export function usersRepo(db: Executor) {
   return {
+    async matchesAccessEpoch(
+      id: string,
+      epoch: string | null,
+    ): Promise<boolean> {
+      const [row] = await db
+        .select({ accessEpoch: users.accessEpoch })
+        .from(users)
+        .where(eq(users.id, id))
+        .limit(1);
+      return !!row && row.accessEpoch === epoch;
+    },
+
     async findById(id: string): Promise<User | null> {
       const [row] = await db
         .select()
@@ -188,10 +201,17 @@ export function refreshTokensRepo(db: Database) {
       data: NewRefreshToken,
       verifiedHash: string,
       cancelPending = false,
-    ): Promise<{ pendingRecoveryCancelled: boolean } | null> {
+      expectedAccessEpoch?: string | null,
+    ): Promise<{
+      pendingRecoveryCancelled: boolean;
+      accessEpoch: string | null;
+    } | null> {
       return db.transaction(async (tx) => {
         const [user] = await tx
-          .select({ passwordHash: users.passwordHash })
+          .select({
+            passwordHash: users.passwordHash,
+            accessEpoch: users.accessEpoch,
+          })
           .from(users)
           .where(
             and(
@@ -202,7 +222,13 @@ export function refreshTokensRepo(db: Database) {
           )
           .for("update")
           .limit(1);
-        if (!user || user.passwordHash !== verifiedHash) return null;
+        if (
+          !user ||
+          user.passwordHash !== verifiedHash ||
+          (expectedAccessEpoch !== undefined &&
+            user.accessEpoch !== expectedAccessEpoch)
+        )
+          return null;
         let pendingRecoveryCancelled = false;
         if (cancelPending) {
           const removed = await tx
@@ -212,7 +238,7 @@ export function refreshTokensRepo(db: Database) {
           pendingRecoveryCancelled = removed.length > 0;
         }
         await tx.insert(refreshTokens).values(data);
-        return { pendingRecoveryCancelled };
+        return { pendingRecoveryCancelled, accessEpoch: user.accessEpoch };
       });
     },
 
@@ -245,7 +271,7 @@ export function refreshTokensRepo(db: Database) {
         if (!candidate) return { status: "not_found" as const };
         // Lock da conta ANTES do token: serializa com alteração/recuperação da password.
         const [activeUser] = await tx
-          .select({ id: users.id })
+          .select({ id: users.id, accessEpoch: users.accessEpoch })
           .from(users)
           .where(
             and(
@@ -302,6 +328,7 @@ export function refreshTokensRepo(db: Database) {
                 userId: row.userId,
                 familyId: row.familyId,
                 withinGrace: true,
+                accessEpoch: activeUser.accessEpoch,
               };
             }
           }
@@ -343,6 +370,7 @@ export function refreshTokensRepo(db: Database) {
           userId: row.userId,
           familyId: row.familyId,
           withinGrace: false,
+          accessEpoch: activeUser.accessEpoch,
         };
       });
     },

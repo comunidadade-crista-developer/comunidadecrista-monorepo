@@ -208,14 +208,6 @@ export async function buildServer({
   });
 
   if (dbBundle) {
-    await app.register(authRoutes, {
-      env,
-      db: dbBundle.db,
-      password,
-      recovery,
-      jwt,
-      limiters,
-    });
     const cardsCache = createCardsCache({
       redis,
       cards: cardsRepo(dbBundle.db),
@@ -226,6 +218,15 @@ export async function buildServer({
       db: dbBundle.db,
       logger: app.log,
       ttlSeconds: env.FEED_CACHE_TTL_S,
+    });
+    await app.register(authRoutes, {
+      env,
+      db: dbBundle.db,
+      password,
+      recovery,
+      jwt,
+      limiters,
+      feedCache,
     });
     await app.register(accountRoutes, {
       env,
@@ -267,6 +268,16 @@ export async function buildServer({
           log: app.log,
           intervalMs: env.OUTBOX_WORKER_INTERVAL_MS,
           batchSize: env.OUTBOX_WORKER_BATCH_SIZE,
+          handlers: {
+            "user.deletion_requested": async () => {
+              if (!(await feedCache.invalidate()))
+                throw new Error("feed_cache_invalidation_failed");
+            },
+            "user.deletion_cancelled": async () => {
+              if (!(await feedCache.invalidate()))
+                throw new Error("feed_cache_invalidation_failed");
+            },
+          },
         });
       });
       app.addHook("onClose", async () => {

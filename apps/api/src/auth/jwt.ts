@@ -13,6 +13,7 @@ import type { Env } from "../env.js";
 export interface AccessTokenPayload {
   sub: string;
   role: "user" | "admin";
+  accessEpoch?: string;
 }
 
 export type RecoveryMethod = "code" | "questions";
@@ -157,8 +158,8 @@ export async function createJwtService(env: Env): Promise<JwtService> {
 
   return {
     keyId: current.kid,
-    async signAccessToken({ sub, role }) {
-      return new SignJWT({ role })
+    async signAccessToken({ sub, role, accessEpoch }) {
+      return new SignJWT({ role, ...(accessEpoch ? { accessEpoch } : {}) })
         .setProtectedHeader(header)
         .setSubject(sub)
         .setIssuedAt()
@@ -171,7 +172,18 @@ export async function createJwtService(env: Env): Promise<JwtService> {
       const payload = await verify(token, accessOpts);
       if (typeof payload.sub !== "string") throw new Error("invalid_subject");
       const role = payload.role === "admin" ? "admin" : "user";
-      return { sub: payload.sub, role };
+      if (
+        payload.accessEpoch !== undefined &&
+        typeof payload.accessEpoch !== "string"
+      )
+        throw new Error("invalid_access_epoch");
+      return {
+        sub: payload.sub,
+        role,
+        ...(typeof payload.accessEpoch === "string"
+          ? { accessEpoch: payload.accessEpoch }
+          : {}),
+      };
     },
     async signRecoverySession(userId, method = "questions", generation) {
       return new SignJWT({

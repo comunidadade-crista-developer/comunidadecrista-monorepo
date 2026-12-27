@@ -1,5 +1,7 @@
 import {
   ChangePasswordResponse,
+  DeleteAccountResponse,
+  type DeleteAccountRequest,
   ChangeUsernameResponse,
   type ChangePasswordRequest,
   type ChangeUsernameRequest,
@@ -22,6 +24,20 @@ export function changePassword(ownerId: string, body: ChangePasswordRequest) {
     body,
     schema: ChangePasswordResponse,
     expectedOwnerId: ownerId,
+    cache: "no-store",
+  });
+}
+
+export function requestAccountDeletion(
+  ownerId: string,
+  body: DeleteAccountRequest,
+) {
+  return apiRequest("/users/me/deletion", {
+    method: "POST",
+    body,
+    schema: DeleteAccountResponse,
+    expectedOwnerId: ownerId,
+    skipAuthRetry: true,
     cache: "no-store",
   });
 }

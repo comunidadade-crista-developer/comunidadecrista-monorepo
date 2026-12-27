@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type DbTransaction } from "../../src/db/client.js";
 import { refreshTokens, users } from "../../src/db/schema.js";
 import { recoveryGeneration } from "../../src/auth/recovery.js";
+import { accountDeletionRepo } from "../../src/repositories/account-deletion.js";
 import { recoveryRepo } from "../../src/repositories/recovery.js";
 import { refreshTokensRepo } from "../../src/repositories/users.js";
 import { assertTestDatabase, TEST_DATABASE_URL } from "../environment.js";
@@ -190,3 +191,66 @@ it("E12.A.1c: uma sessão que esperou pelo lock revalida a geração dentro da t
     await Promise.all([holder.pool.end(), waiter.pool.end()]);
   }
 }, 35_000);
+
+for (const field of ["passwordHash", "recoveryCodeHash"] as const) {
+  it(`E12.A.3b: apagamento revalida ${field} após esperar pelo lock`, async () => {
+    assertTestDatabase();
+    const user = await makeUser();
+    const holder = createDb(TEST_DATABASE_URL, {
+      poolMax: 1,
+      applicationName: "deletion-holder",
+    });
+    const waiter = createDb(TEST_DATABASE_URL, {
+      poolMax: 1,
+      applicationName: "deletion-waiter",
+    });
+    let pending:
+      ReturnType<ReturnType<typeof accountDeletionRepo>["request"]> | undefined;
+    try {
+      for (const connection of [holder, waiter]) {
+        await connection.pool.query("SET statement_timeout = '12s'");
+        await connection.pool.query("SET lock_timeout = '10s'");
+      }
+      const holderPid = (
+        await holder.pool.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        )
+      ).rows[0]!.pid;
+      const waiterPid = (
+        await waiter.pool.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        )
+      ).rows[0]!.pid;
+      await holder.db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .for("update");
+        pending = accountDeletionRepo(waiter.db).request({
+          userId: user.id,
+          postsMode: "delete",
+          expectedGeneration: recoveryGeneration(user),
+        });
+        void pending.catch(() => undefined);
+        await waitBlocked(tx, waiterPid, holderPid);
+        await tx
+          .update(users)
+          .set({ [field]: "hash-substituido" })
+          .where(eq(users.id, user.id));
+      });
+      expect(await pending).toEqual({ outcome: "account_changed" });
+      const [current] = await (
+        await getTestDb()
+      )
+        .select()
+        .from(users)
+        .where(eq(users.id, user.id));
+      expect(current?.deletionRequestedAt).toBeNull();
+      expect(current?.[field]).toBe("hash-substituido");
+    } finally {
+      if (pending) await Promise.allSettled([pending]);
+      await Promise.all([holder.pool.end(), waiter.pool.end()]);
+    }
+  }, 35_000);
+}

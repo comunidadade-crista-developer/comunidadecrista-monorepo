@@ -69,3 +69,10 @@ Objectivo após suite integral: 101 E2E + 798 backend = 899 testes.
 Apagamento da conta (E12.A.3b): confirmação por código ou palavra-passe,
 frase explícita, destino das partilhas, revalidação sob lock e sessão/outbox.
 Não introduzir um botão destrutivo sem implementação completa e gate próprio.
+
+## Encerramento — 27/12/2026
+
+Validação comunicada por Gekko: 2/2 novos cenários, 6/6 repetições,
+30/30 regressões e 101/101 suite integral frontend (11,5 min).
+Revisão visual aprovada. Última suite backend: 798/798. Baseline: 899.
+A execução isolada das fronteiras PWA não foi comunicada nesta etapa.

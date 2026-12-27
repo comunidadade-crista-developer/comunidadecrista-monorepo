@@ -1,5 +1,9 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { recoveryGeneration } from "../auth/recovery.js";
+import {
+  ACCOUNT_DELETION_GRACE_DAYS,
+  withinDeletionGrace,
+} from "./account-deletion.js";
 import type { Database } from "../db/client.js";
 import {
   pendingPasswordResets,
@@ -15,6 +19,7 @@ export interface ConsumedSession {
   jti: string;
   expiresAt: Date;
   generation?: string;
+  graceDays?: number;
 }
 
 export type ResetOutcome = "ok" | "replayed";
@@ -32,6 +37,10 @@ async function lockRecoveryAccount(
   return (
     !!user &&
     !user.deletedAt &&
+    withinDeletionGrace(
+      user.deletionRequestedAt,
+      session.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
+    ) &&
     !!session.generation &&
     session.expiresAt > new Date() &&
     recoveryGeneration(user) === session.generation
@@ -145,16 +154,28 @@ export function recoveryRepo(db: Database) {
     async applyPendingIfDue(args: {
       userId: string;
       expectedPasswordHash: string;
+      graceDays?: number;
       recoveryCodeHash: string;
       recoveryLookup: string | null;
     }): Promise<boolean> {
       return db.transaction(async (tx) => {
         const [user] = await tx
-          .select({ deletedAt: users.deletedAt })
+          .select({
+            deletedAt: users.deletedAt,
+            deletionRequestedAt: users.deletionRequestedAt,
+          })
           .from(users)
           .where(eq(users.id, args.userId))
           .for("update");
-        if (!user || user.deletedAt) return false;
+        if (
+          !user ||
+          user.deletedAt ||
+          !withinDeletionGrace(
+            user.deletionRequestedAt,
+            args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
+          )
+        )
+          return false;
         const [pending] = await tx
           .select()
           .from(pendingPasswordResets)

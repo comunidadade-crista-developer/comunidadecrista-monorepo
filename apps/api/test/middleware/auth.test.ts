@@ -23,14 +23,14 @@ describe("middleware requireAuth + requireAdmin", () => {
     app = Fastify();
     app.get(
       "/protected",
-      { preHandler: requireAuth(jwt) },
+      { preHandler: requireAuth(jwt, db) },
       async (req: FastifyRequest) => ({
         userId: req.user!.id,
       }),
     );
     app.get(
       "/admin",
-      { preHandler: [requireAuth(jwt), requireAdmin(db)] },
+      { preHandler: [requireAuth(jwt, db), requireAdmin(db)] },
       async () => ({
         ok: true,
       }),

@@ -84,7 +84,7 @@ export async function adminRoutes(
   { db, jwt, limiters, feedCache }: AdminRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const adminPre = [requireAuth(jwt), requireAdmin(db)];
+  const adminPre = [requireAuth(jwt, db), requireAdmin(db)];
 
   // Prova de autorização sem devolver conteúdo de moderação.
   f.get(

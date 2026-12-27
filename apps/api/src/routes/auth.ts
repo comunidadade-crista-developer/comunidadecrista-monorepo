@@ -32,8 +32,12 @@ import {
   type RecoveryService,
 } from "../auth/recovery.js";
 import type { Database } from "../db/client.js";
+import type { FeedCache } from "../cache/feed-cache.js";
 import type { Env } from "../env.js";
-import { accountDeletionRepo } from "../repositories/account-deletion.js";
+import {
+  accountDeletionRepo,
+  withinDeletionGrace,
+} from "../repositories/account-deletion.js";
 import { recoveryRepo } from "../repositories/recovery.js";
 import { refreshTokensRepo, usersRepo } from "../repositories/users.js";
 
@@ -44,6 +48,7 @@ export interface AuthRoutesOptions {
   recovery: RecoveryService;
   jwt: JwtService;
   limiters: RateLimiters;
+  feedCache: FeedCache;
 }
 
 const RECOVERY_WARNING =
@@ -54,7 +59,7 @@ export async function authRoutes(
   opts: AuthRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const { env, db, password, recovery, jwt, limiters } = opts;
+  const { env, db, password, recovery, jwt, limiters, feedCache } = opts;
   const users = usersRepo(db);
   const tokens = refreshTokensRepo(db);
   const resets = recoveryRepo(db);
@@ -124,12 +129,15 @@ export async function authRoutes(
           expiresAt: new Date(Date.now() + refreshTtlMs),
         },
         user.passwordHash,
+        false,
+        user.accessEpoch,
       );
       if (!issued) return reply.code(409).send({ error: "account_changed" });
 
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
       });
 
       const response: RegisterResponse = {
@@ -171,7 +179,14 @@ export async function authRoutes(
             body.password,
           );
 
-      if (!user || (!currentOk && !pendingOk)) {
+      if (
+        !user ||
+        (!currentOk && !pendingOk) ||
+        !withinDeletionGrace(
+          user.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        )
+      ) {
         return reply.code(401).send({ error: "invalid_credentials" });
       }
 
@@ -189,6 +204,7 @@ export async function authRoutes(
         const applied = await resets.applyPendingIfDue({
           userId: user.id,
           expectedPasswordHash: pending.passwordHash,
+          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
           recoveryCodeHash: await recovery.hashCode(code.canonical),
           recoveryLookup: recoveryLookup(
             code.canonical,
@@ -201,25 +217,30 @@ export async function authRoutes(
         newRecoveryCode = code.formatted;
       }
 
-      // Conta em apagamento: a palavra-passe está validada, por isso este login reactiva-a.
+      const verifiedHash = currentOk
+        ? user.passwordHash
+        : pending?.passwordHash;
+      if (!verifiedHash)
+        return reply.code(401).send({ error: "invalid_credentials" });
+      // Revalidar a credencial e o prazo depois do lock, não só antes de restaurar.
       let accountRestored = false;
       if (user.deletionRequestedAt) {
-        const restored = await deletion.restore(user.id);
+        const restored = await deletion.restore(user.id, {
+          passwordHash: verifiedHash,
+          accessEpoch: user.accessEpoch,
+          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+        });
         if (restored === "gone") {
           return reply.code(401).send({ error: "invalid_credentials" });
         }
         accountRestored = restored === "restored";
+        if (accountRestored) await feedCache.invalidate();
       }
 
       await limiters.loginSucceeded(request.clientIp, body.username);
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      const verifiedHash = currentOk
-        ? user.passwordHash
-        : pending?.passwordHash;
-      if (!verifiedHash)
-        return reply.code(401).send({ error: "invalid_credentials" });
       const issued = await tokens.createForLogin(
         {
           userId: user.id,
@@ -229,6 +250,7 @@ export async function authRoutes(
         },
         verifiedHash,
         currentOk,
+        user.accessEpoch,
       );
       if (!issued)
         return reply.code(401).send({ error: "invalid_credentials" });
@@ -238,6 +260,7 @@ export async function authRoutes(
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
       });
 
       const response: LoginResponse = {
@@ -300,6 +323,7 @@ export async function authRoutes(
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(result.accessEpoch ? { accessEpoch: result.accessEpoch } : {}),
       });
 
       const response: RefreshResponse = {
@@ -320,7 +344,7 @@ export async function authRoutes(
     },
   );
 
-  const authPre = requireAuth(jwt);
+  const authPre = requireAuth(jwt, db);
 
   f.get(
     "/auth/me",
@@ -403,6 +427,10 @@ export async function authRoutes(
       let current = await users.findById(user.id);
       if (
         !current ||
+        !withinDeletionGrace(
+          current.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        ) ||
         recoveryGeneration(current) !== recoveryGeneration(user) ||
         (lookupOnly &&
           (current.recoveryLookup !== lookup || current.recoveryLookupBlocked))
@@ -424,6 +452,11 @@ export async function authRoutes(
             const blocked = await users.findById(user.id);
             if (
               !blocked ||
+              !withinDeletionGrace(
+                blocked.deletionRequestedAt,
+                env.ACCOUNT_DELETION_GRACE_DAYS,
+              ) ||
+              blocked.accessEpoch !== user.accessEpoch ||
               blocked.passwordHash !== user.passwordHash ||
               blocked.recoveryCodeHash !== user.recoveryCodeHash ||
               !blocked.recoveryLookupBlocked
@@ -465,6 +498,10 @@ export async function authRoutes(
       if (
         !user ||
         !session.generation ||
+        !withinDeletionGrace(
+          user.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        ) ||
         recoveryGeneration(user) !== session.generation
       )
         return reply.code(401).send({ error: "invalid_recovery_session" });
@@ -483,6 +520,7 @@ export async function authRoutes(
         jti: session.jti,
         expiresAt: session.expiresAt,
         generation: session.generation,
+        graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
       };
 
       if (session.method === "code") {

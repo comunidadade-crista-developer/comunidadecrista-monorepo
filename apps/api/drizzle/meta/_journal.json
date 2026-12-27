@@ -71,6 +71,13 @@
       "when": 1794200000000,
       "tag": "0009_recovery_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794300000000,
+      "tag": "0010_account_access_epoch",
+      "breakpoints": true
     }
   ]
 }
