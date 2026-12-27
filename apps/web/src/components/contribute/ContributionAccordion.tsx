@@ -38,7 +38,7 @@ export function ContributionItem({
       <div className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)]">
         {icon}
       </div>
-      <div className="flex flex-col min-w-0">
+      <div className="flex flex-col min-w-0 gap-1">
         <span className="font-medium text-[length:var(--fs-sm)]">{title}</span>
         <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
           {description}

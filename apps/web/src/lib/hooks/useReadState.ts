@@ -32,7 +32,7 @@ export function useReadState(slug: string) {
   };
 }
 
-export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
+export function useReadStates(slugs: string[]) {
   const ownerId = useStudyOwner();
   const joined = JSON.stringify(slugs);
   const result = useLiveQuery(async () => {
@@ -55,6 +55,6 @@ export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
     };
   }, [ownerId, joined]);
   if (!result || result.ownerId !== ownerId || result.joined !== joined)
-    return new Map();
-  return result.map;
+    return { states: new Map<string, ReadStateValues>(), ready: !ownerId };
+  return { states: result.map, ready: true };
 }

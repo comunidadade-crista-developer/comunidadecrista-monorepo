@@ -11,6 +11,7 @@ export function shareUrl(target: ShareTarget): string {
 export function shareDestinations(url: string) {
   return {
     whatsapp: `https://wa.me/?text=${encodeURIComponent(url)}`,
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
     telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}`,
   };
 }

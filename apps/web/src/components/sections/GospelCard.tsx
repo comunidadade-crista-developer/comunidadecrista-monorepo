@@ -21,21 +21,21 @@ export function GospelCard({
   understood = false,
 }: GospelCardProps) {
   return (
-    <Card className="flex flex-col gap-2">
+    <Card className="flex flex-col gap-3 min-w-0">
       <Link
         to="/gospel/$slug"
         params={{ slug }}
         className="flex flex-col gap-2 group"
       >
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="font-semibold text-[length:var(--fs-lg)] group-hover:text-[color:var(--color-primary)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-semibold text-[length:var(--fs-lg)] break-words group-hover:text-[color:var(--color-primary)]">
             {title}
-          </h3>
-          <span className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)] whitespace-nowrap mt-1">
+          </h2>
+          <span className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)] break-words">
             {gospelReference}
           </span>
         </div>
-        <p className="font-serif text-[length:var(--fs-sm)] leading-relaxed text-[color:var(--color-text-muted)]">
+        <p className="font-serif text-[length:var(--fs-base)] leading-relaxed break-words text-[color:var(--color-text-muted)]">
           {summary}
         </p>
       </Link>
@@ -43,7 +43,7 @@ export function GospelCard({
       {(read || understood) && (
         <div className="flex flex-wrap gap-2">
           {read && (
-            <Badge tone="success">
+            <Badge tone="neutral" className="teaching-read-badge">
               <Check size={12} aria-hidden />
               Lido
             </Badge>
@@ -57,11 +57,11 @@ export function GospelCard({
         </div>
       )}
 
-      <div className="mt-1 flex justify-end">
+      <div className="mt-auto pt-1 flex justify-end">
         <Link
           to="/gospel/$slug"
           params={{ slug }}
-          className="inline-flex items-center justify-center h-9 px-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] text-[length:var(--fs-sm)] font-medium hover:bg-[color:var(--color-surface-2)]"
+          className="inline-flex items-center justify-center min-h-11 px-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] text-[length:var(--fs-sm)] font-medium hover:bg-[color:var(--color-surface-2)]"
         >
           Estudar
         </Link>

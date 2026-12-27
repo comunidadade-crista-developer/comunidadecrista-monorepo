@@ -33,7 +33,7 @@ const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Contribuir
 function ContributePage() {
   return (
     <AppLayout>
-      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6 xl:max-w-6xl xl:px-8 xl:py-8">
+      <div className="contribute-page max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6 xl:max-w-6xl xl:px-8 xl:py-8">
         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">
           Contribuir
         </h1>
@@ -47,7 +47,9 @@ function ContributePage() {
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:items-start">
           <Card className="flex flex-col gap-3">
-            <h2 className="font-semibold">Código aberto</h2>
+            <h2 className="font-semibold text-[length:var(--fs-xl)]">
+              Código aberto
+            </h2>
             <p className="text-[length:var(--fs-sm)]">
               Consulta o código, as instruções de contribuição e as tarefas
               abertas.
@@ -123,7 +125,7 @@ function ContributePage() {
               />
               <ContributionItem
                 icon={<Globe2 size={20} aria-hidden />}
-                title="Conteúdo curado"
+                title="Conteúdo seleccionado"
                 description="Sugerir vídeos, artigos e recursos que edifiquem — com atribuição e fonte."
               />
               <ContributionItem

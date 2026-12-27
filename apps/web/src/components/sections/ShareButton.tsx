@@ -1,4 +1,4 @@
-import { Copy, MessageCircle, Send, Share2 } from "lucide-react";
+import { Copy, Facebook, MessageCircle, Send, Share2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "../Button";
 import { Dialog } from "../Dialog";
@@ -17,6 +17,19 @@ export function ShareButton({ target }: { target: ShareTarget }) {
   const links = shareDestinations(url);
   const label =
     "post" in target ? "Partilhar publicação" : "Partilhar ensinamento";
+
+  const nativeShare =
+    typeof navigator.share === "function" &&
+    (typeof navigator.canShare !== "function" || navigator.canShare({ url }));
+
+  async function shareNative() {
+    try {
+      await navigator.share({ url });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        setMessage("Não foi possível partilhar. Usa uma das outras opções.");
+    }
+  }
 
   async function copy() {
     try {
@@ -87,7 +100,27 @@ export function ShareButton({ target }: { target: ShareTarget }) {
               >
                 <Send size={16} aria-hidden /> Telegram
               </a>
+              <a
+                href={links.facebook}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={linkClass}
+              >
+                <Facebook size={16} aria-hidden /> Facebook
+              </a>
+              {nativeShare && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void shareNative()}
+                >
+                  <Share2 size={16} aria-hidden /> Mais opções
+                </Button>
+              )}
             </div>
+            <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+              As plataformas externas requerem ligação à Internet.
+            </p>
             <p role="status" className="text-[length:var(--fs-sm)]">
               {message}
             </p>

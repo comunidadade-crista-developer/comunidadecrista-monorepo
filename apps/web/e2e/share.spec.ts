@@ -56,7 +56,11 @@ async function verifyDestinations(page: Page, expected: string, name: string) {
     "href",
     `https://t.me/share/url?url=${encodeURIComponent(expected)}`,
   );
-  for (const name of ["WhatsApp", "Telegram"]) {
+  await expect(dialog.getByRole("link", { name: "Facebook" })).toHaveAttribute(
+    "href",
+    `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(expected)}`,
+  );
+  for (const name of ["WhatsApp", "Telegram", "Facebook"]) {
     await expect(dialog.getByRole("link", { name })).toHaveAttribute(
       "rel",
       "noopener noreferrer",

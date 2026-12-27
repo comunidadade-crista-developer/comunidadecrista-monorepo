@@ -8,6 +8,7 @@ import {
   Home,
   User,
 } from "lucide-react";
+import { Tooltip } from "../Tooltip";
 import { cn } from "@/lib/utils/cn";
 
 const items = [
@@ -39,25 +40,33 @@ export function Sidebar({
         className="flex-1 flex flex-col py-4 gap-2 px-2 overflow-y-auto"
         aria-label="Navegação principal"
       >
-        {items.map(({ to, label, icon: Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            className={cn(
-              "flex items-center gap-3 px-3 h-11 shrink-0 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text)]",
-              collapsed && "justify-center px-0",
-            )}
-            activeProps={{
-              className:
-                "bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)] font-medium",
-            }}
-            aria-label={label}
-            title={collapsed ? label : undefined}
-          >
-            <Icon size={20} aria-hidden />
-            {!collapsed && <span>{label}</span>}
-          </Link>
-        ))}
+        {items.map(({ to, label, icon: Icon }) => {
+          const link = (
+            <Link
+              key={to}
+              to={to}
+              className={cn(
+                "flex items-center gap-3 px-3 h-11 shrink-0 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text)]",
+                collapsed && "justify-center px-0",
+              )}
+              activeProps={{
+                className:
+                  "bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)] font-medium",
+              }}
+              aria-label={label}
+            >
+              <Icon size={20} aria-hidden />
+              {!collapsed && <span>{label}</span>}
+            </Link>
+          );
+          return collapsed ? (
+            <Tooltip key={to} content={label} side="right">
+              {link}
+            </Tooltip>
+          ) : (
+            link
+          );
+        })}
       </nav>
 
       <div className="p-2 border-t border-[color:var(--color-border)]">

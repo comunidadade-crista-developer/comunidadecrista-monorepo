@@ -1,0 +1,997 @@
+diff --git a/apps/web/e2e/share.spec.ts b/apps/web/e2e/share.spec.ts
+index 4a2bc72..252a9e7 100644
+--- a/apps/web/e2e/share.spec.ts
++++ b/apps/web/e2e/share.spec.ts
+@@ -56,7 +56,11 @@ async function verifyDestinations(page: Page, expected: string, name: string) {
+     "href",
+     `https://t.me/share/url?url=${encodeURIComponent(expected)}`,
+   );
+-  for (const name of ["WhatsApp", "Telegram"]) {
++  await expect(dialog.getByRole("link", { name: "Facebook" })).toHaveAttribute(
++    "href",
++    `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(expected)}`,
++  );
++  for (const name of ["WhatsApp", "Telegram", "Facebook"]) {
+     await expect(dialog.getByRole("link", { name })).toHaveAttribute(
+       "rel",
+       "noopener noreferrer",
+diff --git a/apps/web/e2e/teaching-library.spec.ts b/apps/web/e2e/teaching-library.spec.ts
+new file mode 100644
+index 0000000..7e66916
+--- /dev/null
++++ b/apps/web/e2e/teaching-library.spec.ts
+@@ -0,0 +1,177 @@
++import { expect, test, type Page } from "@playwright/test";
++import { createTestUser } from "./helpers";
++import { signIn, signOut } from "./session-helpers";
++import { E2E_API_URL } from "./environment";
++
++const origin = "http://localhost:4173";
++test.use({ baseURL: origin });
++test.describe.configure({ timeout: 120_000 });
++
++const library = (page: Page) =>
++  page.getByRole("region", { name: "Lista de ensinamentos" });
++const search = (page: Page) =>
++  page.getByRole("searchbox", { name: "Pesquisar por título ou passagem" });
++const teaching = (page: Page, slug: string) =>
++  library(page).locator(`a[href="/gospel/${slug}"]`).first();
++
++async function openLibrary(page: Page) {
++  await page.getByRole("navigation", { name: "Navegação principal" })
++    .getByRole("link", { name: "Ensinamentos" }).click();
++  await expect(library(page)).toBeVisible();
++}
++
++async function count(page: Page, expected: number, total = 71) {
++  await expect(page.getByRole("status").filter({ hasText: "ensinamentos" })).toHaveText(`${expected} de ${total} ensinamentos`, { timeout: 20_000 });
++  await expect(library(page).getByRole("link", { name: "Estudar", exact: true })).toHaveCount(expected, { timeout: 20_000 });
++}
++
++test("E12.A.2b: 71 ensinamentos acessíveis com grid responsivo e uma área de rolagem", async ({ page, request }) => {
++  const response = await request.get(`${E2E_API_URL}/gospel-cards`);
++  expect(response.ok()).toBeTruthy();
++  const { cards } = (await response.json()) as { cards: { slug: string }[] };
++  expect(cards).toHaveLength(71);
++  const last = cards.at(-1);
++  if (!last) throw new Error("Seed sem ensinamentos.");
++  await page.setViewportSize({ width: 1440, height: 900 });
++  await signIn(page, await createTestUser());
++  await openLibrary(page);
++  await count(page, 71);
++  for (const [width, height, columns] of [[1440, 900, 3], [768, 878, 2], [393, 878, 1], [320, 800, 1]] as const) {
++    await page.setViewportSize({ width, height });
++    await expect.poll(() => library(page).locator(".gospel-library-grid").evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length)).toBe(columns);
++    await expect.poll(() => library(page).evaluate((region) => region.scrollHeight - region.clientHeight)).toBeGreaterThan(0);
++    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
++    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(2);
++    await library(page).evaluate((region) => { region.scrollTop = region.scrollHeight; });
++    await expect(teaching(page, last.slug)).toBeInViewport();
++    await expect(search(page)).toBeInViewport();
++  }
++  // Altura reduzida, por exemplo com zoom ou orientação horizontal.
++  await page.setViewportSize({ width: 640, height: 400 });
++  await expect(library(page)).toHaveCSS("overflow-y", "visible");
++  await teaching(page, last.slug).scrollIntoViewIfNeeded();
++  await expect(teaching(page, last.slug)).toBeInViewport();
++});
++
++test("E12.A.2b: filtros combinados e progresso local offline; regresso conserva a pesquisa e rolagem", async ({ page, context, request }) => {
++  const response = await request.get(`${E2E_API_URL}/gospel-cards`);
++  expect(response.ok()).toBeTruthy();
++  const { cards } = (await response.json()) as { cards: { slug: string; gospelReference: string; ntReferences: string[] }[] };
++  const matching = cards.filter((card) => [card.gospelReference, ...card.ntReferences].some((reference) => reference.split(";").some((part) => part.trim().startsWith("Mateus "))));
++  const last = matching.at(-1);
++  if (!last) throw new Error("Seed sem referências a Mateus.");
++  await page.setViewportSize({ width: 393, height: 878 });
++  const user = await createTestUser();
++  const post = await request.post(`${E2E_API_URL}/posts`, {
++    headers: {
++      Authorization: `Bearer ${user.accessToken}`,
++      "Idempotency-Key": crypto.randomUUID(),
++    },
++    data: {
++      category: "entendimento",
++      title: "Reflexão sobre a passagem bíblica",
++      content: "Partilha para validar o filtro de entendimento confirmado.",
++      gospelCardSlug: last.slug,
++    },
++  });
++  expect(post.ok()).toBeTruthy();
++  expect((await post.json()).post.status).toBe("published");
++  await signIn(page, user);
++  await openLibrary(page);
++  await count(page, 71);
++  await page.getByLabel("O meu progresso").selectOption("understood");
++  await count(page, 1);
++  await expect(teaching(page, last.slug)).toBeVisible();
++  await page.getByLabel("O meu progresso").selectOption("all");
++  await page.getByLabel("Evangelho", { exact: true }).selectOption("Mateus");
++  await count(page, matching.length);
++  await search(page).fill("Mateus");
++  await count(page, matching.length);
++  // O primeiro ensinamento é apresentado como Antigo Testamento, mas refere Mateus.
++  await expect(teaching(page, "profecias-da-vinda-do-messias")).toHaveCount(1);
++  await teaching(page, last.slug).scrollIntoViewIfNeeded();
++  const before = await library(page).evaluate((region) => region.scrollTop);
++  expect(before).toBeGreaterThan(0);
++  await teaching(page, last.slug).click();
++  await expect(page.getByRole("checkbox", { name: "Lido", exact: true })).toBeEnabled();
++  await page.getByRole("checkbox", { name: "Lido", exact: true }).click();
++  await expect(page.getByRole("checkbox", { name: "Lido", exact: true })).toHaveAttribute("aria-checked", "true");
++  await page.getByRole("link", { name: "Voltar", exact: true }).click();
++  await expect(page.getByLabel("Evangelho", { exact: true })).toHaveValue("Mateus");
++  await expect(search(page)).toHaveValue("Mateus");
++  await expect.poll(() => library(page).evaluate((region) => region.scrollTop)).toBeGreaterThan(0);
++  await expect(teaching(page, last.slug)).toBeInViewport();
++  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
++  await context.setOffline(true);
++  try {
++    await page.reload();
++    await count(page, 71);
++    await page.getByLabel("Evangelho", { exact: true }).selectOption("Mateus");
++    await page.getByLabel("O meu progresso").selectOption("read");
++    await count(page, 1);
++    await expect(teaching(page, last.slug)).toBeVisible();
++    await page.getByLabel("O meu progresso").selectOption("understood");
++    await count(page, 1);
++    await expect(teaching(page, last.slug)).toBeVisible();
++    await search(page).fill("pesquisa-sem-correspondencia-xyz");
++    await count(page, 0);
++    await expect(page.getByRole("heading", { name: "Sem resultados" })).toBeVisible();
++    await page.getByRole("button", { name: "Limpar filtros" }).click();
++    await count(page, 71);
++  } finally {
++    await context.setOffline(false);
++  }
++  await search(page).fill("Mateus");
++  await signOut(page);
++  await signIn(page, await createTestUser());
++  await openLibrary(page);
++  await expect(search(page)).toHaveValue("");
++  await count(page, 71);
++  await page.getByLabel("O meu progresso").selectOption("read");
++  await count(page, 0);
++});
++
++test("E12.A.2b: etiquetas do menu por rato e teclado, e texto de contribuição maior em desktop", async ({ page }) => {
++  await page.setViewportSize({ width: 1440, height: 900 });
++  await signIn(page, await createTestUser());
++  await page.getByRole("button", { name: "Colapsar menu lateral" }).click();
++  const nav = page.locator("#desktop-navigation");
++  await nav.getByRole("link", { name: "Perfil", exact: true }).hover();
++  await expect(page.getByRole("tooltip")).toHaveText("Perfil");
++  await page.mouse.move(400, 100);
++  await nav.getByRole("link", { name: "Explorar", exact: true }).focus();
++  await expect(page.getByRole("tooltip")).toHaveText("Explorar");
++  await page.keyboard.press("Escape");
++  await expect(page.getByRole("tooltip")).toHaveCount(0);
++  await nav.getByRole("link", { name: "Contribuir", exact: true }).click();
++  await page.getByText("Contribuição não técnica", { exact: true }).click();
++  const description = page.getByText(/Sugerir vídeos, artigos e recursos/);
++  await expect(description).toHaveCSS("font-size", "16px");
++  await expect(page.getByText("Conteúdo seleccionado", { exact: true })).toBeVisible();
++  await page.setViewportSize({ width: 393, height: 878 });
++  await expect(description).toHaveCSS("font-size", "14px");
++});
++
++test("E12.A.2b: partilha nativa opcional recebe apenas a ligação pública e conserva alternativas", async ({ page }) => {
++  await page.addInitScript(() => {
++    Object.defineProperty(navigator, "share", { configurable: true, value: async (data: ShareData) => {
++      document.documentElement.dataset.testShare = JSON.stringify(data);
++      throw new DOMException("Cancelled", "AbortError");
++    } });
++    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
++  });
++  await signIn(page, await createTestUser());
++  await page.goto("/gospel/profecias-da-vinda-do-messias");
++  await page.getByRole("button", { name: "Partilhar ensinamento" }).click();
++  const dialog = page.getByRole("dialog", { name: "Partilhar ensinamento" });
++  const url = `${origin}/share?teaching=profecias-da-vinda-do-messias`;
++  await dialog.getByRole("button", { name: "Mais opções" }).click();
++  await expect(page.locator("html")).toHaveAttribute("data-test-share", JSON.stringify({ url }));
++  await expect(dialog.getByRole("status")).toHaveText("");
++  await expect(dialog.getByRole("link", { name: "Facebook" })).toHaveAttribute("href", `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`);
++  await page.keyboard.press("Escape");
++  await page.evaluate(() => Object.defineProperty(navigator, "share", { configurable: true, value: undefined }));
++  await page.getByRole("button", { name: "Partilhar ensinamento" }).click();
++  await expect(dialog.getByRole("button", { name: "Mais opções" })).toHaveCount(0);
++  await expect(dialog.getByRole("button", { name: "Copiar ligação" })).toBeVisible();
++});
+diff --git a/apps/web/src/components/content/SearchInput.tsx b/apps/web/src/components/content/SearchInput.tsx
+index e8969c4..4688bac 100644
+--- a/apps/web/src/components/content/SearchInput.tsx
++++ b/apps/web/src/components/content/SearchInput.tsx
+@@ -4,12 +4,14 @@ export interface SearchInputProps {
+   value: string;
+   onChange: (v: string) => void;
+   placeholder?: string;
++  label?: string;
+ }
+ 
+ export function SearchInput({
+   value,
+   onChange,
+   placeholder = "Pesquisar…",
++  label,
+ }: SearchInputProps) {
+   return (
+     <div className="relative">
+@@ -20,17 +22,18 @@ export function SearchInput({
+       />
+       <input
+         type="search"
++        aria-label={label ?? placeholder}
+         value={value}
+         onChange={(e) => onChange(e.target.value)}
+         placeholder={placeholder}
+-        className="w-full h-10 pl-9 pr-9 rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] text-[length:var(--fs-sm)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
++        className="w-full min-h-11 pl-9 pr-11 rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-[color:var(--color-surface)] text-[length:var(--fs-sm)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
+       />
+       {value && (
+         <button
+           type="button"
+           onClick={() => onChange("")}
+           aria-label="Limpar pesquisa"
+-          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-[color:var(--color-surface-2)]"
++          className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded hover:bg-[color:var(--color-surface-2)]"
+         >
+           <X size={14} aria-hidden />
+         </button>
+diff --git a/apps/web/src/components/contribute/ContributionAccordion.tsx b/apps/web/src/components/contribute/ContributionAccordion.tsx
+index e614592..4f6056c 100644
+--- a/apps/web/src/components/contribute/ContributionAccordion.tsx
++++ b/apps/web/src/components/contribute/ContributionAccordion.tsx
+@@ -38,7 +38,7 @@ export function ContributionItem({
+       <div className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)]">
+         {icon}
+       </div>
+-      <div className="flex flex-col min-w-0">
++      <div className="flex flex-col min-w-0 gap-1">
+         <span className="font-medium text-[length:var(--fs-sm)]">{title}</span>
+         <span className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
+           {description}
+diff --git a/apps/web/src/components/layout/Sidebar.tsx b/apps/web/src/components/layout/Sidebar.tsx
+index 88f0a97..e69e036 100644
+--- a/apps/web/src/components/layout/Sidebar.tsx
++++ b/apps/web/src/components/layout/Sidebar.tsx
+@@ -8,6 +8,7 @@ import {
+   Home,
+   User,
+ } from "lucide-react";
++import { Tooltip } from "../Tooltip";
+ import { cn } from "@/lib/utils/cn";
+ 
+ const items = [
+@@ -39,25 +40,33 @@ export function Sidebar({
+         className="flex-1 flex flex-col py-4 gap-2 px-2 overflow-y-auto"
+         aria-label="Navegação principal"
+       >
+-        {items.map(({ to, label, icon: Icon }) => (
+-          <Link
+-            key={to}
+-            to={to}
+-            className={cn(
+-              "flex items-center gap-3 px-3 h-11 shrink-0 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text)]",
+-              collapsed && "justify-center px-0",
+-            )}
+-            activeProps={{
+-              className:
+-                "bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)] font-medium",
+-            }}
+-            aria-label={label}
+-            title={collapsed ? label : undefined}
+-          >
+-            <Icon size={20} aria-hidden />
+-            {!collapsed && <span>{label}</span>}
+-          </Link>
+-        ))}
++        {items.map(({ to, label, icon: Icon }) => {
++          const link = (
++            <Link
++              key={to}
++              to={to}
++              className={cn(
++                "flex items-center gap-3 px-3 h-11 shrink-0 rounded-[var(--radius-md)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text)]",
++                collapsed && "justify-center px-0",
++              )}
++              activeProps={{
++                className:
++                  "bg-[color:var(--color-surface-2)] text-[color:var(--color-primary)] font-medium",
++              }}
++              aria-label={label}
++            >
++              <Icon size={20} aria-hidden />
++              {!collapsed && <span>{label}</span>}
++            </Link>
++          );
++          return collapsed ? (
++            <Tooltip key={to} content={label} side="right">
++              {link}
++            </Tooltip>
++          ) : (
++            link
++          );
++        })}
+       </nav>
+ 
+       <div className="p-2 border-t border-[color:var(--color-border)]">
+diff --git a/apps/web/src/components/sections/GospelCard.tsx b/apps/web/src/components/sections/GospelCard.tsx
+index cc0af08..4bab294 100644
+--- a/apps/web/src/components/sections/GospelCard.tsx
++++ b/apps/web/src/components/sections/GospelCard.tsx
+@@ -21,21 +21,21 @@ export function GospelCard({
+   understood = false,
+ }: GospelCardProps) {
+   return (
+-    <Card className="flex flex-col gap-2">
++    <Card className="flex flex-col gap-3 min-w-0">
+       <Link
+         to="/gospel/$slug"
+         params={{ slug }}
+         className="flex flex-col gap-2 group"
+       >
+-        <div className="flex items-start justify-between gap-3">
+-          <h3 className="font-semibold text-[length:var(--fs-lg)] group-hover:text-[color:var(--color-primary)]">
++        <div className="flex flex-col gap-1">
++          <h2 className="font-semibold text-[length:var(--fs-lg)] break-words group-hover:text-[color:var(--color-primary)]">
+             {title}
+-          </h3>
+-          <span className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)] whitespace-nowrap mt-1">
++          </h2>
++          <span className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)] break-words">
+             {gospelReference}
+           </span>
+         </div>
+-        <p className="font-serif text-[length:var(--fs-sm)] leading-relaxed text-[color:var(--color-text-muted)]">
++        <p className="font-serif text-[length:var(--fs-base)] leading-relaxed break-words text-[color:var(--color-text-muted)]">
+           {summary}
+         </p>
+       </Link>
+@@ -43,7 +43,7 @@ export function GospelCard({
+       {(read || understood) && (
+         <div className="flex flex-wrap gap-2">
+           {read && (
+-            <Badge tone="success">
++            <Badge tone="neutral" className="teaching-read-badge">
+               <Check size={12} aria-hidden />
+               Lido
+             </Badge>
+@@ -57,11 +57,11 @@ export function GospelCard({
+         </div>
+       )}
+ 
+-      <div className="mt-1 flex justify-end">
++      <div className="mt-auto pt-1 flex justify-end">
+         <Link
+           to="/gospel/$slug"
+           params={{ slug }}
+-          className="inline-flex items-center justify-center h-9 px-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] text-[length:var(--fs-sm)] font-medium hover:bg-[color:var(--color-surface-2)]"
++          className="inline-flex items-center justify-center min-h-11 px-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] text-[length:var(--fs-sm)] font-medium hover:bg-[color:var(--color-surface-2)]"
+         >
+           Estudar
+         </Link>
+diff --git a/apps/web/src/components/sections/ShareButton.tsx b/apps/web/src/components/sections/ShareButton.tsx
+index 407b5df..d836bad 100644
+--- a/apps/web/src/components/sections/ShareButton.tsx
++++ b/apps/web/src/components/sections/ShareButton.tsx
+@@ -1,4 +1,4 @@
+-import { Copy, MessageCircle, Send, Share2 } from "lucide-react";
++import { Copy, Facebook, MessageCircle, Send, Share2 } from "lucide-react";
+ import { useRef, useState } from "react";
+ import { Button } from "../Button";
+ import { Dialog } from "../Dialog";
+@@ -18,6 +18,19 @@ export function ShareButton({ target }: { target: ShareTarget }) {
+   const label =
+     "post" in target ? "Partilhar publicação" : "Partilhar ensinamento";
+ 
++  const nativeShare =
++    typeof navigator.share === "function" &&
++    (typeof navigator.canShare !== "function" || navigator.canShare({ url }));
++
++  async function shareNative() {
++    try {
++      await navigator.share({ url });
++    } catch (error) {
++      if (!(error instanceof DOMException && error.name === "AbortError"))
++        setMessage("Não foi possível partilhar. Usa uma das outras opções.");
++    }
++  }
++
+   async function copy() {
+     try {
+       await navigator.clipboard.writeText(url);
+@@ -87,7 +100,27 @@ export function ShareButton({ target }: { target: ShareTarget }) {
+               >
+                 <Send size={16} aria-hidden /> Telegram
+               </a>
++              <a
++                href={links.facebook}
++                target="_blank"
++                rel="noopener noreferrer"
++                className={linkClass}
++              >
++                <Facebook size={16} aria-hidden /> Facebook
++              </a>
++              {nativeShare && (
++                <Button
++                  type="button"
++                  variant="secondary"
++                  onClick={() => void shareNative()}
++                >
++                  <Share2 size={16} aria-hidden /> Mais opções
++                </Button>
++              )}
+             </div>
++            <p className="text-[length:var(--fs-sm)] text-[color:var(--color-text-muted)]">
++              As plataformas externas requerem ligação à Internet.
++            </p>
+             <p role="status" className="text-[length:var(--fs-sm)]">
+               {message}
+             </p>
+diff --git a/apps/web/src/lib/hooks/useReadState.ts b/apps/web/src/lib/hooks/useReadState.ts
+index 9feeaba..3b67d7b 100644
+--- a/apps/web/src/lib/hooks/useReadState.ts
++++ b/apps/web/src/lib/hooks/useReadState.ts
+@@ -32,7 +32,7 @@ export function useReadState(slug: string) {
+   };
+ }
+ 
+-export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
++export function useReadStates(slugs: string[]) {
+   const ownerId = useStudyOwner();
+   const joined = JSON.stringify(slugs);
+   const result = useLiveQuery(async () => {
+@@ -55,6 +55,6 @@ export function useReadStates(slugs: string[]): Map<string, ReadStateValues> {
+     };
+   }, [ownerId, joined]);
+   if (!result || result.ownerId !== ownerId || result.joined !== joined)
+-    return new Map();
+-  return result.map;
++    return { states: new Map<string, ReadStateValues>(), ready: !ownerId };
++  return { states: result.map, ready: true };
+ }
+diff --git a/apps/web/src/lib/utils/shareLinks.ts b/apps/web/src/lib/utils/shareLinks.ts
+index 9a31d60..997b333 100644
+--- a/apps/web/src/lib/utils/shareLinks.ts
++++ b/apps/web/src/lib/utils/shareLinks.ts
+@@ -11,6 +11,7 @@ export function shareUrl(target: ShareTarget): string {
+ export function shareDestinations(url: string) {
+   return {
+     whatsapp: `https://wa.me/?text=${encodeURIComponent(url)}`,
++    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
+     telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}`,
+   };
+ }
+diff --git a/apps/web/src/lib/utils/teachingFilters.ts b/apps/web/src/lib/utils/teachingFilters.ts
+new file mode 100644
+index 0000000..d065d32
+--- /dev/null
++++ b/apps/web/src/lib/utils/teachingFilters.ts
+@@ -0,0 +1,50 @@
++import type { GospelCardPublic } from "@comunidade/shared";
++import type { ReadStateValues } from "@/lib/db/studyProgress";
++
++export const GOSPEL_BOOKS = ["Mateus", "Marcos", "Lucas", "João"] as const;
++export type GospelBook = "all" | (typeof GOSPEL_BOOKS)[number];
++export type GospelProgress = "all" | "unread" | "read" | "understood";
++
++export interface TeachingFilters {
++  query: string;
++  book: GospelBook;
++  progress: GospelProgress;
++}
++
++export function filterTeachings(
++  cards: readonly GospelCardPublic[],
++  filters: TeachingFilters,
++  states: ReadonlyMap<string, ReadStateValues>,
++): GospelCardPublic[] {
++  const query = filters.query.trim().toLowerCase();
++  return cards.filter((card) => {
++    if (
++      query &&
++      ![
++        card.title,
++        card.summary,
++        card.gospelReference,
++        ...card.ntReferences,
++        ...card.otReferences,
++      ].some((text) => text.toLowerCase().includes(query))
++    ) {
++      return false;
++    }
++    if (
++      filters.book !== "all" &&
++      ![card.gospelReference, ...card.ntReferences].some((reference) =>
++        reference.split(";").some((part) => {
++          const value = part.trim();
++          return value === filters.book || value.startsWith(`${filters.book} `);
++        }),
++      )
++    ) {
++      return false;
++    }
++    const state = states.get(card.slug);
++    if (filters.progress === "read") return !!state?.read;
++    if (filters.progress === "unread") return !state?.read;
++    if (filters.progress === "understood") return !!state?.understood;
++    return true;
++  });
++}
+diff --git a/apps/web/src/routes/contribute.tsx b/apps/web/src/routes/contribute.tsx
+index 8718387..e326c10 100644
+--- a/apps/web/src/routes/contribute.tsx
++++ b/apps/web/src/routes/contribute.tsx
+@@ -33,7 +33,7 @@ const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Contribuir
+ function ContributePage() {
+   return (
+     <AppLayout>
+-      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6 xl:max-w-6xl xl:px-8 xl:py-8">
++      <div className="contribute-page max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6 xl:max-w-6xl xl:px-8 xl:py-8">
+         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">
+           Contribuir
+         </h1>
+@@ -47,7 +47,7 @@ function ContributePage() {
+ 
+         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:items-start">
+           <Card className="flex flex-col gap-3">
+-            <h2 className="font-semibold">Código aberto</h2>
++            <h2 className="font-semibold text-[length:var(--fs-xl)]">Código aberto</h2>
+             <p className="text-[length:var(--fs-sm)]">
+               Consulta o código, as instruções de contribuição e as tarefas
+               abertas.
+@@ -123,7 +123,7 @@ function ContributePage() {
+               />
+               <ContributionItem
+                 icon={<Globe2 size={20} aria-hidden />}
+-                title="Conteúdo curado"
++                title="Conteúdo seleccionado"
+                 description="Sugerir vídeos, artigos e recursos que edifiquem — com atribuição e fonte."
+               />
+               <ContributionItem
+diff --git a/apps/web/src/routes/gospel.index.tsx b/apps/web/src/routes/gospel.index.tsx
+index 41a7063..131121c 100644
+--- a/apps/web/src/routes/gospel.index.tsx
++++ b/apps/web/src/routes/gospel.index.tsx
+@@ -1,7 +1,8 @@
+ import { createFileRoute } from "@tanstack/react-router";
+-import { useMemo, useState } from "react";
++import { useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { BookOpen } from "lucide-react";
+ import { RequireAuth } from "@/lib/auth/RequireAuth";
++import { tokenStorage } from "@/lib/auth/tokenStorage";
+ import { AppLayout } from "@/components/layout/AppLayout";
+ import { GospelCard } from "@/components/sections/GospelCard";
+ import { SearchInput } from "@/components/content/SearchInput";
+@@ -10,87 +11,217 @@ import { ErrorState } from "@/components/ErrorState";
+ import { Skeleton } from "@/components/Skeleton";
+ import { useCards } from "@/lib/hooks/queries/useCards";
+ import { useReadStates } from "@/lib/hooks/useReadState";
++import { useStudyOwner } from "@/lib/hooks/useStudyOwner";
++import { useAuthStore } from "@/lib/stores/authStore";
++import {
++  filterTeachings,
++  GOSPEL_BOOKS,
++  type GospelBook,
++  type GospelProgress,
++  type TeachingFilters,
++} from "@/lib/utils/teachingFilters";
+ 
+ export const Route = createFileRoute("/gospel/")({
+   component: () => (
+     <RequireAuth>
+-      <GospelListPage />
++      <GospelListGuarded />
+     </RequireAuth>
+   ),
+ });
+ 
+-function GospelListPage() {
+-  const { data: cards, isLoading, isError, refetch } = useCards();
+-  const [query, setQuery] = useState("");
++interface LibraryView extends TeachingFilters {
++  scroll: number;
++  pageScroll: number;
++}
++const initialView: LibraryView = {
++  query: "",
++  book: "all",
++  progress: "all",
++  scroll: 0,
++  pageScroll: 0,
++};
++let remembered: { session: string; view: LibraryView } | undefined;
++// Só em memória, nunca na URL ou IndexedDB. Uma nova sessão não herda filtros.
++useAuthStore.subscribe((state) => {
++  if (
++    state.status === "unauthenticated" ||
++    remembered?.session !== tokenStorage.bound()
++  ) {
++    remembered = undefined;
++  }
++});
++
++function GospelListGuarded() {
++  const owner = useStudyOwner();
++  const session = tokenStorage.bound();
++  return owner && session ? (
++    <GospelListPage key={session} session={session} />
++  ) : null;
++}
+ 
++function GospelListPage({ session }: { session: string }) {
++  const { data: cards, isLoading, isError, refetch } = useCards();
++  const [view, setView] = useState<LibraryView>(() =>
++    remembered?.session === session ? remembered.view : initialView,
++  );
++  const region = useRef<HTMLElement>(null);
++  const restore = useRef(true);
++  const currentView = useRef(view);
+   const slugs = useMemo(() => cards?.map((c) => c.slug) ?? [], [cards]);
+-  const readStates = useReadStates(slugs);
++  const { states, ready } = useReadStates(slugs);
++  const waitingForProgress = view.progress !== "all" && !ready;
++  const { query, book, progress } = view;
++  const filtered = useMemo(
++    () => filterTeachings(cards ?? [], { query, book, progress }, states),
++    [cards, query, book, progress, states],
++  );
+ 
+-  const filtered = useMemo(() => {
+-    if (!cards) return [];
+-    if (!query.trim()) return cards;
+-    const q = query.trim().toLowerCase();
+-    return cards.filter(
+-      (c) =>
+-        c.title.toLowerCase().includes(q) ||
+-        c.summary.toLowerCase().includes(q) ||
+-        c.gospelReference.toLowerCase().includes(q),
+-    );
+-  }, [cards, query]);
++  function remember(next: LibraryView) {
++    currentView.current = next;
++    if (tokenStorage.bound() === session) remembered = { session, view: next };
++  }
+ 
++  function change(patch: Partial<LibraryView>) {
++    const next = { ...currentView.current, ...patch, scroll: 0, pageScroll: 0 };
++    restore.current = false;
++    remember(next);
++    setView(next);
++    if (region.current) region.current.scrollTop = 0;
++    window.scrollTo(0, 0);
++  }
++
++  useLayoutEffect(() => {
++    if (!restore.current || !region.current || !cards || waitingForProgress) return;
++    const frame = requestAnimationFrame(() => {
++      if (!region.current) return;
++      region.current.scrollTop = currentView.current.scroll;
++      window.scrollTo(0, currentView.current.pageScroll);
++      restore.current = false;
++    });
++    return () => cancelAnimationFrame(frame);
++  }, [cards, waitingForProgress]);
++
++  useLayoutEffect(() => {
++    const recordPageScroll = () => {
++      if (restore.current || tokenStorage.bound() !== session) return;
++      const next = { ...currentView.current, pageScroll: window.scrollY };
++      currentView.current = next;
++      remembered = { session, view: next };
++    };
++    window.addEventListener("scroll", recordPageScroll, { passive: true });
++    return () => window.removeEventListener("scroll", recordPageScroll);
++  }, [session]);
++
++  const hasFilters = !!query.trim() || book !== "all" || progress !== "all";
+   return (
+     <AppLayout>
+-      <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
++      <div className="gospel-library max-w-7xl mx-auto px-4 py-4 lg:px-8 lg:py-6 flex flex-col gap-3">
+         <h1 className="font-serif text-[length:var(--fs-3xl)] text-[color:var(--color-primary)]">
+           Os Ensinamentos de Cristo
+         </h1>
+-
+         <SearchInput
+           value={query}
+-          onChange={setQuery}
++          onChange={(query) => change({ query })}
+           placeholder="Pesquisar por título ou passagem"
+         />
+-
+-        {isLoading && (
+-          <div className="flex flex-col gap-3">
+-            {Array.from({ length: 4 }).map((_, i) => (
+-              <Skeleton key={i} className="h-40 w-full" />
+-            ))}
+-          </div>
+-        )}
+-
+-        {isError && <ErrorState onRetry={() => refetch()} />}
+-
+-        {!isLoading && !isError && filtered.length === 0 && (
+-          <EmptyState
+-            icon={BookOpen}
+-            title={query ? "Sem resultados" : "Sem cards ainda"}
+-            description={
+-              query
+-                ? "Tenta outra pesquisa."
+-                : "Os ensinamentos aparecerão aqui."
++        <div className="flex flex-wrap gap-2 items-end">
++          <label className="flex flex-col flex-1 min-w-0 gap-1 text-sm">
++            Evangelho
++            <select
++              className="min-h-11 w-full rounded-md border border-[#817970] bg-[color:var(--color-surface)] px-2"
++              value={book}
++              onChange={(e) => change({ book: e.target.value as GospelBook })}
++            >
++              <option value="all">Todos</option>
++              {GOSPEL_BOOKS.map((book) => (
++                <option key={book}>{book}</option>
++              ))}
++            </select>
++          </label>
++          <label className="flex flex-col flex-1 min-w-0 gap-1 text-sm">
++            O meu progresso
++            <select
++              className="min-h-11 w-full rounded-md border border-[#817970] bg-[color:var(--color-surface)] px-2"
++              value={progress}
++              onChange={(e) => change({ progress: e.target.value as GospelProgress })}
++            >
++              <option value="all">Todos</option>
++              <option value="unread">Por ler</option>
++              <option value="read">Já lidos</option>
++              <option value="understood">Com entendimento</option>
++            </select>
++          </label>
++        </div>
++        <div className="flex flex-wrap items-center justify-between gap-2">
++          <p role="status" className="text-sm text-[color:var(--color-text-muted)]">
++            {isLoading || waitingForProgress
++              ? "A carregar ensinamentos…"
++              : cards
++                ? `${filtered.length} de ${cards.length} ensinamentos`
++                : "Ensinamentos indisponíveis"}
++          </p>
++          {hasFilters && (
++            <button
++              type="button"
++              className="min-h-11 underline text-sm"
++              onClick={() => change(initialView)}
++            >
++              Limpar filtros
++            </button>
++          )}
++        </div>
++        <section
++          ref={region}
++          aria-label="Lista de ensinamentos"
++          tabIndex={0}
++          className="gospel-library-scroll min-w-0 p-1"
++          onScroll={(event) => {
++            if (!restore.current) {
++              remember({
++                ...currentView.current,
++                scroll: event.currentTarget.scrollTop,
++              });
+             }
+-          />
+-        )}
+-
+-        {!isLoading && filtered.length > 0 && (
+-          <div className="flex flex-col gap-3">
+-            {filtered.map((c) => {
+-              const state = readStates.get(c.slug);
+-              return (
+-                <GospelCard
+-                  key={c.slug}
+-                  slug={c.slug}
+-                  title={c.title}
+-                  gospelReference={c.gospelReference}
+-                  summary={c.summary}
+-                  read={state?.read}
+-                  understood={state?.understood}
+-                />
+-              );
+-            })}
+-          </div>
+-        )}
++          }}
++        >
++          {(isLoading || waitingForProgress) && (
++            <div className="gospel-library-grid">
++              {Array.from({ length: 4 }).map((_, i) => (
++                <Skeleton key={i} className="h-40 w-full" />
++              ))}
++            </div>
++          )}
++          {isError && <ErrorState onRetry={() => refetch()} />}
++          {!isLoading && !waitingForProgress && !isError && filtered.length === 0 && (
++            <EmptyState
++              icon={BookOpen}
++              title={hasFilters ? "Sem resultados" : "Sem ensinamentos ainda"}
++              description={
++                hasFilters
++                  ? "Experimenta outra pesquisa ou altera os filtros."
++                  : "Os ensinamentos aparecerão aqui."
++              }
++            />
++          )}
++          {!isLoading && !waitingForProgress && filtered.length > 0 && (
++            <div className="gospel-library-grid">
++              {filtered.map((c) => {
++                const state = states.get(c.slug);
++                return (
++                  <GospelCard
++                    key={c.slug}
++                    slug={c.slug}
++                    title={c.title}
++                    gospelReference={c.gospelReference}
++                    summary={c.summary}
++                    read={state?.read}
++                    understood={state?.understood}
++                  />
++                );
++              })}
++            </div>
++          )}
++        </section>
+       </div>
+     </AppLayout>
+   );
+diff --git a/apps/web/src/styles/globals.css b/apps/web/src/styles/globals.css
+index a7dbff7..0bcfc01 100644
+--- a/apps/web/src/styles/globals.css
++++ b/apps/web/src/styles/globals.css
+@@ -90,3 +90,67 @@
+   align-items: center;
+   min-height: 24px;
+ }
++
++/* E12.A.2b: biblioteca adaptada à largura efectiva, incluindo o menu lateral. */
++.gospel-library {
++  container-type: inline-size;
++}
++.teaching-read-badge {
++  background: #dcfce7;
++  color: #166534;
++}
++.gospel-library-grid {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  gap: 1rem;
++}
++@container (min-width: 38rem) {
++  .gospel-library-grid {
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++  }
++}
++@container (min-width: 68rem) {
++  .gospel-library-grid {
++    grid-template-columns: repeat(3, minmax(0, 1fr));
++  }
++}
++/* Em alturas reduzidas (zoom, teclado, orientação horizontal), deixar a página
++   rolar naturalmente. Nunca esconder conteúdo atrás da navegação inferior. */
++@media (min-height: 740px) {
++  .gospel-library {
++    height: calc(100vh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom));
++    height: calc(100dvh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom));
++  }
++  .gospel-library > :not(.gospel-library-scroll) {
++    flex-shrink: 0;
++  }
++  .gospel-library-scroll {
++    flex: 1 1 0;
++    min-height: 12rem;
++    overflow-y: auto;
++    scrollbar-gutter: stable;
++    scroll-padding-block: 0.5rem;
++  }
++}
++@media (min-height: 740px) and (min-width: 1024px) {
++  .gospel-library {
++    height: calc(100vh - var(--header-h));
++    height: calc(100dvh - var(--header-h));
++  }
++}
++/* Escala localizada: não modificar a tipografia do restante layout. */
++@media (min-width: 1024px) {
++  .contribute-page {
++    --fs-xs: 0.875rem;
++    --fs-sm: 1rem;
++    --fs-base: 1.0625rem;
++    --fs-xl: 1.375rem;
++    --fs-3xl: 2rem;
++    font-size: var(--fs-base);
++    line-height: 1.6;
++  }
++  .contribute-page p,
++  .contribute-page span {
++    line-height: 1.6;
++  }
++}
+diff --git a/docs/registos/E12-a2a-home-suporte-contribuir.md b/docs/registos/E12-a2a-home-suporte-contribuir.md
+index fe18982..33935d7 100644
+--- a/docs/registos/E12-a2a-home-suporte-contribuir.md
++++ b/docs/registos/E12-a2a-home-suporte-contribuir.md
+@@ -89,3 +89,15 @@ Na revisão visual, verificar a 1920/1440/1280/1024/768/393/320 px, os temas
+ claro e escuro, as variantes de Sidebar, foco por teclado, zoom, scroll,
+ rodapé e imagens offline. A revisão de Perfil, Explorar e Administração
+ continua reservada para as fases seguintes.
++
++
++## Encerramento funcional — 27/12/2026
++
++Resultados locais comunicados: 4/4 novos E2E (1,5 min), 26/26 regressões
++(3,5 min), 2/2 fronteiras PWA (2,9 min) e 93/93 suite integral (11,1 min).
++Total: 125 execuções aprovadas; baseline 798 API (última validação A.1c)
+++ 93 E2E = 891. A revisão visual confirmou as três páginas desktop.
++A repetição de 12 execuções não foi comunicada. A correcção TS2769 no teste
++public-experience.spec.ts valida explicitamente href antes da asserção;
++a confirmação separada do typecheck e Prettier após essa correcção fica
++para a próxima validação. Tooltips e tipografia de Contribuir seguem A.2b.
+diff --git a/docs/registos/E12-a2b-ensinamentos.md b/docs/registos/E12-a2b-ensinamentos.md
+new file mode 100644
+index 0000000..03c98ad
+--- /dev/null
++++ b/docs/registos/E12-a2b-ensinamentos.md
+@@ -0,0 +1,56 @@
++# E12.A.2b — Biblioteca de ensinamentos e polimento transversal
++
++Estado: implementada, a validar localmente. Baseline: 798 API + 93 E2E = 891.
++
++## Decisões
++
++- Reutilizar Tooltip (Radix) no menu lateral recolhido; hover, foco, Escape,
++  nomes acessíveis e estado activo preservados. Navbar inferior inalterada.
++- Tipografia localizada em Contribuir a partir de 1024 CSS px: 17 px de
++  base, 16 px de texto secundário, 14 px auxiliar, 22 px subtítulos,
++  32 px título, entrelinha 1,6. «Conteúdo seleccionado» em vez de «curado».
++- Biblioteca: todos os 71 ensinamentos do seed real, sem virtualização ou
++  paginação nova. Grelha de uma a três colunas segundo largura interna
++  (38rem e 68rem), não apenas largura da janela. Referências longas quebram
++  linha; Estudar com altura mínima de 44 px; contraste do selo Lido revisto.
++- Uma região de rolagem própria, identificável e focável, quando a altura
++  do viewport é pelo menos 740 CSS px; considerar header e navbar/safe area.
++  Em alturas inferiores, rolagem natural, inclusive orientação horizontal
++  e muitos cenários de zoom. Não ocultar controlos em alturas pequenas.
++  Testar teclado virtual e zoom real: não se reivindica conformidade WCAG.
++- Pesquisa local por título, resumo e referências (AT e NT); filtro por
++  Evangelho considera a referência principal e as referências NT, incluindo
++  ensinamentos com vários Evangelhos. Ordem original do seed preservada.
++- Progresso local: por ler, lidos, entendimento confirmado (não pendente
++  nem simples marca antiga). Esperar a leitura Dexie antes de aplicar filtros
++  de progresso; não prometer informação remota mais recente em offline.
++- Pesquisa, filtros e posições de scroll em memória, associados à geração
++  de sessão já existente; limpar ao terminar/mudar de sessão. Regresso SPA
++  preserva a vista; reload completo reinicia. Restauro por posição numérica,
++  sujeito a mudanças de geometria, dados e tamanho do viewport.
++- Partilha: adicionar Facebook ao ShareButton comum, sem SDK; Web Share API
++  facultativa com detecção de disponibilidade, cancelamento sem erro, e
++  alternativas existentes preservadas. Apenas URL pública produzida por
++  shareUrl; nenhum novo dado pessoal, token ou permissão. Não alterar a
++  autorização de partilha existente, nem visitar plataformas nos testes.
++- Leitura individual, compositor, Comunhão, API, schema, dependências e
++  lockfile mantidos. Comunhão e posição do Ámen reservadas para A.2c.
++
++## Validação prevista
++
++Quatro novos testes em teaching-library.spec.ts: 71 cartões reais e grelha
++1440/768/393/320, altura curta, filtros e regresso com posição, progresso
++confirmado e local offline, isolamento após logout, tooltips e tipografia,
++Web Share simulada apenas na fronteira do navegador. Os testes de share.spec.ts
++existentes verificam também o novo href Facebook e rel seguro para publicações
++públicas e ensinamentos. Não visitar destinos externos.
++
++Executar typecheck normal e E2E, lint, build, Prettier, git diff --check;
++novos cenários isolados e repetidos, regressões offline, progresso contextual,
++partilha, navegação e PWA; suite integral 97 E2E prevista (895 testes com
++última baseline API). Não foi executada a suite real neste ambiente.
++
++Revisão visual: lista com os 71 cartões, ambos os temas, menu recolhido e
++expandido, scroll por rato/teclado/toque, filtros em offline, zoom a 200%,
++orientação horizontal, teclado móvel, referências longas e regresso da leitura.
++Medições em dispositivos modestos decidirão se virtualização é necessária.

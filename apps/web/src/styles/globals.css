@@ -90,3 +90,71 @@
   align-items: center;
   min-height: 24px;
 }
+
+/* E12.A.2b: biblioteca adaptada à largura efectiva, incluindo o menu lateral. */
+.gospel-library {
+  container-type: inline-size;
+}
+.teaching-read-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+.gospel-library-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+@container (min-width: 38rem) {
+  .gospel-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 68rem) {
+  .gospel-library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Em alturas reduzidas (zoom, teclado, orientação horizontal), deixar a página
+   rolar naturalmente. Nunca esconder conteúdo atrás da navegação inferior. */
+@media (min-height: 740px) {
+  .gospel-library {
+    height: calc(
+      100vh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom)
+    );
+    height: calc(
+      100dvh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom)
+    );
+  }
+  .gospel-library > :not(.gospel-library-scroll) {
+    flex-shrink: 0;
+  }
+  .gospel-library-scroll {
+    flex: 1 1 0;
+    min-height: 12rem;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 0.5rem;
+  }
+}
+@media (min-height: 740px) and (min-width: 1024px) {
+  .gospel-library {
+    height: calc(100vh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
+  }
+}
+/* Escala localizada: não modificar a tipografia do restante layout. */
+@media (min-width: 1024px) {
+  .contribute-page {
+    --fs-xs: 0.875rem;
+    --fs-sm: 1rem;
+    --fs-base: 1.0625rem;
+    --fs-xl: 1.375rem;
+    --fs-3xl: 2rem;
+    font-size: var(--fs-base);
+    line-height: 1.6;
+  }
+  .contribute-page p,
+  .contribute-page span {
+    line-height: 1.6;
+  }
+}

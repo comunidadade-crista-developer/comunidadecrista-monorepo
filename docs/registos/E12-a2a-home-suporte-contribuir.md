@@ -89,3 +89,15 @@ Na revisão visual, verificar a 1920/1440/1280/1024/768/393/320 px, os temas
 claro e escuro, as variantes de Sidebar, foco por teclado, zoom, scroll,
 rodapé e imagens offline. A revisão de Perfil, Explorar e Administração
 continua reservada para as fases seguintes.
+
+## Encerramento funcional — 27/12/2026
+
+Resultados locais comunicados: 4/4 novos E2E (1,5 min), 26/26 regressões
+(3,5 min), 2/2 fronteiras PWA (2,9 min) e 93/93 suite integral (11,1 min).
+Total: 125 execuções aprovadas; baseline 798 API (última validação A.1c)
+
+- 93 E2E = 891. A revisão visual confirmou as três páginas desktop.
+  A repetição de 12 execuções não foi comunicada. A correcção TS2769 no teste
+  public-experience.spec.ts valida explicitamente href antes da asserção;
+  a confirmação separada do typecheck e Prettier após essa correcção fica
+  para a próxima validação. Tooltips e tipografia de Contribuir seguem A.2b.
