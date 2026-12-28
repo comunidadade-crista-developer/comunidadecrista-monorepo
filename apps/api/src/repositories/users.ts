@@ -22,8 +22,31 @@ export type RotateResult =
   | { status: "reuse_detected"; familyId: string }
   | { status: "expired" };
 
+/**
+ * Estado mínimo da conta usado em cada pedido autenticado: uma única leitura
+ * por PK, sem hashes nem dados pessoais.
+ */
+export type AccountState = Pick<
+  User,
+  "role" | "accessEpoch" | "deletionRequestedAt" | "deletedAt"
+>;
+
 export function usersRepo(db: Executor) {
   return {
+    async accountState(id: string): Promise<AccountState | null> {
+      const [row] = await db
+        .select({
+          role: users.role,
+          accessEpoch: users.accessEpoch,
+          deletionRequestedAt: users.deletionRequestedAt,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(eq(users.id, id))
+        .limit(1);
+      return row ?? null;
+    },
+
     async matchesAccessEpoch(
       id: string,
       epoch: string | null,

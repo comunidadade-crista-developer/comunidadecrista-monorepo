@@ -1,0 +1,53 @@
+diff --git a/apps/api/src/db/seed-data/cards.json b/apps/api/src/db/seed-data/cards.json
+index 44d5f8d..15693ae 100644
+--- a/apps/api/src/db/seed-data/cards.json
++++ b/apps/api/src/db/seed-data/cards.json
+@@ -710,7 +710,7 @@
+     "orderIndex": 65
+   },
+   {
+-    "slug": "apariicao-a-maria-madalena",
++    "slug": "aparicao-a-maria-madalena",
+     "title": "Aparição a Maria Madalena",
+     "gospelReference": "Mateus 28; João 20",
+     "summary": "Jesus aparece a Maria Madalena no jardim. Ela o toma por jardineiro. Ele chama-a pelo nome: 'Maria!'. Ela responde 'Raboni!' (Meu Senhor). Ele manda: 'Não me segures, porque ainda não subi para o meu Pai'.",
+@@ -719,7 +719,7 @@
+     "orderIndex": 66
+   },
+   {
+-    "slug": "apariicao-no-caminho-de-emaus",
++    "slug": "aparicao-no-caminho-de-emaus",
+     "title": "Aparição no Caminho de Emaús",
+     "gospelReference": "Lucas 24",
+     "summary": "Dois discípulos caminham para Emaús, tristes. Jesus se aproxima e lhes explica as Escrituras. Ao partir o pão, os seus olhos se abrem e o reconhecem. Ele desaparece. Correm de volta a Jerusalém.",
+@@ -728,7 +728,7 @@
+     "orderIndex": 67
+   },
+   {
+-    "slug": "apariicao-aos-onze",
++    "slug": "aparicao-aos-onze",
+     "title": "Aparição aos Onze (Tomás Ausente)",
+     "gospelReference": "Mateus 28; Marcos 16; Lucas 24; João 20",
+     "summary": "Jesus aparece aos onze reunidos, portas fechadas: 'A paz esteja convosco'. Mostra as mãos e os pés. Come peixe diante deles. Dá-lhes o Espírito Santo e a missão: 'Ide por todo o mundo e pregai o evangelho a toda criatura'.",
+@@ -742,7 +742,7 @@
+     "orderIndex": 68
+   },
+   {
+-    "slug": "apariicao-a-tome",
++    "slug": "aparicao-a-tome",
+     "title": "Aparição a Tomé",
+     "gospelReference": "João 20",
+     "summary": "Oito dias depois, Jesus aparece novamente com Tomé presente. Diz-lhe: 'Estende aqui o teu dedo e vê as minhas mãos'. Tomé responde: 'Senhor meu e Deus meu!' Jesus: 'Bem-aventurados os que não viram e creram'.",
+@@ -751,7 +751,7 @@
+     "orderIndex": 69
+   },
+   {
+-    "slug": "apariicao-no-mar-de-tiberiades",
++    "slug": "aparicao-no-mar-de-tiberiades",
+     "title": "Aparição no Mar de Tiberíades / Pedro 'Senhor, Sim'",
+     "gospelReference": "João 21",
+     "summary": "Sete discípulos pescam a noite toda sem nada. Jesus aparece na praia e diz: 'Arrojai a rede do lado direito'. Pescam 153 peixes. À beira do fogo, Jesus pergunta três vezes a Pedro: 'Simão, filho de João, amas-me mais do que estes?' — 'Senhor, tu sabes tudo; tu sabes que eu te amo'.",
+diff --git a/apps/api/src/db/seed-data/README.md b/docs/conteudo/analise-referencias-at-com-ia.md
+similarity index 100%
+rename from apps/api/src/db/seed-data/README.md
+rename to docs/conteudo/analise-referencias-at-com-ia.md

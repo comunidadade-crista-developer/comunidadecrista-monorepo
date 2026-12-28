@@ -20,14 +20,17 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { JwtService } from "../auth/jwt.js";
-import { optionalAuth, requireAuth } from "../auth/middleware.js";
+import {
+  activeAccount,
+  optionalAuth,
+  requireAuth,
+} from "../auth/middleware.js";
 import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
 import type { FeedCache } from "../cache/feed-cache.js";
 import type { Database } from "../db/client.js";
 import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
 import { reportsRepo } from "../repositories/reports.js";
 import { cardsRepo } from "../repositories/cards.js";
-import { usersRepo } from "../repositories/users.js";
 import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
 import { presentOne, presentPosts } from "../services/post-presenter.js";
 import {
@@ -77,7 +80,6 @@ export async function postsRoutes(
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
   const posts = postsRepo(db);
-  const users = usersRepo(db);
   const deps = { db };
   // `preValidation`: sem sessão válida o pedido é recusado (401) antes de se olhar para o corpo.
   const authPre = requireAuth(jwt, db);
@@ -104,7 +106,7 @@ export async function postsRoutes(
       if (!rl.allowed) return tooMany(reply, rl);
       // Um JWT ainda válido não mantém o acesso personalizado após apagar a conta.
       if (viewerId) {
-        const user = await users.findById(viewerId);
+        const user = await activeAccount(request, db);
         if (!user) return sendError(reply, 401, "invalid_token");
         if (user.deletionRequestedAt) {
           return sendError(reply, 403, "account_inactive");
@@ -192,7 +194,7 @@ export async function postsRoutes(
       const ownerId = request.user!.id;
       const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
       if (!rl.allowed) return tooMany(reply, rl);
-      const user = await users.findById(ownerId);
+      const user = await activeAccount(request, db);
       if (!user) return sendError(reply, 401, "invalid_token");
       if (user.deletionRequestedAt || user.deletedAt)
         return sendError(reply, 403, "account_inactive");
@@ -222,7 +224,7 @@ export async function postsRoutes(
       const ownerId = request.user!.id;
       const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
       if (!rl.allowed) return tooMany(reply, rl);
-      const user = await users.findById(ownerId);
+      const user = await activeAccount(request, db);
       if (!user) return sendError(reply, 401, "invalid_token");
       if (user.deletionRequestedAt || user.deletedAt)
         return sendError(reply, 403, "account_inactive");
@@ -263,7 +265,7 @@ export async function postsRoutes(
       const viewerId = request.user!.id;
       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
       if (!rl.allowed) return tooMany(reply, rl);
-      const user = await users.findById(viewerId);
+      const user = await activeAccount(request, db);
       if (!user) return sendError(reply, 401, "invalid_token");
       if (user.deletionRequestedAt) {
         return sendError(reply, 403, "account_inactive");
@@ -293,7 +295,7 @@ export async function postsRoutes(
       const viewer = request.user;
       const rl = await limiters.checkReadFeed(request.clientIp, viewer?.id);
       if (!rl.allowed) return tooMany(reply, rl);
-      const activeViewer = viewer ? await users.findById(viewer.id) : null;
+      const activeViewer = viewer ? await activeAccount(request, db) : null;
       if (viewer && !activeViewer)
         return sendError(reply, 401, "invalid_token");
       if (activeViewer?.deletionRequestedAt) {

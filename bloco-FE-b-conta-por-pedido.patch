@@ -1,0 +1,268 @@
+diff --git a/apps/api/src/auth/middleware.ts b/apps/api/src/auth/middleware.ts
+index 9dc1f1f..6e2bf54 100644
+--- a/apps/api/src/auth/middleware.ts
++++ b/apps/api/src/auth/middleware.ts
+@@ -1,23 +1,47 @@
+-import type { preHandlerAsyncHookHandler } from "fastify";
++import type { FastifyRequest, preHandlerAsyncHookHandler } from "fastify";
+ import type { Database } from "../db/client.js";
+-import { usersRepo } from "../repositories/users.js";
++import { usersRepo, type AccountState } from "../repositories/users.js";
+ import type { AccessTokenPayload, JwtService } from "./jwt.js";
+ 
+ declare module "fastify" {
+   interface FastifyRequest {
+     user?: { id: string; role: "user" | "admin"; accessEpoch?: string };
++    /**
++     * Estado da conta lido do `users` pela autenticação (mesma leitura que
++     * valida a época de acesso). Reutilizar em vez de voltar a consultar.
++     */
++    account?: AccountState;
+   }
+ }
+ 
+ // A consulta é por PK, não lê hashes. Falha de BD propaga como erro transitório,
+ // nunca permite autenticação em aberto nem é confundida com credencial inválida.
+-async function currentEpoch(db: Database, payload: AccessTokenPayload) {
++// Devolve o estado da conta quando a época do token ainda é a actual, senão null.
++async function currentAccount(
++  db: Database,
++  payload: AccessTokenPayload,
++): Promise<AccountState | null> {
+   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub))
+-    return false;
+-  return usersRepo(db).matchesAccessEpoch(
+-    payload.sub,
+-    payload.accessEpoch ?? null,
+-  );
++    return null;
++  const account = await usersRepo(db).accountState(payload.sub);
++  if (!account || account.accessEpoch !== (payload.accessEpoch ?? null))
++    return null;
++  return account;
++}
++
++/**
++ * Conta activa do pedido autenticado, equivalente a `usersRepo.findById`
++ * (nunca devolve contas já apagadas), mas sem nova consulta quando a
++ * autenticação já leu o estado. Devolve null se a conta não existe ou foi apagada.
++ */
++export async function activeAccount(
++  request: Pick<FastifyRequest, "user" | "account">,
++  db: Database,
++): Promise<AccountState | null> {
++  if (!request.user) return null;
++  const account =
++    request.account ?? (await usersRepo(db).accountState(request.user.id));
++  return account && !account.deletedAt ? account : null;
+ }
+ 
+ export function requireAuth(
+@@ -38,11 +62,13 @@ export function requireAuth(
+     }
+     // Só a rota de apagamento pode aceitar uma repetição autenticada por credencial
+     // quando pendente. A autorização da mutação é revalidada sob lock nessa rota.
+-    if (
+-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub) ||
+-      (!options.deletionReplay && !(await currentEpoch(db, payload)))
+-    )
++    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub))
+       return reply.code(401).send({ error: "invalid_token" });
++    if (!options.deletionReplay) {
++      const account = await currentAccount(db, payload);
++      if (!account) return reply.code(401).send({ error: "invalid_token" });
++      request.account = account;
++    }
+     request.user = {
+       id: payload.sub,
+       role: payload.role,
+@@ -67,8 +93,9 @@ export function optionalAuth(
+     } catch {
+       return reply.code(401).send({ error: "invalid_token" });
+     }
+-    if (!(await currentEpoch(db, payload)))
+-      return reply.code(401).send({ error: "invalid_token" });
++    const account = await currentAccount(db, payload);
++    if (!account) return reply.code(401).send({ error: "invalid_token" });
++    request.account = account;
+     request.user = {
+       id: payload.sub,
+       role: payload.role,
+@@ -82,8 +109,9 @@ export function requireAdmin(db: Database): preHandlerAsyncHookHandler {
+     if (!request.user) {
+       return reply.code(401).send({ error: "unauthenticated" });
+     }
+-    // Revalida na DB: protege contra JWT antigo / utilizador despromovido
+-    const user = await usersRepo(db).findById(request.user.id);
++    // Revalida na DB (estado lido pela autenticação, ou lido agora se esta não
++    // correu): protege contra JWT antigo / utilizador despromovido.
++    const user = await activeAccount(request, db);
+     // Conta em apagamento também perde o acesso (o JWT pode ainda não ter expirado).
+     if (!user || user.deletionRequestedAt || user.role !== "admin") {
+       return reply.code(403).send({ error: "forbidden" });
+diff --git a/apps/api/src/repositories/users.ts b/apps/api/src/repositories/users.ts
+index 8b3462e..8e67ba2 100644
+--- a/apps/api/src/repositories/users.ts
++++ b/apps/api/src/repositories/users.ts
+@@ -22,8 +22,31 @@ export type RotateResult =
+   | { status: "reuse_detected"; familyId: string }
+   | { status: "expired" };
+ 
++/**
++ * Estado mínimo da conta usado em cada pedido autenticado: uma única leitura
++ * por PK, sem hashes nem dados pessoais.
++ */
++export type AccountState = Pick<
++  User,
++  "role" | "accessEpoch" | "deletionRequestedAt" | "deletedAt"
++>;
++
+ export function usersRepo(db: Executor) {
+   return {
++    async accountState(id: string): Promise<AccountState | null> {
++      const [row] = await db
++        .select({
++          role: users.role,
++          accessEpoch: users.accessEpoch,
++          deletionRequestedAt: users.deletionRequestedAt,
++          deletedAt: users.deletedAt,
++        })
++        .from(users)
++        .where(eq(users.id, id))
++        .limit(1);
++      return row ?? null;
++    },
++
+     async matchesAccessEpoch(
+       id: string,
+       epoch: string | null,
+diff --git a/apps/api/src/routes/posts.ts b/apps/api/src/routes/posts.ts
+index 2dbd60f..ea20df6 100644
+--- a/apps/api/src/routes/posts.ts
++++ b/apps/api/src/routes/posts.ts
+@@ -20,14 +20,17 @@ import type { FastifyInstance, FastifyReply } from "fastify";
+ import type { ZodTypeProvider } from "fastify-type-provider-zod";
+ import { z } from "zod";
+ import type { JwtService } from "../auth/jwt.js";
+-import { optionalAuth, requireAuth } from "../auth/middleware.js";
++import {
++  activeAccount,
++  optionalAuth,
++  requireAuth,
++} from "../auth/middleware.js";
+ import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
+ import type { FeedCache } from "../cache/feed-cache.js";
+ import type { Database } from "../db/client.js";
+ import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
+ import { reportsRepo } from "../repositories/reports.js";
+ import { cardsRepo } from "../repositories/cards.js";
+-import { usersRepo } from "../repositories/users.js";
+ import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
+ import { presentOne, presentPosts } from "../services/post-presenter.js";
+ import {
+@@ -77,7 +80,6 @@ export async function postsRoutes(
+ ): Promise<void> {
+   const f = app.withTypeProvider<ZodTypeProvider>();
+   const posts = postsRepo(db);
+-  const users = usersRepo(db);
+   const deps = { db };
+   // `preValidation`: sem sessão válida o pedido é recusado (401) antes de se olhar para o corpo.
+   const authPre = requireAuth(jwt, db);
+@@ -104,7 +106,7 @@ export async function postsRoutes(
+       if (!rl.allowed) return tooMany(reply, rl);
+       // Um JWT ainda válido não mantém o acesso personalizado após apagar a conta.
+       if (viewerId) {
+-        const user = await users.findById(viewerId);
++        const user = await activeAccount(request, db);
+         if (!user) return sendError(reply, 401, "invalid_token");
+         if (user.deletionRequestedAt) {
+           return sendError(reply, 403, "account_inactive");
+@@ -192,7 +194,7 @@ export async function postsRoutes(
+       const ownerId = request.user!.id;
+       const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+       if (!rl.allowed) return tooMany(reply, rl);
+-      const user = await users.findById(ownerId);
++      const user = await activeAccount(request, db);
+       if (!user) return sendError(reply, 401, "invalid_token");
+       if (user.deletionRequestedAt || user.deletedAt)
+         return sendError(reply, 403, "account_inactive");
+@@ -222,7 +224,7 @@ export async function postsRoutes(
+       const ownerId = request.user!.id;
+       const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+       if (!rl.allowed) return tooMany(reply, rl);
+-      const user = await users.findById(ownerId);
++      const user = await activeAccount(request, db);
+       if (!user) return sendError(reply, 401, "invalid_token");
+       if (user.deletionRequestedAt || user.deletedAt)
+         return sendError(reply, 403, "account_inactive");
+@@ -263,7 +265,7 @@ export async function postsRoutes(
+       const viewerId = request.user!.id;
+       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
+       if (!rl.allowed) return tooMany(reply, rl);
+-      const user = await users.findById(viewerId);
++      const user = await activeAccount(request, db);
+       if (!user) return sendError(reply, 401, "invalid_token");
+       if (user.deletionRequestedAt) {
+         return sendError(reply, 403, "account_inactive");
+@@ -293,7 +295,7 @@ export async function postsRoutes(
+       const viewer = request.user;
+       const rl = await limiters.checkReadFeed(request.clientIp, viewer?.id);
+       if (!rl.allowed) return tooMany(reply, rl);
+-      const activeViewer = viewer ? await users.findById(viewer.id) : null;
++      const activeViewer = viewer ? await activeAccount(request, db) : null;
+       if (viewer && !activeViewer)
+         return sendError(reply, 401, "invalid_token");
+       if (activeViewer?.deletionRequestedAt) {
+diff --git a/apps/api/test/middleware/auth.test.ts b/apps/api/test/middleware/auth.test.ts
+index f2bec3c..249146c 100644
+--- a/apps/api/test/middleware/auth.test.ts
++++ b/apps/api/test/middleware/auth.test.ts
+@@ -1,6 +1,10 @@
+ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+ import { createJwtService } from "../../src/auth/jwt.js";
+-import { requireAdmin, requireAuth } from "../../src/auth/middleware.js";
++import {
++  activeAccount,
++  requireAdmin,
++  requireAuth,
++} from "../../src/auth/middleware.js";
+ import { loadEnv } from "../../src/env.js";
+ import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
+ import { makeUser, makeUserWithPassword } from "../helpers/factories.js";
+@@ -35,6 +39,14 @@ describe("middleware requireAuth + requireAdmin", () => {
+         ok: true,
+       }),
+     );
++    app.get(
++      "/account-role",
++      { preHandler: requireAuth(jwt, db) },
++      async (req: FastifyRequest) => ({
++        fromRequest: req.account?.role ?? null,
++        active: (await activeAccount(req, db))?.role ?? null,
++      }),
++    );
+     await app.ready();
+   });
+   afterAll(async () => {
+@@ -62,6 +74,21 @@ describe("middleware requireAuth + requireAdmin", () => {
+     expect(JSON.parse(res.body).userId).toBe(user.id);
+   });
+ 
++  it("activeAccount reutiliza o estado lido pela autenticação (papel vem da DB, não do JWT)", async () => {
++    const user = await makeUser({ role: "user" });
++    const token = await jwt.signAccessToken({ sub: user.id, role: "admin" });
++    const res = await app.inject({
++      method: "GET",
++      url: "/account-role",
++      headers: { authorization: `Bearer ${token}` },
++    });
++    expect(res.statusCode).toBe(200);
++    expect(JSON.parse(res.body)).toEqual({
++      fromRequest: "user",
++      active: "user",
++    });
++  });
++
+   it("requireAdmin: user comum → 403", async () => {
+     const { user } = await makeUserWithPassword({ role: "user" });
+     const token = await jwt.signAccessToken({ sub: user.id, role: "user" });
