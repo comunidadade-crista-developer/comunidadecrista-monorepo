@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
+import { Button } from "@/components/Button";
 import { RequireAuth } from "@/lib/auth/RequireAuth";
 import { tokenStorage } from "@/lib/auth/tokenStorage";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -209,8 +210,18 @@ function GospelListPage({ session }: { session: string }) {
                 title={hasFilters ? "Sem resultados" : "Sem ensinamentos ainda"}
                 description={
                   hasFilters
-                    ? "Experimenta outra pesquisa ou altera os filtros."
-                    : "Os ensinamentos aparecerão aqui."
+                    ? "Não encontrámos ensinamentos com esta selecção. Podes limpar os filtros e voltar a ver a biblioteca."
+                    : "Os ensinamentos dos Evangelhos aparecerão aqui quando estiverem disponíveis."
+                }
+                action={
+                  hasFilters ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => change(initialView)}
+                    >
+                      Limpar filtros
+                    </Button>
+                  ) : undefined
                 }
               />
             )}

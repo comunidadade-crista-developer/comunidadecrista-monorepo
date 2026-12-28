@@ -1,4 +1,5 @@
 import { Inbox } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../Button";
 import { EmptyState } from "../EmptyState";
 import { ErrorState } from "../ErrorState";
@@ -16,6 +17,7 @@ export interface PostListProps {
   errorDescription?: string;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptyAction?: ReactNode;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
   onLoadMore?: () => void;
@@ -36,6 +38,7 @@ export function PostList({
   errorDescription,
   emptyTitle = "Sem partilhas ainda",
   emptyDescription = "Sê o primeiro a partilhar um entendimento.",
+  emptyAction,
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
@@ -67,6 +70,7 @@ export function PostList({
         icon={Inbox}
         title={emptyTitle}
         description={emptyDescription}
+        action={emptyAction}
       />
     );
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createTestUser } from "./helpers";
+import { signIn, signOut } from "./session-helpers";
 
 test.use({ baseURL: "http://localhost:4173", colorScheme: "light" });
 
@@ -319,4 +320,54 @@ test("E12.A.2a: recuperar apenas o nome mantém a acção de reset secundária",
   await expect(
     page.getByRole("button", { name: "Redefinir palavra-passe" }),
   ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+test("E12.B.3: orientação inicial clara, dispensável e isolada por conta", async ({
+  page,
+}) => {
+  const firstUser = await createTestUser();
+  await signIn(page, firstUser);
+  const firstUserId = await page.evaluate(() => {
+    const cached = localStorage.getItem("cc:user");
+    return cached ? (JSON.parse(cached) as { id: string }).id : "";
+  });
+  expect(firstUserId).not.toBe("");
+
+  const guide = page.getByRole("region", {
+    name: "Um ponto de partida simples",
+  });
+  await expect(guide).toBeVisible();
+  await expect(guide.getByRole("link", { name: /1\. Estuda/ })).toHaveAttribute(
+    "href",
+    "/gospel",
+  );
+  await expect(
+    guide.getByRole("link", { name: /2\. Partilha/ }),
+  ).toHaveAttribute("href", "/explore");
+  await expect(
+    guide.getByRole("link", { name: /3\. Conhece o teu perfil/ }),
+  ).toHaveAttribute("href", "/profile");
+
+  await guide
+    .getByRole("button", { name: "Dispensar orientação inicial" })
+    .click();
+  await expect(guide).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) => localStorage.getItem(`cc:gettingStartedDismissed:${id}`),
+        firstUserId,
+      ),
+    )
+    .toBe("1");
+
+  await page.reload();
+  await expect(guide).toHaveCount(0);
+
+  await signOut(page);
+  const secondUser = await createTestUser();
+  await signIn(page, secondUser);
+  await expect(
+    page.getByRole("region", { name: "Um ponto de partida simples" }),
+  ).toBeVisible();
 });

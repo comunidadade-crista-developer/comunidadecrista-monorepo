@@ -15,7 +15,12 @@ export function EmptyState({
   action,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center gap-3 py-12 text-center">
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="flex flex-col items-center gap-3 py-12 text-center"
+    >
       <Icon
         className="text-[color:var(--color-text-muted)]"
         size={40}

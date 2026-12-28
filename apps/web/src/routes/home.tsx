@@ -4,6 +4,8 @@ import { RequireAuth } from "@/lib/auth/RequireAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { SectionCard } from "@/components/sections/SectionCard";
 import { ExternalVideoCard } from "@/components/sections/ExternalVideoCard";
+import { GettingStartedCard } from "@/components/GettingStartedCard";
+import { useAuth } from "@/lib/hooks/useAuth";
 
 export const Route = createFileRoute("/home")({
   component: HomePageGuarded,
@@ -21,6 +23,7 @@ const ctaClass =
   "inline-flex min-h-11 max-w-full items-center justify-center rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-5 py-2 text-center font-medium text-[color:var(--color-primary-fg)] hover:bg-[color:var(--color-primary-hover)]";
 
 function HomePage() {
+  const { user } = useAuth();
   const videoId = import.meta.env.VITE_HOME_VIDEO_ID ?? "";
   const hasVideo = /^[A-Za-z0-9_-]{11}$/.test(videoId);
   return (
@@ -29,6 +32,7 @@ function HomePage() {
         <h1 className="sr-only xl:not-sr-only xl:mb-6 xl:font-serif xl:text-[length:var(--fs-3xl)]">
           Início
         </h1>
+        {user && <GettingStartedCard userId={user.id} />}
         <div
           className={
             hasVideo

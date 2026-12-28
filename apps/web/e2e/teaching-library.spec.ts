@@ -263,3 +263,19 @@ test("E12.A.2b: partilha nativa opcional recebe apenas a ligação pública e co
     dialog.getByRole("button", { name: "Copiar ligação" }),
   ).toBeVisible();
 });
+
+test("E12.B.3: estado vazio da biblioteca permite limpar a pesquisa", async ({
+  page,
+}) => {
+  await signIn(page, await createTestUser());
+  await openLibrary(page);
+  await search(page).fill("texto-sem-resultados-e12b3");
+  await expect(
+    library(page)
+      .getByRole("status")
+      .filter({ hasText: "Não encontrámos ensinamentos com esta selecção." }),
+  ).toBeVisible();
+  await library(page).getByRole("button", { name: "Limpar filtros" }).click();
+  await count(page, 71);
+  await expect(search(page)).toHaveValue("");
+});

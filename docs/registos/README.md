@@ -75,6 +75,7 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 | Gate E11.E.3            | [Actualização real da PWA](E11-gate-e-pwa-update.md)                                                      | Validada localmente (75/75 E2E)            |
 | Gate E11.E.4            | [Autorização e produção](E11-gate-e-autorizacao-producao.md)                                              | Validada funcionalmente (774 API, 75 E2E)  |
 | Gate E11.E.5            | [Regressão final e fecho local](E11-gate-e-fecho.md)                                                      | Validada localmente (774 API / 75 E2E)     |
+| E12.B.3                 | [Experiência de acolhimento e orientação](E12-b3-acolhimento-orientacao.md)                               | Em validação                               |
 
 ## E12 — Polimento e entrega
 

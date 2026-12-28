@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Button } from "@/components/Button";
 import { CategoryFilter, type CategorySelection } from "./CategoryFilter";
 import { ApiError } from "@/lib/api/client";
 import { FilterTabs } from "./FilterTabs";
@@ -47,6 +48,26 @@ export function CommunionFeed({
     gospelCardSlug: slug,
   });
   const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
+  const hasActiveFilters = filter !== "recent" || (!slug && category !== "all");
+  const emptyTitle = slug
+    ? hasActiveFilters
+      ? "Não encontrámos entendimentos com este filtro"
+      : "Ainda não há entendimentos"
+    : filter === "liked"
+      ? "Ainda não gostaste de nenhuma partilha"
+      : filter === "top"
+        ? "Ainda não há partilhas populares"
+        : category !== "all"
+          ? "Ainda não há partilhas nesta categoria"
+          : "Ainda não há partilhas";
+  const emptyDescription = slug
+    ? hasActiveFilters
+      ? "Altera o filtro para veres outros entendimentos deste ensinamento."
+      : "Podes iniciar a conversa partilhando o teu entendimento deste ensinamento."
+    : hasActiveFilters
+      ? "Não encontrámos conteúdo para esta selecção. Experimenta limpar os filtros."
+      : "Quando os irmãos partilharem, encontrarás aqui as suas reflexões. Também podes iniciar uma partilha.";
+
   const visiblePending =
     filter === "recent"
       ? pending.filter(
@@ -105,10 +126,21 @@ export function CommunionFeed({
         <PostList
           posts={posts}
           pending={visiblePending}
-          emptyDescription={
-            slug
-              ? "Partilha o teu entendimento deste ensinamento ou selecciona outro filtro."
-              : "Experimenta seleccionar outro filtro ou categoria."
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
+          emptyAction={
+            hasActiveFilters ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setFilter("recent");
+                  setCategory("all");
+                  if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+                }}
+              >
+                Limpar filtros
+              </Button>
+            ) : undefined
           }
           errorDescription={
             query.error instanceof ApiError &&

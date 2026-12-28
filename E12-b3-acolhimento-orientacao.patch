@@ -1,0 +1,459 @@
+diff --git a/apps/web/e2e/public-experience.spec.ts b/apps/web/e2e/public-experience.spec.ts
+index 31f36c2..2c3d99a 100644
+--- a/apps/web/e2e/public-experience.spec.ts
++++ b/apps/web/e2e/public-experience.spec.ts
+@@ -1,5 +1,6 @@
+ import { expect, test, type Page } from "@playwright/test";
+ import { createTestUser } from "./helpers";
++import { signIn, signOut } from "./session-helpers";
+ 
+ test.use({ baseURL: "http://localhost:4173", colorScheme: "light" });
+ 
+@@ -320,3 +321,55 @@ test("E12.A.2a: recuperar apenas o nome mantém a acção de reset secundária",
+     page.getByRole("button", { name: "Redefinir palavra-passe" }),
+   ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+ });
++
++
++test("E12.B.3: orientação inicial clara, dispensável e isolada por conta", async ({
++  page,
++}) => {
++  const firstUser = await createTestUser();
++  await signIn(page, firstUser);
++  const firstUserId = await page.evaluate(() => {
++    const cached = localStorage.getItem("cc:user");
++    return cached ? (JSON.parse(cached) as { id: string }).id : "";
++  });
++  expect(firstUserId).not.toBe("");
++
++  const guide = page.getByRole("region", {
++    name: "Um ponto de partida simples",
++  });
++  await expect(guide).toBeVisible();
++  await expect(guide.getByRole("link", { name: /1\. Estuda/ })).toHaveAttribute(
++    "href",
++    "/gospel",
++  );
++  await expect(guide.getByRole("link", { name: /2\. Partilha/ })).toHaveAttribute(
++    "href",
++    "/explore",
++  );
++  await expect(
++    guide.getByRole("link", { name: /3\. Conhece o teu perfil/ }),
++  ).toHaveAttribute("href", "/profile");
++
++  await guide
++    .getByRole("button", { name: "Dispensar orientação inicial" })
++    .click();
++  await expect(guide).toHaveCount(0);
++  await expect
++    .poll(() =>
++      page.evaluate(
++        (id) => localStorage.getItem(`cc:gettingStartedDismissed:${id}`),
++        firstUserId,
++      ),
++    )
++    .toBe("1");
++
++  await page.reload();
++  await expect(guide).toHaveCount(0);
++
++  await signOut(page);
++  const secondUser = await createTestUser();
++  await signIn(page, secondUser);
++  await expect(
++    page.getByRole("region", { name: "Um ponto de partida simples" }),
++  ).toBeVisible();
++});
+diff --git a/apps/web/e2e/teaching-library.spec.ts b/apps/web/e2e/teaching-library.spec.ts
+index 119bc1a..d685e0d 100644
+--- a/apps/web/e2e/teaching-library.spec.ts
++++ b/apps/web/e2e/teaching-library.spec.ts
+@@ -263,3 +263,20 @@ test("E12.A.2b: partilha nativa opcional recebe apenas a ligação pública e co
+     dialog.getByRole("button", { name: "Copiar ligação" }),
+   ).toBeVisible();
+ });
++
++
++test("E12.B.3: estado vazio da biblioteca permite limpar a pesquisa", async ({
++  page,
++}) => {
++  await signIn(page, await createTestUser());
++  await openLibrary(page);
++  await search(page).fill("texto-sem-resultados-e12b3");
++  await expect(
++    library(page)
++      .getByRole("status")
++      .filter({ hasText: "Não encontrámos ensinamentos com esta selecção." }),
++  ).toBeVisible();
++  await library(page).getByRole("button", { name: "Limpar filtros" }).click();
++  await count(page, 71);
++  await expect(search(page)).toHaveValue("");
++});
+diff --git a/apps/web/src/components/EmptyState.tsx b/apps/web/src/components/EmptyState.tsx
+index c371011..1708bc3 100644
+--- a/apps/web/src/components/EmptyState.tsx
++++ b/apps/web/src/components/EmptyState.tsx
+@@ -15,7 +15,12 @@ export function EmptyState({
+   action,
+ }: EmptyStateProps) {
+   return (
+-    <div className="flex flex-col items-center gap-3 py-12 text-center">
++    <div
++      role="status"
++      aria-live="polite"
++      aria-atomic="true"
++      className="flex flex-col items-center gap-3 py-12 text-center"
++    >
+       <Icon
+         className="text-[color:var(--color-text-muted)]"
+         size={40}
+diff --git a/apps/web/src/components/GettingStartedCard.tsx b/apps/web/src/components/GettingStartedCard.tsx
+new file mode 100644
+index 0000000..567563f
+--- /dev/null
++++ b/apps/web/src/components/GettingStartedCard.tsx
+@@ -0,0 +1,123 @@
++import { useState } from "react";
++import { Link } from "@tanstack/react-router";
++import { BookOpen, Compass, UserRound, X } from "lucide-react";
++import { Card } from "./Card";
++
++const STORAGE_PREFIX = "cc:gettingStartedDismissed:";
++
++function wasDismissed(userId: string): boolean {
++  try {
++    return localStorage.getItem(`${STORAGE_PREFIX}${userId}`) === "1";
++  } catch {
++    return false;
++  }
++}
++
++export function GettingStartedCard({ userId }: { userId: string }) {
++  const [visible, setVisible] = useState(() => !wasDismissed(userId));
++
++  function dismiss() {
++    try {
++      localStorage.setItem(`${STORAGE_PREFIX}${userId}`, "1");
++    } catch {
++      // A orientação continua dispensável mesmo sem armazenamento disponível.
++    }
++    setVisible(false);
++  }
++
++  if (!visible) return null;
++
++  return (
++    <Card
++      role="region"
++      aria-labelledby="getting-started-title"
++      className="flex flex-col gap-4 border-[color:var(--color-primary)]/30"
++    >
++      <div className="flex items-start justify-between gap-3">
++        <div className="min-w-0">
++          <p className="text-sm font-medium text-[color:var(--color-primary)]">
++            Bem-vindo à Comunidade Cristã
++          </p>
++          <h2
++            id="getting-started-title"
++            className="mt-1 font-serif text-[length:var(--fs-xl)] font-semibold"
++          >
++            Um ponto de partida simples
++          </h2>
++          <p className="mt-1 text-sm leading-relaxed text-[color:var(--color-text-muted)]">
++            Explora ao teu ritmo. Podes começar por qualquer uma destas áreas e
++            regressar aqui sempre que precisares.
++          </p>
++        </div>
++        <button
++          type="button"
++          onClick={dismiss}
++          aria-label="Dispensar orientação inicial"
++          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] hover:bg-[color:var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
++        >
++          <X size={18} aria-hidden />
++        </button>
++      </div>
++
++      <ol className="grid gap-3 sm:grid-cols-3">
++        <li>
++          <Link
++            to="/gospel"
++            className="flex h-full items-start gap-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] p-3 hover:bg-[color:var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
++          >
++            <BookOpen
++              size={20}
++              className="mt-0.5 shrink-0 text-[color:var(--color-primary)]"
++              aria-hidden
++            />
++            <span className="min-w-0">
++              <span className="block font-medium">1. Estuda</span>
++              <span className="mt-1 block text-sm text-[color:var(--color-text-muted)]">
++                Descobre os ensinamentos de Cristo nos Evangelhos.
++              </span>
++            </span>
++          </Link>
++        </li>
++        <li>
++          <Link
++            to="/explore"
++            className="flex h-full items-start gap-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] p-3 hover:bg-[color:var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
++          >
++            <Compass
++              size={20}
++              className="mt-0.5 shrink-0 text-[color:var(--color-primary)]"
++              aria-hidden
++            />
++            <span className="min-w-0">
++              <span className="block font-medium">2. Partilha</span>
++              <span className="mt-1 block text-sm text-[color:var(--color-text-muted)]">
++                Participa na comunhão com respeito e amor.
++              </span>
++            </span>
++          </Link>
++        </li>
++        <li>
++          <Link
++            to="/profile"
++            className="flex h-full items-start gap-3 rounded-[var(--radius-md)] border border-[color:var(--color-border)] p-3 hover:bg-[color:var(--color-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-primary)]"
++          >
++            <UserRound
++              size={20}
++              className="mt-0.5 shrink-0 text-[color:var(--color-primary)]"
++              aria-hidden
++            />
++            <span className="min-w-0">
++              <span className="block font-medium">3. Conhece o teu perfil</span>
++              <span className="mt-1 block text-sm text-[color:var(--color-text-muted)]">
++                Consulta o teu progresso e gere a tua conta.
++              </span>
++            </span>
++          </Link>
++        </li>
++      </ol>
++      <p className="text-xs text-[color:var(--color-text-muted)]">
++        Precisas de ajuda? Encontra respostas e contacto na área de Suporte.
++      </p>
++    </Card>
++  );
++}
+diff --git a/apps/web/src/components/content/CommunionFeed.tsx b/apps/web/src/components/content/CommunionFeed.tsx
+index f354b06..0d05ad9 100644
+--- a/apps/web/src/components/content/CommunionFeed.tsx
++++ b/apps/web/src/components/content/CommunionFeed.tsx
+@@ -1,4 +1,5 @@
+ import { useRef, useState } from "react";
++import { Button } from "@/components/Button";
+ import { CategoryFilter, type CategorySelection } from "./CategoryFilter";
+ import { ApiError } from "@/lib/api/client";
+ import { FilterTabs } from "./FilterTabs";
+@@ -47,6 +48,26 @@ export function CommunionFeed({
+     gospelCardSlug: slug,
+   });
+   const posts = query.data?.pages.flatMap((p) => p.posts) ?? [];
++  const hasActiveFilters = filter !== "recent" || (!slug && category !== "all");
++  const emptyTitle = slug
++    ? hasActiveFilters
++      ? "Não encontrámos entendimentos com este filtro"
++      : "Ainda não há entendimentos"
++    : filter === "liked"
++      ? "Ainda não gostaste de nenhuma partilha"
++      : filter === "top"
++        ? "Ainda não há partilhas populares"
++        : category !== "all"
++          ? "Ainda não há partilhas nesta categoria"
++          : "Ainda não há partilhas";
++  const emptyDescription = slug
++    ? hasActiveFilters
++      ? "Altera o filtro para veres outros entendimentos deste ensinamento."
++      : "Podes iniciar a conversa partilhando o teu entendimento deste ensinamento."
++    : hasActiveFilters
++      ? "Não encontrámos conteúdo para esta selecção. Experimenta limpar os filtros."
++      : "Quando os irmãos partilharem, encontrarás aqui as suas reflexões. Também podes iniciar uma partilha.";
++
+   const visiblePending =
+     filter === "recent"
+       ? pending.filter(
+@@ -105,10 +126,21 @@ export function CommunionFeed({
+         <PostList
+           posts={posts}
+           pending={visiblePending}
+-          emptyDescription={
+-            slug
+-              ? "Partilha o teu entendimento deste ensinamento ou selecciona outro filtro."
+-              : "Experimenta seleccionar outro filtro ou categoria."
++          emptyTitle={emptyTitle}
++          emptyDescription={emptyDescription}
++          emptyAction={
++            hasActiveFilters ? (
++              <Button
++                variant="secondary"
++                onClick={() => {
++                  setFilter("recent");
++                  setCategory("all");
++                  if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
++                }}
++              >
++                Limpar filtros
++              </Button>
++            ) : undefined
+           }
+           errorDescription={
+             query.error instanceof ApiError &&
+diff --git a/apps/web/src/components/content/PostList.tsx b/apps/web/src/components/content/PostList.tsx
+index a81e647..d4a1ddd 100644
+--- a/apps/web/src/components/content/PostList.tsx
++++ b/apps/web/src/components/content/PostList.tsx
+@@ -1,4 +1,5 @@
+ import { Inbox } from "lucide-react";
++import type { ReactNode } from "react";
+ import { Button } from "../Button";
+ import { EmptyState } from "../EmptyState";
+ import { ErrorState } from "../ErrorState";
+@@ -16,6 +17,7 @@ export interface PostListProps {
+   errorDescription?: string;
+   emptyTitle?: string;
+   emptyDescription?: string;
++  emptyAction?: ReactNode;
+   hasNextPage?: boolean;
+   isFetchingNextPage?: boolean;
+   onLoadMore?: () => void;
+@@ -36,6 +38,7 @@ export function PostList({
+   errorDescription,
+   emptyTitle = "Sem partilhas ainda",
+   emptyDescription = "Sê o primeiro a partilhar um entendimento.",
++  emptyAction,
+   hasNextPage,
+   isFetchingNextPage,
+   onLoadMore,
+@@ -67,6 +70,7 @@ export function PostList({
+         icon={Inbox}
+         title={emptyTitle}
+         description={emptyDescription}
++        action={emptyAction}
+       />
+     );
+   }
+diff --git a/apps/web/src/routes/gospel.index.tsx b/apps/web/src/routes/gospel.index.tsx
+index 29464ca..cb21055 100644
+--- a/apps/web/src/routes/gospel.index.tsx
++++ b/apps/web/src/routes/gospel.index.tsx
+@@ -1,6 +1,7 @@
+ import { createFileRoute } from "@tanstack/react-router";
+ import { useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { BookOpen } from "lucide-react";
++import { Button } from "@/components/Button";
+ import { RequireAuth } from "@/lib/auth/RequireAuth";
+ import { tokenStorage } from "@/lib/auth/tokenStorage";
+ import { AppLayout } from "@/components/layout/AppLayout";
+@@ -209,8 +210,18 @@ function GospelListPage({ session }: { session: string }) {
+                 title={hasFilters ? "Sem resultados" : "Sem ensinamentos ainda"}
+                 description={
+                   hasFilters
+-                    ? "Experimenta outra pesquisa ou altera os filtros."
+-                    : "Os ensinamentos aparecerão aqui."
++                    ? "Não encontrámos ensinamentos com esta selecção. Podes limpar os filtros e voltar a ver a biblioteca."
++                    : "Os ensinamentos dos Evangelhos aparecerão aqui quando estiverem disponíveis."
++                }
++                action={
++                  hasFilters ? (
++                    <Button
++                      variant="secondary"
++                      onClick={() => change(initialView)}
++                    >
++                      Limpar filtros
++                    </Button>
++                  ) : undefined
+                 }
+               />
+             )}
+diff --git a/apps/web/src/routes/home.tsx b/apps/web/src/routes/home.tsx
+index 1b5133d..8099779 100644
+--- a/apps/web/src/routes/home.tsx
++++ b/apps/web/src/routes/home.tsx
+@@ -4,6 +4,8 @@ import { RequireAuth } from "@/lib/auth/RequireAuth";
+ import { AppLayout } from "@/components/layout/AppLayout";
+ import { SectionCard } from "@/components/sections/SectionCard";
+ import { ExternalVideoCard } from "@/components/sections/ExternalVideoCard";
++import { GettingStartedCard } from "@/components/GettingStartedCard";
++import { useAuth } from "@/lib/hooks/useAuth";
+ 
+ export const Route = createFileRoute("/home")({
+   component: HomePageGuarded,
+@@ -21,6 +23,7 @@ const ctaClass =
+   "inline-flex min-h-11 max-w-full items-center justify-center rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-5 py-2 text-center font-medium text-[color:var(--color-primary-fg)] hover:bg-[color:var(--color-primary-hover)]";
+ 
+ function HomePage() {
++  const { user } = useAuth();
+   const videoId = import.meta.env.VITE_HOME_VIDEO_ID ?? "";
+   const hasVideo = /^[A-Za-z0-9_-]{11}$/.test(videoId);
+   return (
+@@ -29,6 +32,7 @@ function HomePage() {
+         <h1 className="sr-only xl:not-sr-only xl:mb-6 xl:font-serif xl:text-[length:var(--fs-3xl)]">
+           Início
+         </h1>
++        {user && <GettingStartedCard userId={user.id} />}
+         <div
+           className={
+             hasVideo
+diff --git a/docs/registos/E12-b3-acolhimento-orientacao.md b/docs/registos/E12-b3-acolhimento-orientacao.md
+new file mode 100644
+index 0000000..fdb536d
+--- /dev/null
++++ b/docs/registos/E12-b3-acolhimento-orientacao.md
+@@ -0,0 +1,43 @@
++# E12.B.3 — Experiência de acolhimento e orientação
++
++## Objectivo
++
++Ajudar uma pessoa que entra pela primeira vez na Comunidade Cristã a compreender
++as áreas principais e a escolher um próximo passo, sem impor um percurso
++obrigatório nem depender de ligação à Internet.
++
++## Alterações
++
++- Introduzido um cartão de orientação na página inicial, com ligações directas
++  para Ensinamentos, Comunhão e Perfil.
++- A orientação pode ser dispensada e a escolha fica guardada localmente por
++  conta, sem enviar dados para o servidor. Se o armazenamento local não estiver
++  disponível, continua a ser possível dispensar o cartão na sessão actual.
++- Os estados vazios da Comunhão distinguem ausência de conteúdo de filtros sem
++  resultados e permitem limpar a selecção quando necessário.
++- Os estados vazios da biblioteca de ensinamentos explicam melhor a ausência de
++  resultados e disponibilizam uma acção para limpar a pesquisa e os filtros.
++- Os estados vazios passaram a ser anunciados como actualizações de estado para
++  tecnologias de apoio.
++
++## Decisões e limites
++
++- Não foi criado um assistente passo a passo nem uma sequência obrigatória.
++- Não se regista progresso de onboarding no servidor.
++- A orientação é apresentada na página inicial autenticada e não bloqueia o
++  acesso às restantes áreas.
++- A introdução em vídeo mantém-se opcional e respeita as condições existentes
++  de disponibilidade de rede, dados e movimento reduzido.
++
++## Testes adicionados
++
++- Verificação dos três destinos de orientação, dispensa persistente e isolamento
++  da preferência entre contas no mesmo navegador.
++- Verificação de que uma pesquisa sem resultados na biblioteca pode ser limpa e
++  que os 71 ensinamentos voltam a ser apresentados.
++
++## Validação
++
++A validação automatizada deve ser executada no ambiente local do projecto com
++as dependências e a infraestrutura E2E disponíveis. Este registo não declara
++execuções que não tenham sido realizadas nesse ambiente.
+diff --git a/docs/registos/README.md b/docs/registos/README.md
+index f033f63..8beea8f 100644
+--- a/docs/registos/README.md
++++ b/docs/registos/README.md
+@@ -75,6 +75,7 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
+ | Gate E11.E.3            | [Actualização real da PWA](E11-gate-e-pwa-update.md)                                                      | Validada localmente (75/75 E2E)            |
+ | Gate E11.E.4            | [Autorização e produção](E11-gate-e-autorizacao-producao.md)                                              | Validada funcionalmente (774 API, 75 E2E)  |
+ | Gate E11.E.5            | [Regressão final e fecho local](E11-gate-e-fecho.md)                                                      | Validada localmente (774 API / 75 E2E)     |
++| E12.B.3                | [Experiência de acolhimento e orientação](E12-b3-acolhimento-orientacao.md)                 | Em validação                               |
+ 
+ ## E12 — Polimento e entrega
+ 
