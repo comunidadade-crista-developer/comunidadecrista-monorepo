@@ -6,7 +6,7 @@
 
 **Estudar os ensinamentos de Cristo, partilhar entendimentos e crescer em comunhão.**
 
-Um projecto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers para a comunidade cristã evangélica de língua portuguesa. Nasce da vontade de tornar o estudo dos Evangelhos e a comunhão entre irmãos mais acessíveis. 
+Um projecto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers para a comunidade cristã evangélica de língua portuguesa. Nasce da vontade de tornar o estudo dos Evangelhos e a comunhão entre irmãos mais acessíveis.
 
 ## O que encontrarás
 

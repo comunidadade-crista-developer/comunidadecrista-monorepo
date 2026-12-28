@@ -126,7 +126,7 @@ test("denúncia offline persiste e retirada definitiva também sincroniza offlin
   await menu(page, post.title);
   await page.getByRole("menuitem", { name: "Denunciar", exact: true }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Porque denuncias esta partilha?",
+    name: "Por que motivo denuncias esta partilha?",
   });
   await dialog.getByRole("radio", { name: "Outro motivo" }).check();
   await expect(
@@ -194,7 +194,7 @@ test("cancelar formulário não cria denúncia e autor não pode denunciar", asy
   await menu(page, post.title);
   await page.getByRole("menuitem", { name: "Denunciar", exact: true }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Porque denuncias esta partilha?",
+    name: "Por que motivo denuncias esta partilha?",
   });
   await dialog.getByRole("radio", { name: "Spam ou publicidade" }).check();
   await dialog.getByRole("button", { name: "Cancelar" }).click();

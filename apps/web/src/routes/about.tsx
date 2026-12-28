@@ -9,11 +9,11 @@ export const Route = createFileRoute("/about")({
 
 function AboutPage() {
   return (
-    <LegalLayout title="Sobre o Projeto">
+    <LegalLayout title="Sobre o Projecto">
       <Section title="O que é">
         <p>
-          Uma aplicação móvel offline-first para estudo dos ensinamentos de
-          Cristo e partilha de entendimentos entre irmãos.
+          Uma aplicação móvel que permite estudar os ensinamentos de Cristo e
+          partilhar entendimentos entre irmãos, mesmo sem ligação à Internet.
         </p>
       </Section>
 
@@ -35,8 +35,13 @@ function AboutPage() {
 
       <Section title="Princípios">
         <ul className="list-disc pl-5 flex flex-col gap-1">
-          <li>Offline-first: funciona na maioria do tempo sem rede.</li>
-          <li>Privacidade: sem email, sem analytics, sem rastreio.</li>
+          <li>
+            Funciona, na maioria das situações, mesmo sem ligação à Internet.
+          </li>
+          <li>
+            Privacidade: não pedimos endereço de email nem usamos ferramentas de
+            análise ou rastreamento.
+          </li>
           <li>Sem publicidade. Sem patrocínios. Sem venda de dados.</li>
           <li>Código aberto, sob licença AGPL-3.0.</li>
           <li>Sem fins lucrativos.</li>
@@ -51,35 +56,36 @@ function AboutPage() {
       </Section>
 
       <Section title="Como é financiado">
-        <p>O projeto é sustentado por:</p>
+        <p>O projecto é sustentado por:</p>
         <ul className="list-disc pl-5 flex flex-col gap-1">
           <li>
-            Infraestrutura gratuita dos fornecedores no MVP (Cloudflare, Render,
-            Neon, Upstash).
+            Infraestrutura gratuita dos fornecedores na versão inicial
+            (Cloudflare, Render, Neon, Upstash).
           </li>
           <li>
             Contribuições em espécie (registadas em{" "}
             <code>docs/infrastructure.md</code>).
           </li>
-          <li>Trabalho voluntário do maintainer.</li>
+          <li>Trabalho voluntário de manutenção do projecto.</li>
         </ul>
         <p className="mt-2">
           Não aceitamos publicidade, patrocínios comerciais nem venda de dados.
           Quando houver necessidade de financiamento recorrente, será via
-          plataformas transparentes com ledger público.
+          plataformas transparentes com um registo público das contribuições.
         </p>
       </Section>
 
-      <Section title="Governança">
+      <Section title="Governação">
         <p>
-          O projeto é mantido por Gekko Dreamers. As decisões estruturais ficam
-          registadas em Architecture Decision Records (ADRs) públicas, no
-          repositório. À medida que houver mais maintainers activos, a
-          governança evolui para meritocracia.
+          O projecto é mantido por Gekko Dreamers. As decisões estruturais ficam
+          registadas em registos públicos de decisões de arquitectura (ADRs), no
+          repositório. À medida que houver mais pessoas responsáveis pela
+          manutenção, a governação evolui para meritocracia.
         </p>
         <p>
-          A licença AGPL-3.0 garante que qualquer fork do projeto permanece
-          aberto e livre — mesmo que o maintainer original pare.
+          A licença AGPL-3.0 garante que qualquer derivação (fork) do projecto
+          permanece aberta e livre — mesmo que o responsável pela manutenção
+          original deixe o projecto.
         </p>
       </Section>
 
@@ -94,7 +100,7 @@ function AboutPage() {
 
       <Section title="Contacto">
         <p className="flex flex-wrap items-center gap-2">
-          <span>Email:</span>
+          <span>Endereço de email:</span>
           <a
             href={`mailto:${CONTACT_EMAIL}`}
             className="inline-flex items-center gap-1"

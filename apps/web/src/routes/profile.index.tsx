@@ -44,7 +44,7 @@ function ProfilePage() {
               <span className="min-w-0 flex-1">
                 <strong>As minhas partilhas</strong>
                 <span className="block text-sm text-[color:var(--color-text-muted)]">
-                  Consulta e gere as tuas publicações
+                  Consulta e gere as tuas partilhas
                 </span>
               </span>
               <ChevronRight aria-hidden className="shrink-0" />

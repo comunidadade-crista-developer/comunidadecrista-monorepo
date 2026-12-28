@@ -4,9 +4,9 @@ export const SUPPORT_FAQ = [
     id: "reports",
     question: "Como funcionam as denúncias?",
     answer: [
-      "Se uma partilha de outro irmão violar as regras da comunidade, abre o menu dessa partilha, escolhe Denunciar e indica a categoria e o motivo, quando necessário.",
+      "Se a partilha de outro irmão violar as regras da comunidade, abre o respectivo menu, escolhe Denunciar e indica a categoria e, se necessário, o motivo.",
       "A equipa de moderação pode manter ou remover a publicação. Em Perfil → As minhas denúncias podes acompanhar o estado e retirar uma denúncia aberta. Se a retirares, não poderás denunciar novamente a mesma partilha.",
-      "Sem Internet, o pedido fica guardado neste dispositivo até ser enviado. Só o servidor confirma o resultado da denúncia.",
+      "Sem ligação à Internet, o pedido fica guardado neste dispositivo até ser enviado. Só o servidor confirma o resultado da denúncia.",
     ],
   },
   {
@@ -22,7 +22,7 @@ export const SUPPORT_FAQ = [
     id: "recovery",
     question: "Como recupero a minha conta?",
     answer: [
-      "Na página de entrada, escolhe Esqueceste a palavra-passe? Usa de preferência o código de recuperação que guardaste, ou responde às perguntas de segurança se tiveres perdido o código.",
+      "Na página de início de sessão, escolhe Esqueceste a palavra-passe? Usa de preferência o código de recuperação que guardaste, ou responde às perguntas de segurança se tiveres perdido o código.",
       "Se esqueceste o nome de utilizador, escolhe Esqueceste-te do nome de utilizador? e introduz o código de recuperação. Algumas contas antigas ainda necessitam do nome para recuperar o acesso.",
       "A recuperação por perguntas fica pendente durante o prazo indicado no ecrã. Se entrares com a palavra-passe actual durante esse prazo, podes cancelar o pedido.",
       "Não temos acesso à tua palavra-passe. Se perderes o código e as respostas, poderás perder definitivamente o acesso. Nunca envies palavras-passe, códigos ou respostas por email.",

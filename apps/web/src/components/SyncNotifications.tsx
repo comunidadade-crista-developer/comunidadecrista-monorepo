@@ -40,7 +40,7 @@ export function SyncNotifications() {
               : "A partilha já não está disponível."
             : event.error.code === "forbidden"
               ? "Não tens permissão para esta acção."
-              : `Não foi possível sincronizar a acção (${event.error.code}).`;
+              : "Não foi possível concluir a acção. Verifica a ligação e tenta novamente.";
         push("error", reason, 8000);
       }),
     [push],

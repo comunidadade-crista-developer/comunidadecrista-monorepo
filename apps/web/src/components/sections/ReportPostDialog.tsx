@@ -49,7 +49,9 @@ export function ReportPostDialog({ onOpenChange, onConfirm, withdraw }: Props) {
         if (!busy) onOpenChange(open);
       }}
       title={
-        withdraw ? "Cancelar denúncia?" : "Porque denuncias esta partilha?"
+        withdraw
+          ? "Cancelar denúncia?"
+          : "Por que motivo denuncias esta partilha?"
       }
       description={
         withdraw

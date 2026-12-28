@@ -125,7 +125,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
           errorDescription={
             query.error instanceof ApiError &&
             query.error.code === "offline_no_cache"
-              ? "Esta pesquisa ou filtro ainda não está disponível offline."
+              ? "Esta pesquisa ainda não está disponível sem ligação à Internet."
               : undefined
           }
           emptyTitle="Sem partilhas neste filtro"

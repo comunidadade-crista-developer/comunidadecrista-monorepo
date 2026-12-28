@@ -11,8 +11,16 @@ import { useTheme } from "@/lib/hooks/useTheme";
 import { Tooltip } from "../Tooltip";
 import { cn } from "@/lib/utils/cn";
 
+function operationCount(
+  count: number,
+  singular: string,
+  plural: string,
+): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export function StatusIndicator() {
-  const { status, pendingCount, failedCount, lastError } = useSyncStatus();
+  const { status, pendingCount, failedCount } = useSyncStatus();
   const { theme, toggle } = useTheme();
 
   if (status === "online" && pendingCount === 0) {
@@ -45,19 +53,43 @@ export function StatusIndicator() {
 
   if (isOffline) {
     icon = <WifiOff size={16} aria-hidden />;
-    label = pendingCount > 0 ? `${pendingCount} offline` : "Offline";
+    const pendingLabel = operationCount(
+      pendingCount,
+      "operação por enviar",
+      "operações por enviar",
+    );
+    label =
+      pendingCount > 0
+        ? `Sem ligação · ${pendingLabel}`
+        : "Sem ligação à Internet";
     toneClass = "text-[color:var(--color-warning)]";
   } else if (hasFailed) {
     icon = <AlertTriangle size={16} aria-hidden />;
     label =
-      failedCount > 0 ? `${failedCount} falharam` : "Erro de sincronização";
+      failedCount > 0
+        ? operationCount(
+            failedCount,
+            "operação com falha",
+            "operações com falha",
+          )
+        : "Erro na sincronização";
     toneClass = "text-[color:var(--color-danger)]";
   } else if (isSyncing) {
     label =
-      pendingCount > 0 ? `A sincronizar (${pendingCount})` : "A sincronizar";
+      pendingCount > 0
+        ? `A sincronizar ${operationCount(
+            pendingCount,
+            "operação",
+            "operações",
+          )}`
+        : "A sincronizar";
   } else if (pendingCount > 0) {
     icon = <RefreshCw size={16} aria-hidden />;
-    label = `${pendingCount} pendentes`;
+    label = operationCount(
+      pendingCount,
+      "operação por enviar",
+      "operações por enviar",
+    );
     toneClass = "text-[color:var(--color-text-muted)]";
   }
 
@@ -67,7 +99,7 @@ export function StatusIndicator() {
         "inline-flex items-center gap-1.5 px-2 h-9 text-[length:var(--fs-xs)]",
         toneClass,
       )}
-      title={hasFailed && !isOffline ? (lastError ?? label) : label}
+      title={label}
       role="status"
       aria-live="polite"
     >

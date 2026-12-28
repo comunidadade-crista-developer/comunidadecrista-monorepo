@@ -109,12 +109,16 @@ test("admin: sessão real, navegação, offline, erro de rede e despromoção", 
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(nav).toHaveCount(0);
   await page.reload();
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(nav).toHaveCount(0);
   await context.setOffline(false);
@@ -316,7 +320,9 @@ test("admin: fila paginada, detalhe integral e histórico real de leitura", asyn
   ).toHaveCount(0);
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(page.getByTestId("admin-post-detail")).toHaveCount(0);
   await expect(page.getByTestId("admin-report-detail")).toHaveCount(0);
@@ -741,7 +747,9 @@ test("admin: offline cancela confirmação; 401 e 403 na escrita bloqueiam sem r
   });
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(writes).toBe(0);
@@ -841,7 +849,9 @@ test("admin: denúncias agrupadas com totais reais, lista individual paginada e 
   await expect(group).toBeVisible();
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(group).toHaveCount(0);
   await context.setOffline(false);
@@ -943,7 +953,9 @@ test("admin: auditoria real, filtros, paginação, offline e 403", async ({
   ).toBeVisible();
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(rows).toHaveCount(0);
   await context.setOffline(false);
@@ -1301,7 +1313,9 @@ test("E12.A.4: navegação responsiva, tema e auditoria acessível", async ({
   }
   await context.setOffline(true);
   await expect(
-    page.getByText(/Administração indisponível offline/),
+    page.getByText(
+      /A administração não está disponível sem ligação à Internet/,
+    ),
   ).toBeVisible();
   await expect(page.getByTestId("admin-audit-entry")).toHaveCount(0);
   await context.setOffline(false);

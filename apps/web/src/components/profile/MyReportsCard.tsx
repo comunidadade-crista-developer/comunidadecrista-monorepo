@@ -176,7 +176,7 @@ export function MyReportsCard({ ownerId }: { ownerId: string }) {
             <p role="status">
               {query.error instanceof ApiError &&
               query.error.code === "offline_no_cache"
-                ? "Este filtro ainda não está disponível offline."
+                ? "Este filtro ainda não está disponível sem ligação à Internet."
                 : "Não foi possível actualizar as denúncias."}
             </p>
             {online && (

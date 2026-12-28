@@ -34,7 +34,7 @@ test("Gate E11.E: SW conserva recursos estáticos mas não serve respostas priva
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Terminar sessão não apaga automaticamente os dados offline/,
+      /Terminar sessão não apaga automaticamente os dados guardados no dispositivo/,
     ),
   ).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);

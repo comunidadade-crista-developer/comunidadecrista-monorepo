@@ -49,7 +49,7 @@ export function ChangeUsernameDialog({
     try {
       await save(ownerId, parsed.data);
       setPassword("");
-      toast.push("success", "Nome de utilizador actualizado.");
+      toast.push("success", "Nome de utilizador actualizado com sucesso.");
       onClose();
     } catch (err) {
       setPassword("");
@@ -105,7 +105,7 @@ export function ChangeUsernameDialog({
           disabled={busy}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {!online && <p role="status">É necessária uma ligação à internet.</p>}
+        {!online && <p role="status">É necessária uma ligação à Internet.</p>}
         {error && (
           <p role="alert" className="text-[color:var(--color-danger)] text-sm">
             {error}

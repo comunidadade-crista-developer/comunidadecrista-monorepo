@@ -3,7 +3,7 @@ export const TERMS_SECTIONS = [
     number: "1",
     title: "Identificação",
     body: [
-      "Comunidade Cristã é um projeto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers. O código-fonte está disponível em https://github.com/comunidadade-crista-developer/comunidadecrista-monorepo sob a licença AGPL-3.0.",
+      "Comunidade Cristã é um projecto de código aberto, sem fins lucrativos, desenvolvido por Gekko Dreamers. O código-fonte está disponível em https://github.com/comunidadade-crista-developer/comunidadecrista-monorepo sob a licença AGPL-3.0.",
     ],
   },
   {
@@ -43,7 +43,7 @@ export const TERMS_SECTIONS = [
     number: "6",
     title: "Regras de conduta",
     body: [
-      "6.1. É proibido: spam, publicidade, ligações externas, contactos (emails, telefones, IPs), conteúdo ofensivo, conteúdo contrário à doutrina cristã historicamente partilhada pelas igrejas evangélicas.",
+      "6.1. É proibido: spam, publicidade, ligações externas, contactos (endereços de email, telefones ou endereços IP), conteúdo ofensivo, conteúdo contrário à doutrina cristã historicamente partilhada pelas igrejas evangélicas.",
       "6.2. Reservamo-nos o direito de ocultar ou remover conteúdo que viole estas regras, com registo de auditoria. O autor vê o motivo no perfil.",
     ],
   },
@@ -61,23 +61,23 @@ export const TERMS_SECTIONS = [
     title: "Conteúdo curado",
     body: [
       "A aplicação pode mostrar conteúdo externo curado (vídeos, artigos) relacionado com o tema. Isto não constitui publicidade: não recebemos compensação pela sua exibição, não somos afiliados dos autores, e a selecção é editorial.",
-      "Ao clicar num link externo, sais da aplicação e passas a estar sujeito aos termos da plataforma de destino (ex.: YouTube), incluindo eventuais anúncios que essa plataforma mostre. Não controlamos esses anúncios.",
+      "Ao clicares numa ligação externa, sais da aplicação e passas a estar sujeito aos termos da plataforma de destino (ex.: YouTube), incluindo eventuais anúncios que essa plataforma mostre. Não controlamos esses anúncios.",
     ],
   },
   {
     number: "9",
     title: "Limitação de responsabilidade",
     body: [
-      'O projeto é fornecido "como está", sem garantias de qualquer tipo. Não somos responsáveis pelo conteúdo publicado por utilizadores nem por eventuais indisponibilidades do serviço.',
+      'O projecto é fornecido "como está", sem garantias de qualquer tipo. Não somos responsáveis pelo conteúdo publicado por utilizadores nem por eventuais indisponibilidades do serviço.',
     ],
   },
   {
     number: "10",
     title: "Contribuições financeiras",
     body: [
-      "10.1. Nesta fase, o projeto não aceita donativos financeiros directos.",
-      "10.2. Qualquer apoio financeiro futuro será processado por plataformas transparentes (GitHub Sponsors, Open Collective) com ledger público.",
-      "10.3. Não aceitamos transferências para contas pessoais em nome do projeto.",
+      "10.1. Nesta fase, o projecto não aceita donativos financeiros directos.",
+      "10.2. Qualquer apoio financeiro futuro será processado por plataformas transparentes (GitHub Sponsors, Open Collective) com um registo público das contribuições.",
+      "10.3. Não aceitamos transferências para contas pessoais em nome do projecto.",
       "10.4. Apoios em espécie (infraestrutura, domínio, serviços) são aceites e registados publicamente em docs/infrastructure.md.",
       "10.5. Para propor apoio, contacta contacto.comunidadecrista@protonmail.com.",
     ],

@@ -113,7 +113,7 @@ export function CommunionFeed({
           errorDescription={
             query.error instanceof ApiError &&
             query.error.code === "offline_no_cache"
-              ? "Esta combinação de filtros ainda não está disponível offline."
+              ? "Esta combinação de filtros ainda não está disponível sem ligação à Internet."
               : undefined
           }
           loading={query.isLoading}

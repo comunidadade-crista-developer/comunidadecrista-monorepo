@@ -49,7 +49,9 @@ export function ExternalVideoCard({
           />
         ) : (
           <div className="w-full h-full flex items-end justify-center pb-3 px-2 text-center text-[color:var(--color-text-muted)] text-[length:var(--fs-sm)]">
-            {online ? "Vídeo externo" : "Imagem indisponível offline"}
+            {online
+              ? "Vídeo externo"
+              : "Imagem indisponível sem ligação à Internet"}
           </div>
         )}
         <div

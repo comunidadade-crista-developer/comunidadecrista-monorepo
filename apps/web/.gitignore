@@ -3,3 +3,6 @@ src/app/routeTree.gen.ts
 playwright-report/
 test-results/
 .playwright/
+
+# Preparacao para video da intro
+public/preparacao-video-intro/

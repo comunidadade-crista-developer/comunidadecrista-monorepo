@@ -27,7 +27,10 @@ export function AdminAccess({ children }: { children: ReactNode }) {
   if (!user || !isAdmin) return <Navigate to="/home" replace />;
   if (!online)
     return (
-      <AccessMessage message="Administração indisponível offline. Restabelece a ligação para continuar." />
+      <AccessMessage
+        offline
+        message="A administração não está disponível sem ligação à Internet. Volta a ligar-te para continuar."
+      />
     );
   return (
     <VerifyAccess
@@ -43,13 +46,15 @@ export function AdminAccess({ children }: { children: ReactNode }) {
 function AccessMessage({
   message,
   retry,
+  offline = false,
 }: {
   message: string;
   retry?: () => void;
+  offline?: boolean;
 }) {
   return (
     <main className="max-w-lg mx-auto min-h-[70dvh] p-6 flex flex-col justify-center items-center text-center gap-4">
-      {message.includes("offline") ? (
+      {offline ? (
         <WifiOff aria-hidden size={40} />
       ) : (
         <ShieldCheck aria-hidden size={40} />
