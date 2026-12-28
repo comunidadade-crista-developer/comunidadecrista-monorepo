@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { RecoveryCodeDisplay } from "@/components/auth/RecoveryCodeDisplay";
+import { useToast } from "@/components/Toast";
 import { useTransientAuthStore } from "@/lib/stores/transientAuthStore";
 
 export const Route = createFileRoute("/recovery-code")({
@@ -13,15 +14,29 @@ function RecoveryCodePage() {
   const { pendingRecoveryCode, setPendingRecoveryCode } =
     useTransientAuthStore();
 
+  const toast = useToast();
+  // Distinguir «confirmou e continuou» de «o código já não existe (recarregou a página)».
+  const continued = useRef(false);
+  const notified = useRef(false);
+
   useEffect(() => {
     if (!pendingRecoveryCode) {
+      if (!continued.current && !notified.current) {
+        notified.current = true;
+        toast.push(
+          "info",
+          "O código de recuperação já não está disponível. Podes gerar um novo alterando a palavra-passe.",
+          8000,
+        );
+      }
       navigate({ to: "/home", replace: true });
     }
-  }, [pendingRecoveryCode, navigate]);
+  }, [pendingRecoveryCode, navigate, toast]);
 
   if (!pendingRecoveryCode) return null;
 
   function handleContinue() {
+    continued.current = true;
     setPendingRecoveryCode(null);
     navigate({ to: "/home" });
   }

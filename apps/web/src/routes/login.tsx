@@ -7,6 +7,7 @@ import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { useToast } from "@/components/Toast";
 import { ApiError } from "@/lib/api/client";
+import { normalizeUsernameInput } from "@/lib/auth/credentialInput";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useLoadingMessage } from "@/lib/hooks/useLoadingMessage";
 import { useTransientAuthStore } from "@/lib/stores/transientAuthStore";
@@ -42,7 +43,10 @@ function LoginPage() {
     setError(null);
     setInvalidField(null);
 
-    const parsed = LoginRequest.safeParse({ username, password });
+    const parsed = LoginRequest.safeParse({
+      username: normalizeUsernameInput(username),
+      password,
+    });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const field = issue?.path[0] === "password" ? "password" : "username";

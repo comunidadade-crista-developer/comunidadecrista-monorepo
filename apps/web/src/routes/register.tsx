@@ -159,10 +159,6 @@ function RegisterPage() {
       if (err instanceof ApiError) {
         if (err.code === "username_taken") {
           showErrors({ username: "Este nome de utilizador já está em uso." });
-        } else if (err.code === "password_pwned") {
-          showErrors({
-            password: "Esta palavra-passe apareceu em fugas conhecidas.",
-          });
         } else if (err.status === 429) {
           setGlobalError(
             "Demasiadas tentativas. Tenta novamente daqui a pouco.",

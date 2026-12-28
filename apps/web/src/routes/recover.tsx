@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { RecoverResetRequest } from "@comunidade/shared";
 import type { RecoverResetResponse } from "@comunidade/shared";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { PasswordField } from "@/components/auth/PasswordField";
@@ -8,11 +9,18 @@ import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { ApiError } from "@/lib/api/client";
 import * as authApi from "@/lib/api/auth";
+import {
+  cleanRecoveryCodeInput,
+  normalizeUsernameInput,
+} from "@/lib/auth/credentialInput";
 import { useLoadingMessage } from "@/lib/hooks/useLoadingMessage";
 
 export const Route = createFileRoute("/recover")({
   component: RecoverPage,
 });
+
+/** Limite do esquema da API (`RecoverVerifyRequest.code`), aplicado depois de limpar o texto. */
+const RECOVERY_CODE_INPUT_MAX = 30;
 
 type Step = "identify" | "lookup" | "found" | "verify" | "reset" | "done";
 type Mode = "code" | "questions";
@@ -121,12 +129,13 @@ function IdentifyStep({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (username.trim().length < 3) {
+    const normalized = normalizeUsernameInput(username);
+    if (normalized.length < 3) {
       setError("Indica o nome de utilizador.");
       return;
     }
     setError(null);
-    onNext(username.trim(), mode);
+    onNext(normalized, mode);
   }
 
   return (
@@ -230,8 +239,13 @@ function LookupStep({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy.current) return;
-    if (!code.trim()) {
+    const cleaned = cleanRecoveryCodeInput(code);
+    if (!cleaned) {
       setError("Indica o código de recuperação.");
+      return;
+    }
+    if (cleaned.length > RECOVERY_CODE_INPUT_MAX) {
+      setError("O código tem um formato inválido. Confere-o e tenta de novo.");
       return;
     }
     busy.current = true;
@@ -240,7 +254,7 @@ function LookupStep({
     try {
       const result = await authApi.recoverVerify({
         mode: "code",
-        code: code.trim(),
+        code: cleaned,
       });
       if (!result.username) {
         setError("Não foi possível recuperar o nome de utilizador.");
@@ -253,7 +267,9 @@ function LookupStep({
         err instanceof ApiError
           ? err.status === 429
             ? "Demasiadas tentativas. Tenta novamente daqui a pouco."
-            : "Não foi possível recuperar o nome de utilizador com este código. Se a conta for antiga, tenta recuperar com o nome de utilizador."
+            : err.status === 400
+              ? "O código tem um formato inválido. Confere-o e tenta de novo."
+              : "Não foi possível recuperar o nome de utilizador com este código. Se a conta for antiga, tenta recuperar com o nome de utilizador."
           : "Não foi possível estabelecer ligação. Verifica a Internet e tenta novamente.",
       );
     } finally {
@@ -281,7 +297,6 @@ function LookupStep({
           placeholder="XXXX-XXXX-XXXX-XXXX"
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          maxLength={30}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
@@ -385,8 +400,13 @@ function VerifyStep({
     e.preventDefault();
     setError(null);
 
-    if (mode === "code" && code.trim().length === 0) {
+    const cleaned = cleanRecoveryCodeInput(code);
+    if (mode === "code" && cleaned.length === 0) {
       setError("Insere o código de recuperação.");
+      return;
+    }
+    if (mode === "code" && cleaned.length > RECOVERY_CODE_INPUT_MAX) {
+      setError("O código tem um formato inválido. Confere-o e tenta de novo.");
       return;
     }
 
@@ -397,7 +417,7 @@ function VerifyStep({
           ? await authApi.recoverVerify({
               mode: "code",
               username,
-              code: code.trim(),
+              code: cleaned,
             })
           : await authApi.recoverVerify({
               mode: "questions",
@@ -413,6 +433,12 @@ function VerifyStep({
           setError("Dados incorrectos.");
         } else if (err.status === 429) {
           setError("Demasiadas tentativas. Tenta novamente daqui a pouco.");
+        } else if (err.status === 400) {
+          setError(
+            mode === "code"
+              ? "O código tem um formato inválido. Confere-o e tenta de novo."
+              : "Revê as respostas: algum campo tem um formato inválido.",
+          );
         } else {
           setError("Não foi possível validar.");
         }
@@ -446,6 +472,9 @@ function VerifyStep({
             placeholder="XXXX-XXXX-XXXX-XXXX"
             value={code}
             onChange={(e) => setCode(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
             disabled={submitting}
             autoFocus
             required
@@ -512,6 +541,12 @@ function VerifyStep({
 
 // ---- Step: Reset ----
 
+/** As mensagens do esquema partilhado começam em minúscula; mostrar como frase. */
+function sentence(message: string): string {
+  const text = message.charAt(0).toUpperCase() + message.slice(1);
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 function ResetStep({
   recoverySession,
   onRestart,
@@ -531,12 +566,14 @@ function ResetStep({
     e.preventDefault();
     setError(null);
 
-    if (newPassword.length < 8) {
-      setError("A palavra-passe tem de ter pelo menos 8 caracteres.");
-      return;
-    }
-    if (newPassword !== confirmation) {
-      setError("As palavras-passe não coincidem.");
+    // Mesmo contrato da API: comprimento, palavras-passe comuns e confirmação.
+    const parsed = RecoverResetRequest.safeParse({
+      recoverySession,
+      newPassword,
+      newPasswordConfirmation: confirmation,
+    });
+    if (!parsed.success) {
+      setError(sentence(parsed.error.issues[0]?.message ?? "Dados inválidos"));
       return;
     }
 
@@ -552,6 +589,14 @@ function ResetStep({
       if (err instanceof ApiError) {
         if (err.code === "invalid_recovery_session") {
           setError("A sessão de recuperação expirou. Recomeça o processo.");
+        } else if (err.status === 429) {
+          setError("Demasiadas tentativas. Tenta novamente daqui a pouco.");
+        } else if (err.status === 400) {
+          setError(
+            "A palavra-passe não cumpre os requisitos. Escolhe outra e tenta de novo.",
+          );
+        } else if (err.status === 409) {
+          setError("A conta mudou entretanto. Recomeça a recuperação.");
         } else {
           setError("Não foi possível aplicar a nova palavra-passe.");
         }
