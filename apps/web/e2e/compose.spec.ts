@@ -90,6 +90,13 @@ test.describe("Composer", () => {
       });
 
       await expect(post).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: "Notificações" })
+          .getByText(
+            /A tua partilha foi (publicada|enviada e está em revisão)\./,
+          ),
+      ).toBeVisible();
     });
 
     await test.step("Confirmar ausência de posts pendentes", async () => {
@@ -138,6 +145,13 @@ test.describe("Composer", () => {
     await expect(page.getByText(title, { exact: true })).toBeVisible({
       timeout: 20_000,
     });
+    await expect(
+      page
+        .getByRole("region", { name: "Notificações" })
+        .getByText(
+          /A tua partilha foi (publicada|enviada e está em revisão)\./,
+        ),
+    ).toBeVisible();
   });
 
   test("like → contagem actualiza", async ({ page, request }) => {

@@ -53,3 +53,16 @@ nesta sessão.
   página inicial, evitando que fique visualmente colado ao vídeo sugerido.
 - A alteração limita-se ao espaçamento do cartão; não modifica a lógica de
   progresso, a navegação ou o comportamento responsivo dos cartões.
+
+## Feedback de participação e sincronização
+
+- Quando uma partilha criada localmente é confirmada pelo servidor, a
+  aplicação apresenta uma notificação de sucesso.
+- A mensagem distingue uma publicação disponível no feed de uma partilha
+  aceite e encaminhada para revisão, evitando sugerir que conteúdo moderado
+  já está público.
+- A confirmação só é apresentada após o evento `op.applied`, nunca quando a
+  operação é apenas guardada na fila local.
+- O evento continua limitado à conta activa, preservando o isolamento entre
+  contas.
+- Os testes E2E online e offline verificam a confirmação após a sincronização.

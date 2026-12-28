@@ -14,7 +14,16 @@ export function SyncNotifications() {
           event.type === "op.applied" &&
           event.op.ownerId === getActiveOwnerId()
         ) {
-          if (event.op.type === "post.report") {
+          if (event.op.type === "post.create") {
+            const status = (event.result as { status?: string } | undefined)
+              ?.status;
+            push(
+              "success",
+              status === "pending_review"
+                ? "A tua partilha foi enviada e está em revisão."
+                : "A tua partilha foi publicada.",
+            );
+          } else if (event.op.type === "post.report") {
             const outcome = (event.result as { outcome?: string } | undefined)
               ?.outcome;
             push(
