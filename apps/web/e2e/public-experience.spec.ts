@@ -371,3 +371,19 @@ test("E12.B.3: orientação inicial clara, dispensável e isolada por conta", as
     page.getByRole("region", { name: "Um ponto de partida simples" }),
   ).toBeVisible();
 });
+
+test("E12.B.4: início sugere retomar o primeiro ensinamento ainda por ler", async ({
+  page,
+}) => {
+  await login(page);
+  const resume = page.getByRole("link", {
+    name: "Continuar a estudar",
+  });
+  await expect(resume).toBeVisible({ timeout: 20_000 });
+  await expect(resume).toHaveAttribute("href", /^\/gospel\/.+/);
+  await resume.click();
+  await expect(page).toHaveURL(/\/gospel\/[^/]+$/);
+  await expect(
+    page.getByRole("heading", { name: "O teu progresso" }),
+  ).toBeVisible();
+});

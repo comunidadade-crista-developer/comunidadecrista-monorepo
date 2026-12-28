@@ -5,6 +5,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { SectionCard } from "@/components/sections/SectionCard";
 import { ExternalVideoCard } from "@/components/sections/ExternalVideoCard";
 import { GettingStartedCard } from "@/components/GettingStartedCard";
+import { ContinueStudyCard } from "@/components/sections/ContinueStudyCard";
 import { useAuth } from "@/lib/hooks/useAuth";
 
 export const Route = createFileRoute("/home")({
@@ -32,7 +33,12 @@ function HomePage() {
         <h1 className="sr-only xl:not-sr-only xl:mb-6 xl:font-serif xl:text-[length:var(--fs-3xl)]">
           Início
         </h1>
-        {user && <GettingStartedCard userId={user.id} />}
+        {user && (
+          <>
+            <GettingStartedCard userId={user.id} />
+            <ContinueStudyCard />
+          </>
+        )}
         <div
           className={
             hasVideo

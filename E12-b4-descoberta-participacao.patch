@@ -1,0 +1,191 @@
+diff --git a/apps/web/e2e/public-experience.spec.ts b/apps/web/e2e/public-experience.spec.ts
+index 2c3d99a..3d401b6 100644
+--- a/apps/web/e2e/public-experience.spec.ts
++++ b/apps/web/e2e/public-experience.spec.ts
+@@ -373,3 +373,19 @@ test("E12.B.3: orientação inicial clara, dispensável e isolada por conta", as
+     page.getByRole("region", { name: "Um ponto de partida simples" }),
+   ).toBeVisible();
+ });
++
++test("E12.B.4: início sugere retomar o primeiro ensinamento ainda por ler", async ({
++  page,
++}) => {
++  await login(page);
++  const resume = page.getByRole("link", {
++    name: "Continuar a estudar",
++  });
++  await expect(resume).toBeVisible({ timeout: 20_000 });
++  await expect(resume).toHaveAttribute("href", /^\/gospel\/.+/);
++  await resume.click();
++  await expect(page).toHaveURL(/\/gospel\/[^/]+$/);
++  await expect(
++    page.getByRole("heading", { name: "O teu progresso" }),
++  ).toBeVisible();
++});
+diff --git a/apps/web/src/components/sections/ContinueStudyCard.tsx b/apps/web/src/components/sections/ContinueStudyCard.tsx
+new file mode 100644
+index 0000000..aac5304
+--- /dev/null
++++ b/apps/web/src/components/sections/ContinueStudyCard.tsx
+@@ -0,0 +1,68 @@
++import { Link } from "@tanstack/react-router";
++import { ArrowRight, BookOpen } from "lucide-react";
++import { Card } from "@/components/Card";
++import { useCards } from "@/lib/hooks/queries/useCards";
++import { useReadStates } from "@/lib/hooks/useReadState";
++
++/**
++ * Retoma o primeiro ensinamento ainda não marcado como lido.
++ * O progresso permanece local e isolado pela conta, tal como na biblioteca.
++ */
++export function ContinueStudyCard() {
++  const { data: cards } = useCards();
++  const slugs = cards?.map((card) => card.slug) ?? [];
++  const { states, ready } = useReadStates(slugs);
++
++  if (!cards?.length || !ready) return null;
++
++  const nextCard = cards.find((card) => !states.get(card.slug)?.read);
++
++  return (
++    <Card className="flex flex-col gap-3 border-[color:var(--color-primary)]/40">
++      <div className="flex items-center gap-2 text-[color:var(--color-primary)]">
++        <BookOpen size={20} aria-hidden />
++        <h2 className="font-semibold">
++          {nextCard ? "O teu próximo ensinamento" : "Percorre os ensinamentos"}
++        </h2>
++      </div>
++      <div className="min-w-0">
++        {nextCard ? (
++          <>
++            <p className="font-serif text-[length:var(--fs-lg)] font-semibold">
++              {nextCard.title}
++            </p>
++            <p className="text-sm text-[color:var(--color-text-muted)]">
++              {nextCard.gospelReference}
++            </p>
++          </>
++        ) : (
++          <p className="text-sm text-[color:var(--color-text-muted)]">
++            Já marcaste todos os ensinamentos como lidos. Podes rever qualquer
++            um ou aprofundar o teu entendimento.
++          </p>
++        )}
++      </div>
++      {nextCard ? (
++        <Link
++          to="/gospel/$slug"
++          params={{ slug: nextCard.slug }}
++          className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-4 py-2 font-medium text-[color:var(--color-primary-fg)] hover:bg-[color:var(--color-primary-hover)]"
++        >
++          Continuar a estudar
++          <ArrowRight size={16} aria-hidden />
++        </Link>
++      ) : (
++        <Link
++          to="/gospel"
++          className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-[var(--radius-md)] bg-[color:var(--color-primary)] px-4 py-2 font-medium text-[color:var(--color-primary-fg)] hover:bg-[color:var(--color-primary-hover)]"
++        >
++          Ver ensinamentos
++          <ArrowRight size={16} aria-hidden />
++        </Link>
++      )}
++      <p className="text-xs text-[color:var(--color-text-muted)]">
++        Sugestão baseada no progresso guardado neste dispositivo.
++      </p>
++    </Card>
++  );
++}
+diff --git a/apps/web/src/routes/home.tsx b/apps/web/src/routes/home.tsx
+index 8099779..2e0ba01 100644
+--- a/apps/web/src/routes/home.tsx
++++ b/apps/web/src/routes/home.tsx
+@@ -5,6 +5,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
+ import { SectionCard } from "@/components/sections/SectionCard";
+ import { ExternalVideoCard } from "@/components/sections/ExternalVideoCard";
+ import { GettingStartedCard } from "@/components/GettingStartedCard";
++import { ContinueStudyCard } from "@/components/sections/ContinueStudyCard";
+ import { useAuth } from "@/lib/hooks/useAuth";
+ 
+ export const Route = createFileRoute("/home")({
+@@ -32,7 +33,12 @@ function HomePage() {
+         <h1 className="sr-only xl:not-sr-only xl:mb-6 xl:font-serif xl:text-[length:var(--fs-3xl)]">
+           Início
+         </h1>
+-        {user && <GettingStartedCard userId={user.id} />}
++        {user && (
++          <>
++            <GettingStartedCard userId={user.id} />
++            <ContinueStudyCard />
++          </>
++        )}
+         <div
+           className={
+             hasVideo
+diff --git a/docs/plano-de-construcao.md b/docs/plano-de-construcao.md
+index f81ffa9..8cd1da7 100644
+--- a/docs/plano-de-construcao.md
++++ b/docs/plano-de-construcao.md
+@@ -7,7 +7,7 @@
+ ## Estado actual (2026-12-27)
+ 
+ E11 e E12.A validadas funcionalmente em ambiente local. Baseline: 811 testes
+-API e 106 E2E (917). E12.B — comunicação e documentação em curso; E12.C —
++API e 106 E2E (917). E12.B — comunicação, identidade linguística, acolhimento e continuidade; E12.C —
+ preparação operacional e E12.D — gate de entrega pendentes.
+ 
+ Consultar o [registo E12.A.4](registos/E12-a4-administracao.md) e o
+diff --git a/docs/registos/E12-b4-descoberta-participacao-continuidade.md b/docs/registos/E12-b4-descoberta-participacao-continuidade.md
+new file mode 100644
+index 0000000..1e86521
+--- /dev/null
++++ b/docs/registos/E12-b4-descoberta-participacao-continuidade.md
+@@ -0,0 +1,48 @@
++# E12.B.4 — Descoberta, participação e continuidade
++
++## Objectivo
++
++Reduzir o esforço necessário para retomar o estudo bíblico e tornar a passagem
++entre a página inicial e o conteúdo seguinte mais directa, sem criar progresso
++no servidor nem alterar a privacidade dos dados locais.
++
++## Diagnóstico
++
++- A biblioteca já disponibiliza pesquisa, filtros por Evangelho e progresso.
++- O detalhe de cada ensinamento já permite marcar a leitura e abrir a comunhão
++  contextual.
++- O perfil já apresenta totais de leitura e entendimentos.
++- A página inicial encaminhava para a biblioteca, mas não sugeria um ensinamento
++  concreto com base no progresso local.
++- A Comunhão já distingue estados vazios, filtros e publicações pendentes; não
++  foi duplicada essa funcionalidade nesta intervenção.
++
++## Alterações
++
++- Adicionado à página inicial um cartão que sugere o primeiro ensinamento ainda
++  não marcado como lido, respeitando a ordem da biblioteca.
++- A sugestão usa os dados e o progresso já existentes, através dos hooks actuais.
++- O progresso continua isolado por conta e guardado localmente; não é enviado
++  para a API nem introduz uma nova tabela ou migração.
++- Quando todos os ensinamentos estão marcados como lidos, o cartão encaminha
++  para a biblioteca para permitir revisão e aprofundamento.
++- Se os dados ou o progresso ainda estiverem a carregar, o cartão não aparece
++  prematuramente nem apresenta uma recomendação incorrecta.
++- Adicionado teste E2E para confirmar que a sugestão abre o ensinamento e mostra
++  a respectiva área de progresso.
++
++## Decisões e limites
++
++- A recomendação é determinística: primeiro ensinamento ainda não marcado como
++  lido, segundo a ordem fornecida pela biblioteca.
++- Não se interpreta «entendimento publicado» como sinónimo de «lido».
++- Não se cria histórico de navegação, notificações novas ou pontuação de
++  participação.
++- A sugestão depende do progresso local já existente e acompanha o isolamento
++  por conta implementado anteriormente.
++
++## Validação
++
++A validação automatizada completa deve ser executada no ambiente local do
++projecto. Este registo não declara testes de build, typecheck ou E2E executados
++nesta sessão.

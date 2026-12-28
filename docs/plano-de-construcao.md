@@ -7,7 +7,7 @@
 ## Estado actual (2026-12-27)
 
 E11 e E12.A validadas funcionalmente em ambiente local. Baseline: 811 testes
-API e 106 E2E (917). E12.B — comunicação e documentação em curso; E12.C —
+API e 106 E2E (917). E12.B — comunicação, identidade linguística, acolhimento e continuidade; E12.C —
 preparação operacional e E12.D — gate de entrega pendentes.
 
 Consultar o [registo E12.A.4](registos/E12-a4-administracao.md) e o
