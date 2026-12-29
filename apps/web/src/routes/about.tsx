@@ -47,7 +47,7 @@ function AboutPage() {
           <li>Sem fins lucrativos.</li>
         </ul>
       </Section>
-      
+
       <Section title="Como é financiado">
         <p>O projecto é sustentado por:</p>
         <ul className="list-disc pl-5 flex flex-col gap-1">
