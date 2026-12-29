@@ -1,4 +1,7 @@
-import { ChangeUsernameRequest } from "@comunidade/shared";
+import {
+  ChangeUsernameRequest,
+  normalizeRegistrationUsername,
+} from "@comunidade/shared";
 import { useRef, useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import { useChangeUsername } from "@/lib/hooks/mutations/useChangeUsername";
@@ -34,15 +37,17 @@ export function ChangeUsernameDialog({
   const online = useOnline();
   const save = useChangeUsername();
   const toast = useToast();
-  const parsed = ChangeUsernameRequest.safeParse({ username, password });
+  // Mesma normalização do registo: espaços viram hífen e o nome fica em minúsculas.
+  const normalized = normalizeRegistrationUsername(username);
+  // Não renomear sem intenção contas antigas com maiúsculas.
+  const unchanged =
+    username.trim() === currentUsername || normalized === currentUsername;
+  const parsed = ChangeUsernameRequest.safeParse({
+    username: normalized,
+    password,
+  });
   async function submit() {
-    if (
-      submitting.current ||
-      !online ||
-      !parsed.success ||
-      username === currentUsername
-    )
-      return;
+    if (submitting.current || !online || !parsed.success || unchanged) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -87,7 +92,11 @@ export function ChangeUsernameDialog({
           maxLength={30}
           disabled={busy}
           onChange={(e) => setUsername(e.target.value)}
-          hint="3–30 caracteres: letras, números, ponto, hífen ou underscore."
+          hint={
+            !unchanged && normalized !== username
+              ? `Será guardado como «${normalized}».`
+              : "3–30 caracteres: letras, números, ponto, hífen ou underscore."
+          }
           error={
             !parsed.success
               ? parsed.error.issues.find(
@@ -123,9 +132,7 @@ export function ChangeUsernameDialog({
           <Button
             type="submit"
             loading={busy}
-            disabled={
-              !online || !parsed.success || username === currentUsername
-            }
+            disabled={!online || !parsed.success || unchanged}
           >
             Guardar alteração
           </Button>

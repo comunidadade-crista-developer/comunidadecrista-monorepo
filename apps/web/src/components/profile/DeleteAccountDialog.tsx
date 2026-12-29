@@ -9,6 +9,7 @@ import { Dialog } from "@/components/Dialog";
 import { Input } from "@/components/Input";
 import { PasswordField } from "@/components/auth/PasswordField";
 import { requestAccountDeletion } from "@/lib/api/account";
+import { cleanRecoveryCodeInput } from "@/lib/auth/credentialInput";
 import { ApiError } from "@/lib/api/client";
 import { clearLocalAuthState } from "@/lib/auth/localSession";
 import { getActiveOwnerId } from "@/lib/auth/sessionOwner";
@@ -57,10 +58,14 @@ export function DeleteAccountDialog({
       op.status === "syncing" ||
       op.status === "failed",
   ).length;
+  // Teclados de telemóvel acrescentam espaços; códigos colados trazem-nos pelo meio.
+  const phrase = confirmation.trim();
+  const code = cleanRecoveryCodeInput(credential);
+  const codeTooLong = method === "code" && code.length > 30;
   const parsed = DeleteAccountRequest.safeParse({
     postsMode,
-    confirmation,
-    ...(method === "code" ? { code: credential } : { password: credential }),
+    confirmation: phrase,
+    ...(method === "code" ? { code } : { password: credential }),
   });
   const ready =
     !confirmed &&
@@ -69,7 +74,7 @@ export function DeleteAccountDialog({
     online &&
     !isLoading &&
     (pending === 0 || acknowledged) &&
-    confirmation === DELETE_ACCOUNT_CONFIRMATION &&
+    phrase === DELETE_ACCOUNT_CONFIRMATION &&
     parsed.success &&
     !!postsMode;
 
@@ -243,6 +248,8 @@ export function DeleteAccountDialog({
               value={confirmation}
               disabled={busy || confirmed || uncertain}
               autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
               onChange={(e) => setConfirmation(e.target.value)}
             />
             <fieldset
@@ -284,7 +291,11 @@ export function DeleteAccountDialog({
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                maxLength={30}
+                error={
+                  codeTooLong
+                    ? "O código tem um formato inválido. Confere-o e tenta de novo."
+                    : undefined
+                }
                 disabled={busy || confirmed || uncertain}
                 value={credential}
                 onChange={(e) => setCredential(e.target.value)}

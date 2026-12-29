@@ -139,9 +139,8 @@ export function ChangePasswordDialog({
           }
         />
         <p className="text-sm text-[color:var(--color-text-muted)]">
-          As sessões deixam de poder ser renovadas. Noutros dispositivos, o
-          acesso pode continuar até expirar a sessão actual. O teu progresso e
-          as operações por sincronizar permanecem neste dispositivo.
+          Todas as sessões terminam, incluindo noutros dispositivos. O teu
+          progresso e as operações por sincronizar permanecem neste dispositivo.
         </p>
         {!online && <p role="status">É necessária uma ligação à internet.</p>}
         {error && (

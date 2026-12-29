@@ -25,8 +25,8 @@ function RecoveryCodePage() {
         notified.current = true;
         toast.push(
           "info",
-          "O código de recuperação já não está disponível. Podes gerar um novo alterando a palavra-passe.",
-          8000,
+          "O código de recuperação já não está disponível. Para receberes um novo, termina a sessão e usa «Recuperar a conta» com as perguntas de segurança.",
+          12000,
         );
       }
       navigate({ to: "/home", replace: true });

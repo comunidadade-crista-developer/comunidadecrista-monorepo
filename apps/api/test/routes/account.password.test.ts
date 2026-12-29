@@ -87,9 +87,23 @@ describe("PATCH /users/me/password", () => {
     expect(reset.status).toBe(200);
     expect(reset.body.status).toBe("pending");
 
+    const me = (accessToken: string) =>
+      request(app.server)
+        .get("/auth/me")
+        .set("Authorization", `Bearer ${accessToken}`);
+    expect((await me(a.body.accessToken)).status).toBe(200);
+
     const changed = await change(b.body.accessToken);
     expect(changed.status).toBe(200);
     expect(changed.body).toEqual({ status: "changed" });
+    // Os access tokens de todas as sessões deixam de valer de imediato.
+    for (const token of [
+      a.body.accessToken,
+      rotated.body.accessToken,
+      b.body.accessToken,
+    ]) {
+      expect((await me(token)).status).toBe(401);
+    }
     expect(changed.headers["cache-control"]).toBe("no-store");
     expect(await activeTokens(user.id)).toHaveLength(0);
     const db = await getTestDb();
@@ -121,6 +135,7 @@ describe("PATCH /users/me/password", () => {
     const fresh = await login(user.username, nextPassword);
     expect(fresh.status).toBe(200);
     expect(fresh.body.user.id).toBe(user.id);
+    expect((await me(fresh.body.accessToken)).status).toBe(200);
     expect((await refresh(fresh.body.refreshToken)).status).toBe(200);
   });
 
@@ -205,7 +220,8 @@ describe("PATCH /users/me/password", () => {
       change(session.body.accessToken, body(previousPassword, anotherPassword)),
     ]);
     expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
-    expect([403, 409]).toContain(
+    // 401 quando o segundo pedido só é autenticado depois de a época ter mudado.
+    expect([401, 403, 409]).toContain(
       responses.find((r) => r.status !== 200)!.status,
     );
     expect(await activeTokens(user.id)).toHaveLength(0);

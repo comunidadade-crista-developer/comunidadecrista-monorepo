@@ -90,4 +90,5 @@ Cada registo segue o modelo abaixo e vive em `docs/registos/<fase>-<assunto>.md`
 - [E12.A.4 — Administração](E12-a4-administracao.md): validada, 106/106 E2E.
 - [E12.B — Comunicação e documentação](E12-b-comunicacao-documentacao.md): em curso.
 - [E12.B.2 — Identidade linguística e comunicação](E12-b2-identidade-linguistica.md): preparada para validação local.
+- [E12.C — Revisão do frontend](E12-c-revisao-frontend.md): autenticação, conta e sessões.
 - [Colaboração assistida por IA](../equipa-sintetica/README.md).

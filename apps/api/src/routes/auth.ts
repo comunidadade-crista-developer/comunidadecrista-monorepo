@@ -191,6 +191,8 @@ export async function authRoutes(
       }
 
       let newRecoveryCode: string | null = null;
+      // Aplicar um pedido pendente muda a época de acesso: revalidar contra a nova.
+      let expectedAccessEpoch = user.accessEpoch;
       // O cancelamento de recuperação por quem conhece a password actual é feito
       // atomicamente com a emissão da sessão, depois de revalidar o hash.
       if (!currentOk) {
@@ -214,6 +216,7 @@ export async function authRoutes(
         if (!applied) {
           return reply.code(401).send({ error: "invalid_credentials" });
         }
+        expectedAccessEpoch = applied.accessEpoch;
         newRecoveryCode = code.formatted;
       }
 
@@ -227,7 +230,7 @@ export async function authRoutes(
       if (user.deletionRequestedAt) {
         const restored = await deletion.restore(user.id, {
           passwordHash: verifiedHash,
-          accessEpoch: user.accessEpoch,
+          accessEpoch: expectedAccessEpoch,
           graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
         });
         if (restored === "gone") {
@@ -250,7 +253,7 @@ export async function authRoutes(
         },
         verifiedHash,
         currentOk,
-        user.accessEpoch,
+        expectedAccessEpoch,
       );
       if (!issued)
         return reply.code(401).send({ error: "invalid_credentials" });

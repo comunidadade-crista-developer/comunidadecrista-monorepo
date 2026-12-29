@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { recoveryGeneration } from "../auth/recovery.js";
 import {
@@ -93,6 +94,7 @@ export function recoveryRepo(db: Database) {
             recoveryCodeHash: args.recoveryCodeHash,
             recoveryLookup: args.recoveryLookup,
             recoveryLookupBlocked: false,
+            accessEpoch: randomUUID(),
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));
@@ -157,7 +159,7 @@ export function recoveryRepo(db: Database) {
       graceDays?: number;
       recoveryCodeHash: string;
       recoveryLookup: string | null;
-    }): Promise<boolean> {
+    }): Promise<{ accessEpoch: string } | null> {
       return db.transaction(async (tx) => {
         const [user] = await tx
           .select({
@@ -175,7 +177,7 @@ export function recoveryRepo(db: Database) {
             args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
           )
         )
-          return false;
+          return null;
         const [pending] = await tx
           .select()
           .from(pendingPasswordResets)
@@ -187,8 +189,9 @@ export function recoveryRepo(db: Database) {
           pending.passwordHash !== args.expectedPasswordHash ||
           pending.effectiveAt > new Date()
         )
-          return false;
+          return null;
 
+        const accessEpoch = randomUUID();
         await tx
           .update(users)
           .set({
@@ -196,6 +199,7 @@ export function recoveryRepo(db: Database) {
             recoveryCodeHash: args.recoveryCodeHash,
             recoveryLookup: args.recoveryLookup,
             recoveryLookupBlocked: false,
+            accessEpoch,
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));
@@ -203,7 +207,7 @@ export function recoveryRepo(db: Database) {
         await tx
           .delete(pendingPasswordResets)
           .where(eq(pendingPasswordResets.userId, args.userId));
-        return true;
+        return { accessEpoch };
       });
     },
   };

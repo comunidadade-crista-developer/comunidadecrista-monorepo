@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { pendingPasswordResets, refreshTokens, users } from "../db/schema.js";
@@ -17,7 +18,13 @@ export async function changePasswordAndRevoke(
     // O UPDATE bloqueia primeiro a conta, tal como login/refresh/recuperação.
     const [updated] = await tx
       .update(users)
-      .set({ passwordHash: args.newHash, updatedAt: now })
+      // Época nova: os access tokens já emitidos deixam de valer de imediato,
+      // em vez de continuarem válidos até expirarem.
+      .set({
+        passwordHash: args.newHash,
+        accessEpoch: randomUUID(),
+        updatedAt: now,
+      })
       .where(
         and(
           eq(users.id, args.userId),

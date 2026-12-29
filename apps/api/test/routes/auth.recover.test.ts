@@ -58,6 +58,12 @@ function login(app: App, username: string, password: string) {
   return request(app.server).post("/auth/login").send({ username, password });
 }
 
+function me(app: App, accessToken: string) {
+  return request(app.server)
+    .get("/auth/me")
+    .set("Authorization", `Bearer ${accessToken}`);
+}
+
 async function makePendingDue(userId: string): Promise<void> {
   const db = await getTestDb();
   await db.execute(
@@ -215,9 +221,11 @@ describe("recover flow — sessão de uso único e transacção", () => {
     });
     const l = await login(app, "revoke1", plainPassword);
     const oldRefresh = l.body.refreshToken as string;
+    expect((await me(app, l.body.accessToken)).status).toBe(200);
 
     const session = await verifyCode(app, "revoke1", recoveryCode);
     expect((await reset(app, session, "novasenha11")).status).toBe(200);
+    expect((await me(app, l.body.accessToken)).status).toBe(401);
 
     const r = await request(app.server)
       .post("/auth/refresh")
@@ -319,6 +327,9 @@ describe("recover flow — perguntas de segurança com atraso", () => {
     expect(l.status).toBe(200);
     expect(l.body.recoveryCode).toMatch(/^[A-Z2-7-]+$/);
     expect(l.body.recoveryCodeWarning).toBeTruthy();
+    // o access token anterior deixa de valer; o da sessão nova funciona
+    expect((await me(app, old.body.accessToken)).status).toBe(401);
+    expect((await me(app, l.body.accessToken)).status).toBe(200);
 
     // palavra-passe antiga deixou de funcionar; o refresh antigo foi revogado
     expect((await login(app, "delay5", plainPassword)).status).toBe(401);
