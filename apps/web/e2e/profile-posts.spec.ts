@@ -92,7 +92,7 @@ test("Perfil: pesquisa privada, estado, cache offline, fila local e troca de con
   await page.getByRole("button", { name: "Pesquisar", exact: true }).click();
   await expect(
     page.getByText(
-      "Esta pesquisa ou filtro ainda não está disponível offline.",
+      "Esta pesquisa ainda não está disponível sem ligação à Internet.",
     ),
   ).toBeVisible();
   await page.locator('a[href="/explore"]:visible').first().click();

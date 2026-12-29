@@ -1,0 +1,103 @@
+diff --git a/apps/web/e2e/account-isolation.spec.ts b/apps/web/e2e/account-isolation.spec.ts
+index e7baa04..e767637 100644
+--- a/apps/web/e2e/account-isolation.spec.ts
++++ b/apps/web/e2e/account-isolation.spec.ts
+@@ -455,14 +455,18 @@ test.describe("Isolamento dos feeds por conta", () => {
+       await assertB();
+       await likedTab.click();
+       await expect(
+-        page.getByRole("heading", { name: "Sem partilhas ainda" }),
++        page.getByRole("heading", {
++          name: "Ainda não gostaste de nenhuma partilha",
++        }),
+       ).toBeVisible({ timeout: 20_000 });
+       await context.setOffline(true);
+       await page.reload();
+       await assertB();
+       await likedTab.click();
+       await expect(
+-        page.getByRole("heading", { name: "Sem partilhas ainda" }),
++        page.getByRole("heading", {
++          name: "Ainda não gostaste de nenhuma partilha",
++        }),
+       ).toBeVisible({ timeout: 20_000 });
+       await expect(post).toHaveCount(0);
+       await context.setOffline(false);
+@@ -490,7 +494,9 @@ test.describe("Isolamento dos feeds por conta", () => {
+     await login(page, user);
+     await page.getByRole("tab", { name: "Que eu amei" }).click();
+     await expect(
+-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
++      page.getByRole("heading", {
++        name: "Ainda não gostaste de nenhuma partilha",
++      }),
+     ).toBeVisible({ timeout: 20_000 });
+ 
+     // O feed amado já está em cache. A publicação não pertence a esse filtro.
+@@ -530,7 +536,9 @@ test.describe("Isolamento dos feeds por conta", () => {
+     );
+     expect(await feedResponse.json()).toMatchObject({ posts: [] });
+     await expect(
+-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
++      page.getByRole("heading", {
++        name: "Ainda não gostaste de nenhuma partilha",
++      }),
+     ).toBeVisible();
+     await expect(publishedPost(page, title)).toHaveCount(0);
+     await page.getByRole("tab", { name: "Mais recente" }).click();
+@@ -539,7 +547,9 @@ test.describe("Isolamento dos feeds por conta", () => {
+     });
+     await page.getByRole("tab", { name: "Que eu amei" }).click();
+     await expect(
+-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
++      page.getByRole("heading", {
++        name: "Ainda não gostaste de nenhuma partilha",
++      }),
+     ).toBeVisible();
+     await expect(publishedPost(page, title)).toHaveCount(0);
+   });
+diff --git a/apps/web/e2e/feed-filters.spec.ts b/apps/web/e2e/feed-filters.spec.ts
+index 0172173..81adec0 100644
+--- a/apps/web/e2e/feed-filters.spec.ts
++++ b/apps/web/e2e/feed-filters.spec.ts
+@@ -73,7 +73,9 @@ test.describe("Filtros da comunhão", () => {
+     await expect(card(page, teaching.title)).toHaveCount(0);
+     await category.selectOption("ensinamento");
+     await expect(
+-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
++      page.getByRole("heading", {
++        name: "Ainda não gostaste de nenhuma partilha",
++      }),
+     ).toBeVisible();
+     await page.getByRole("tab", { name: "Mais recente" }).click();
+     await expect(card(page, teaching.title)).toBeVisible();
+@@ -111,12 +113,14 @@ test.describe("Filtros da comunhão", () => {
+     await category.selectOption("letra_cancao");
+     await expect(
+       page.getByText(
+-        "Esta combinação de filtros ainda não está disponível offline.",
++        "Esta combinação de filtros ainda não está disponível sem ligação à Internet.",
+       ),
+     ).toBeVisible();
+     await category.selectOption("ensinamento");
+     await expect(
+-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
++      page.getByRole("heading", {
++        name: "Ainda não gostaste de nenhuma partilha",
++      }),
+     ).toBeVisible();
+     await page.getByRole("tab", { name: "Mais recente" }).click();
+     await expect(card(page, teaching.title)).toBeVisible();
+diff --git a/apps/web/e2e/profile-posts.spec.ts b/apps/web/e2e/profile-posts.spec.ts
+index ee66c03..71f4035 100644
+--- a/apps/web/e2e/profile-posts.spec.ts
++++ b/apps/web/e2e/profile-posts.spec.ts
+@@ -92,7 +92,7 @@ test("Perfil: pesquisa privada, estado, cache offline, fila local e troca de con
+   await page.getByRole("button", { name: "Pesquisar", exact: true }).click();
+   await expect(
+     page.getByText(
+-      "Esta pesquisa ou filtro ainda não está disponível offline.",
++      "Esta pesquisa ainda não está disponível sem ligação à Internet.",
+     ),
+   ).toBeVisible();
+   await page.locator('a[href="/explore"]:visible').first().click();

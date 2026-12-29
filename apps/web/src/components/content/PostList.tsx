@@ -26,6 +26,7 @@ export interface PostListProps {
   onDelete?: (post: Post) => void;
   onPendingRetry?: (opId: string) => void;
   onPendingDiscard?: (opId: string) => void;
+  onPendingEdit?: (opId: string) => void;
   readOnly?: boolean;
   management?: boolean;
 }
@@ -47,6 +48,7 @@ export function PostList({
   onDelete,
   onPendingRetry,
   onPendingDiscard,
+  onPendingEdit,
   readOnly,
   management,
 }: PostListProps) {
@@ -104,6 +106,7 @@ export function PostList({
           error={p.error}
           onRetry={() => onPendingRetry?.(p.opId)}
           onDiscard={() => onPendingDiscard?.(p.opId)}
+          onEdit={onPendingEdit ? () => onPendingEdit(p.opId) : undefined}
         />
       ))}
 

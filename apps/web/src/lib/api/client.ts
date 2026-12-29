@@ -11,6 +11,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message?: string,
+    /** Segundos indicados pelo cabeçalho Retry-After (429). */
+    public readonly retryAfter?: number,
   ) {
     super(message ?? code);
     this.name = "ApiError";
@@ -164,7 +166,13 @@ export async function apiRequest<TSchema extends z.ZodTypeAny>(
       /* resposta sem body JSON */
     }
     if (!opts.skipAuth) assertSession(session);
-    throw new ApiError(res.status, code);
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    throw new ApiError(
+      res.status,
+      code,
+      undefined,
+      Number.isInteger(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+    );
   }
 
   if (res.status === 204) {

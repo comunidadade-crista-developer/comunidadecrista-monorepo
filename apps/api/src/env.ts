@@ -184,7 +184,7 @@ const BaseEnvSchema = z.object({
   RATE_LIMIT_REPORTS_MAX: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_REPORTS_WINDOW_S: z.coerce.number().int().positive().default(3600),
   // Pedidos /sync por utilizador (cada um com até 20 operações, já limitadas acima).
-  RATE_LIMIT_SYNC_MAX: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_SYNC_MAX: z.coerce.number().int().positive().default(240),
   RATE_LIMIT_SYNC_WINDOW_S: z.coerce.number().int().positive().default(3600),
 
   // Painel admin, por administrador: leituras (listas e detalhe) e decisões (aprovar/rejeitar).

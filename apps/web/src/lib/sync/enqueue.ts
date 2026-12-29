@@ -37,7 +37,7 @@ export async function enqueueOp(params: EnqueueParams): Promise<string> {
   } else {
     await db.outbox.put(op);
   }
-  void syncManager.syncNow();
+  syncManager.requestSync();
   return op.id;
 }
 

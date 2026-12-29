@@ -13,6 +13,7 @@ export interface PendingPostCardProps {
   error?: { code: string; message?: string };
   onRetry: () => void;
   onDiscard: () => void;
+  onEdit?: () => void;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -22,6 +23,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_found: "Operação não encontrada.",
   forbidden: "Não tens permissão.",
   internal: "Erro no servidor. Tenta mais tarde.",
+  gospel_card_not_found: "Este ensinamento já não está disponível.",
+  invalid_operation: "Esta partilha não pôde ser enviada tal como está.",
 };
 
 function errorMessage(code?: string, fallback?: string): string {
@@ -35,6 +38,7 @@ export function PendingPostCard({
   error,
   onRetry,
   onDiscard,
+  onEdit,
 }: PendingPostCardProps) {
   const ownName = useAuthStore((state) =>
     state.status === "authenticated" ? state.user?.username : undefined,
@@ -94,6 +98,12 @@ export function PendingPostCard({
         </p>
       </div>
 
+      {status === "pending" && error?.code === "rate_limited" && (
+        <p className="text-[length:var(--fs-xs)] text-[color:var(--color-text-muted)]">
+          Atingiste o limite de envios por agora. Será enviada mais tarde.
+        </p>
+      )}
+
       {(status === "failed" || status === "rejected") && (
         <div className="flex flex-col gap-2 pt-2 border-t border-[color:var(--color-border)]">
           <p className="text-[length:var(--fs-xs)] text-[color:var(--color-danger)]">
@@ -103,6 +113,11 @@ export function PendingPostCard({
             {status === "failed" && (
               <Button variant="secondary" onClick={onRetry}>
                 Tentar novamente
+              </Button>
+            )}
+            {status === "rejected" && onEdit && (
+              <Button variant="secondary" onClick={onEdit}>
+                Editar
               </Button>
             )}
             <Button variant="ghost" onClick={onDiscard}>

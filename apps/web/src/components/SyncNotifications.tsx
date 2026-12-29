@@ -38,6 +38,18 @@ export function SyncNotifications() {
           return;
         }
         if (event.type !== "op.rejected" && event.type !== "op.failed") return;
+        if (
+          event.type === "op.rejected" &&
+          event.op.type === "post.create" &&
+          event.op.ownerId === getActiveOwnerId()
+        ) {
+          push(
+            "error",
+            "A tua partilha não foi aceite. Vê o motivo na partilha e usa «Editar» para a corrigir.",
+            8000,
+          );
+          return;
+        }
         if (!interactionTarget(event.op)) return;
         if (event.type === "op.failed" && event.op.attempts + 1 < MAX_ATTEMPTS)
           return;

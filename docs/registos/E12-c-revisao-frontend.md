@@ -19,6 +19,23 @@ Revisão por etapas do `apps/web` contra os contratos reais da API.
 - Mudar a palavra-passe e concluir uma recuperação rodam a época de acesso (`access_epoch`): os
   _access tokens_ já emitidos deixam de valer de imediato, além da revogação dos _refresh tokens_.
 
+## Partilhas e sincronização offline (robustez)
+
+- Toques próximos são agrupados no mesmo pedido `/sync` (1,5 s; o repetir manual é imediato).
+- O `Retry-After` é respeitado (429 do `/sync` e operações `rate_limited`); adiamentos não gastam
+  tentativas. A API passa a expor o cabeçalho por CORS.
+- Cada operação é validada em separado: uma inválida fica rejeitada sem arrastar o lote.
+- Operações já enviadas são apagadas do dispositivo ao fim de 24 h.
+- `RATE_LIMIT_SYNC_MAX` passa de 60 para 240 pedidos por hora. Os limites por acção não mudam.
+  Se a variável estiver definida no Render, actualizar lá.
+
+## Partilhas (experiência de quem publica)
+
+- O editor aplica o mesmo filtro da API (`checkContent`) antes de guardar.
+- Uma partilha recusada pode ser reaberta com «Editar»; a antiga só é apagada depois de a nova ficar
+  guardada.
+- Há um aviso quando uma partilha é recusada no envio.
+
 ## Como um código novo é emitido hoje
 
 1. Recuperação com o código actual (exige ter o código).

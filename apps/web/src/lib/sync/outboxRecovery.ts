@@ -19,6 +19,9 @@ export async function withOutboxLock(
   );
 }
 
+/** Operações já enviadas guardam texto do utilizador: não ficam para sempre. */
+const SYNCED_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 /** Chamar apenas dentro do lock exclusivo, antes de seleccionar o primeiro batch. */
 export async function recoverInterruptedOps(ownerId: string): Promise<void> {
   await db.transaction("rw", db.outbox, async () => {
@@ -26,5 +29,11 @@ export async function recoverInterruptedOps(ownerId: string): Promise<void> {
     await ownedOutbox(ownerId)
       .filter((op) => op.status === "syncing")
       .modify({ status: "pending", nextAttemptAt: now, updatedAt: now });
+    await ownedOutbox(ownerId)
+      .filter(
+        (op) =>
+          op.status === "synced" && op.updatedAt < now - SYNCED_RETENTION_MS,
+      )
+      .delete();
   });
 }

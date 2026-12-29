@@ -144,6 +144,8 @@ export async function buildServer({
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(",").map((s) => s.trim()),
     methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
+    // A PWA precisa de ler o Retry-After para não insistir durante um 429.
+    exposedHeaders: ["Retry-After"],
     // Sem `credentials`: a autenticação é por Authorization: Bearer, não por cookies.
   });
   await app.register(rateLimit, {

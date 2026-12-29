@@ -455,14 +455,18 @@ test.describe("Isolamento dos feeds por conta", () => {
       await assertB();
       await likedTab.click();
       await expect(
-        page.getByRole("heading", { name: "Sem partilhas ainda" }),
+        page.getByRole("heading", {
+          name: "Ainda não gostaste de nenhuma partilha",
+        }),
       ).toBeVisible({ timeout: 20_000 });
       await context.setOffline(true);
       await page.reload();
       await assertB();
       await likedTab.click();
       await expect(
-        page.getByRole("heading", { name: "Sem partilhas ainda" }),
+        page.getByRole("heading", {
+          name: "Ainda não gostaste de nenhuma partilha",
+        }),
       ).toBeVisible({ timeout: 20_000 });
       await expect(post).toHaveCount(0);
       await context.setOffline(false);
@@ -490,7 +494,9 @@ test.describe("Isolamento dos feeds por conta", () => {
     await login(page, user);
     await page.getByRole("tab", { name: "Que eu amei" }).click();
     await expect(
-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
+      page.getByRole("heading", {
+        name: "Ainda não gostaste de nenhuma partilha",
+      }),
     ).toBeVisible({ timeout: 20_000 });
 
     // O feed amado já está em cache. A publicação não pertence a esse filtro.
@@ -530,7 +536,9 @@ test.describe("Isolamento dos feeds por conta", () => {
     );
     expect(await feedResponse.json()).toMatchObject({ posts: [] });
     await expect(
-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
+      page.getByRole("heading", {
+        name: "Ainda não gostaste de nenhuma partilha",
+      }),
     ).toBeVisible();
     await expect(publishedPost(page, title)).toHaveCount(0);
     await page.getByRole("tab", { name: "Mais recente" }).click();
@@ -539,7 +547,9 @@ test.describe("Isolamento dos feeds por conta", () => {
     });
     await page.getByRole("tab", { name: "Que eu amei" }).click();
     await expect(
-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
+      page.getByRole("heading", {
+        name: "Ainda não gostaste de nenhuma partilha",
+      }),
     ).toBeVisible();
     await expect(publishedPost(page, title)).toHaveCount(0);
   });

@@ -141,7 +141,7 @@ function ContributePage() {
                   className="inline-flex min-h-11 items-center gap-2 underline"
                 >
                   <Facebook size={20} aria-hidden className="shrink-0" />
-                  Acompanha o projecto no Facebook (abre num novo separador)
+                  Acompanha o projecto no Facebook
                 </a>
               )}
             </ContributionAccordion>

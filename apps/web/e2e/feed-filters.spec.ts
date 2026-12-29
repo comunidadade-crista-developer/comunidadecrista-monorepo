@@ -73,7 +73,9 @@ test.describe("Filtros da comunhão", () => {
     await expect(card(page, teaching.title)).toHaveCount(0);
     await category.selectOption("ensinamento");
     await expect(
-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
+      page.getByRole("heading", {
+        name: "Ainda não gostaste de nenhuma partilha",
+      }),
     ).toBeVisible();
     await page.getByRole("tab", { name: "Mais recente" }).click();
     await expect(card(page, teaching.title)).toBeVisible();
@@ -111,12 +113,14 @@ test.describe("Filtros da comunhão", () => {
     await category.selectOption("letra_cancao");
     await expect(
       page.getByText(
-        "Esta combinação de filtros ainda não está disponível offline.",
+        "Esta combinação de filtros ainda não está disponível sem ligação à Internet.",
       ),
     ).toBeVisible();
     await category.selectOption("ensinamento");
     await expect(
-      page.getByRole("heading", { name: "Sem partilhas ainda" }),
+      page.getByRole("heading", {
+        name: "Ainda não gostaste de nenhuma partilha",
+      }),
     ).toBeVisible();
     await page.getByRole("tab", { name: "Mais recente" }).click();
     await expect(card(page, teaching.title)).toBeVisible();

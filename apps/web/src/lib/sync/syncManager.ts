@@ -1,5 +1,5 @@
 import { reconcileReportCache } from "../db/reconcileReportCache";
-import { CreatePostResponse, type SyncOperation } from "@comunidade/shared";
+import { CreatePostResponse, SyncOperation } from "@comunidade/shared";
 import { ApiError } from "../api/client";
 import { getActiveOwnerId } from "../auth/sessionOwner";
 import { ownedOutbox } from "../db/ownedOutbox";
@@ -24,6 +24,16 @@ const PERIODIC_INTERVAL_MS = 30_000;
 const BETWEEN_BATCHES_MS = 1_000;
 const DEFERRED_DELAY_MS = 2_000;
 const RATE_LIMIT_DELAY_MS = 60_000;
+/** Toques próximos (ex.: vários Améns) seguem no mesmo pedido /sync. */
+const COALESCE_DELAY_MS = 1_500;
+/** Tecto de segurança para um Retry-After inesperado (janela do /sync: 1 h). */
+const MAX_RETRY_AFTER_S = 3_600;
+
+function retryDelayMs(retryAfter: number | undefined): number {
+  return retryAfter && retryAfter > 0
+    ? Math.min(retryAfter, MAX_RETRY_AFTER_S) * 1_000
+    : RATE_LIMIT_DELAY_MS;
+}
 
 type Listener = (event: SyncEvent) => void;
 
@@ -49,6 +59,9 @@ class SyncManager {
   private syncRequested = false;
   private generation = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private coalesceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Após um 429 do /sync não há novos pedidos antes deste instante. */
+  private pausedUntil = 0;
   private listeners = new Set<Listener>();
   private onlineHandler: (() => void) | null = null;
   private offlineHandler: (() => void) | null = null;
@@ -88,6 +101,8 @@ class SyncManager {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.clearCoalesceTimer();
+    this.pausedUntil = 0;
     if (typeof window !== "undefined") {
       if (this.onlineHandler)
         window.removeEventListener("online", this.onlineHandler);
@@ -133,6 +148,25 @@ class SyncManager {
     );
   }
 
+  /**
+   * Pedido de sincronização após uma acção do utilizador. O temporizador não é
+   * reiniciado por novas acções, para o envio nunca ser adiado indefinidamente.
+   */
+  requestSync(): void {
+    if (!this.started || this.coalesceTimer) return;
+    this.coalesceTimer = setTimeout(() => {
+      this.coalesceTimer = null;
+      void this.syncNow();
+    }, COALESCE_DELAY_MS);
+  }
+
+  private clearCoalesceTimer(): void {
+    if (this.coalesceTimer) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = null;
+    }
+  }
+
   async syncNow(): Promise<void> {
     if (!this.started) return;
     const ownerId = getActiveOwnerId();
@@ -149,6 +183,12 @@ class SyncManager {
       return;
     }
 
+    if (Date.now() < this.pausedUntil) {
+      this.scheduleNext();
+      return;
+    }
+
+    this.clearCoalesceTimer();
     this.syncRequested = false;
     this.isSyncing = true;
 
@@ -180,10 +220,12 @@ class SyncManager {
             rejectedCount,
             hadError: batchHadError,
             sessionChanged,
+            rateLimited,
           } = await this.processBatch(batch, ownerId, generation);
           if (sessionChanged || !this.isCurrent(ownerId, generation)) break;
           appliedTotal = appliedTotal.concat(applied);
           if (batchHadError) hadError = true;
+          if (rateLimited) break;
 
           // Se ainda há mais ops elegíveis, espera 1s antes do próximo batch
           const more = await this.hasMoreEligible(ownerId);
@@ -255,11 +297,42 @@ class SyncManager {
     rejectedCount: number;
     hadError: boolean;
     sessionChanged?: boolean;
+    rateLimited?: boolean;
   }> {
+    // Validar uma a uma: uma operação inválida (ex.: criada por uma versão
+    // antiga) não pode fazer falhar o lote inteiro.
+    const sendable: OutboxOp[] = [];
+    const operations: SyncOperation[] = [];
+    let rejectedCount = 0;
+
+    for (const op of batch) {
+      const candidate = {
+        op_id: op.id,
+        idempotency_key: op.idempotencyKey,
+        type: op.type,
+        payload: op.payload,
+      };
+      if (SyncOperation.safeParse(candidate).success) {
+        sendable.push(op);
+        operations.push(candidate as SyncOperation);
+        continue;
+      }
+      const error = { code: "invalid_operation" };
+      await this.markRejected(op, error);
+      rejectedCount += 1;
+      if (this.isCurrent(ownerId, generation)) {
+        this.emit({ type: "op.rejected", op, error });
+      }
+    }
+
+    if (sendable.length === 0) {
+      return { applied: [], rejectedCount, hadError: false };
+    }
+
     // Marca como syncing
     const now = Date.now();
     await db.outbox.bulkUpdate(
-      batch.map((op) => ({
+      sendable.map((op) => ({
         key: op.id,
         changes: {
           status: "syncing",
@@ -269,17 +342,7 @@ class SyncManager {
       })),
     );
 
-    const operations: SyncOperation[] = batch.map((op) => {
-      return {
-        op_id: op.id,
-        idempotency_key: op.idempotencyKey,
-        type: op.type,
-        payload: op.payload,
-      } as SyncOperation;
-    });
-
     const applied: string[] = [];
-    let rejectedCount = 0;
     let hadError = false;
 
     try {
@@ -288,8 +351,7 @@ class SyncManager {
       }
       const { results } = await postSync(operations, ownerId);
 
-      for (let i = 0; i < batch.length; i++) {
-        const op = batch[i]!;
+      for (const op of sendable) {
         const result = results.find((entry) => entry.op_id === op.id);
         if (!result) {
           // Servidor devolveu menos results que ops — não devia acontecer
@@ -344,12 +406,18 @@ class SyncManager {
             }
             break;
           case "deferred":
-            // Reagenda com delay curto
-            await db.outbox.update(op.id, {
-              status: "pending",
-              nextAttemptAt: Date.now() + DEFERRED_DELAY_MS,
-              updatedAt: Date.now(),
-            });
+            if (result.error?.code === "internal") {
+              // Falha do servidor nesta operação: conta como tentativa.
+              await this.markFailed(op, { code: "internal" });
+              hadError = true;
+            } else if (result.error?.code === "rate_limited") {
+              await this.postpone(op, retryDelayMs(result.error.retryAfter), {
+                code: "rate_limited",
+              });
+            } else {
+              // Adiada sem culpa da operação: não consome tentativas.
+              await this.postpone(op, DEFERRED_DELAY_MS);
+            }
             break;
         }
       }
@@ -359,7 +427,7 @@ class SyncManager {
         if (err.code === "account_changed") {
           // Não punir a fila por uma troca de sessão; preservar a idempotência.
           await db.outbox.bulkUpdate(
-            batch.map((op) => ({
+            sendable.map((op) => ({
               key: op.id,
               changes: {
                 status: op.status,
@@ -377,36 +445,33 @@ class SyncManager {
           };
         }
         if (err.status === 429) {
-          // Rate limit do /sync — backoff longo
-          for (const op of batch) {
-            await db.outbox.update(op.id, {
-              status: "pending",
-              nextAttemptAt: Date.now() + RATE_LIMIT_DELAY_MS,
-              updatedAt: Date.now(),
-            });
-          }
+          // Rate limit do /sync — respeitar o Retry-After sem gastar tentativas
+          const delay = retryDelayMs(err.retryAfter);
+          for (const op of sendable) await this.postpone(op, delay);
           if (this.isCurrent(ownerId, generation)) {
+            this.pausedUntil = Date.now() + delay;
             this.emit({ type: "sync.failed", error: "rate_limited" });
           }
-          return { applied: [], rejectedCount: 0, hadError: true };
+          return {
+            applied: [],
+            rejectedCount,
+            hadError: true,
+            rateLimited: true,
+          };
         }
         if (err.status === 401) {
           // Sessão expirou — não insistir
-          for (const op of batch) {
-            await db.outbox.update(op.id, {
-              status: "pending",
-              nextAttemptAt: Date.now() + RATE_LIMIT_DELAY_MS,
-              updatedAt: Date.now(),
-            });
+          for (const op of sendable) {
+            await this.postpone(op, RATE_LIMIT_DELAY_MS);
           }
           if (this.isCurrent(ownerId, generation)) {
             this.emit({ type: "sync.failed", error: "session_expired" });
           }
-          return { applied: [], rejectedCount: 0, hadError: true };
+          return { applied: [], rejectedCount, hadError: true };
         }
       }
       // Falha transitória — marca como failed com backoff
-      for (const op of batch) {
+      for (const op of sendable) {
         await this.markFailed(op, {
           code: err instanceof ApiError ? err.code : "network_error",
           message: err instanceof Error ? err.message : undefined,
@@ -415,6 +480,25 @@ class SyncManager {
     }
 
     return { applied, rejectedCount, hadError };
+  }
+
+  /** Volta a "pending" sem consumir a tentativa marcada no envio. */
+  private async postpone(
+    op: OutboxOp,
+    delayMs: number,
+    lastError?: { code: string },
+  ): Promise<void> {
+    await db.transaction("rw", db.outbox, async () => {
+      const current = await db.outbox.get(op.id);
+      if (current?.status !== "syncing") return;
+      await db.outbox.update(op.id, {
+        status: "pending",
+        attempts: op.attempts,
+        nextAttemptAt: Date.now() + delayMs,
+        lastError,
+        updatedAt: Date.now(),
+      });
+    });
   }
 
   private async markSynced(op: OutboxOp, result: unknown): Promise<void> {
@@ -512,9 +596,13 @@ class SyncManager {
   private scheduleNext(): void {
     if (!this.started) return;
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      void this.syncNow();
-    }, PERIODIC_INTERVAL_MS);
+    const pause = this.pausedUntil - Date.now();
+    this.timer = setTimeout(
+      () => {
+        void this.syncNow();
+      },
+      pause > 0 ? pause : PERIODIC_INTERVAL_MS,
+    );
   }
 }
 

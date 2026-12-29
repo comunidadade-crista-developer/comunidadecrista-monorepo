@@ -47,14 +47,7 @@ function AboutPage() {
           <li>Sem fins lucrativos.</li>
         </ul>
       </Section>
-
-      <Section title="Como surgiu">
-        <p className="text-[color:var(--color-text-muted)] italic">
-          [Espaço reservado para a história do fundador — 2 a 3 parágrafos. Será
-          preenchido antes do lançamento público.]
-        </p>
-      </Section>
-
+      
       <Section title="Como é financiado">
         <p>O projecto é sustentado por:</p>
         <ul className="list-disc pl-5 flex flex-col gap-1">

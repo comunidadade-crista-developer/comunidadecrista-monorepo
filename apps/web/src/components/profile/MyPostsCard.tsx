@@ -11,6 +11,7 @@ import { useOnline } from "@/lib/hooks/useOnline";
 import { useLikePost } from "@/lib/hooks/mutations/useLikePost";
 import { useDeletePost } from "@/lib/hooks/mutations/useDeletePost";
 import { retryOp, removeOp } from "@/lib/sync/enqueue";
+import { editRejectedOp } from "@/lib/sync/editRejected";
 
 type Selection = "all" | "local" | PostStatus;
 
@@ -138,6 +139,7 @@ export function MyPostsCard({ ownerId }: { ownerId: string }) {
           onDelete={del}
           onPendingRetry={retryOp}
           onPendingDiscard={removeOp}
+          onPendingEdit={editRejectedOp}
         />
       </div>
     </Card>

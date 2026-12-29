@@ -1,15 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { BookOpen, Music, Sparkles } from "lucide-react";
 import {
+  checkContent,
   CreatePostRequest,
   POST_CONTENT_MAX,
   POST_TITLE_MAX,
   type PostCategory as CategoryT,
 } from "@comunidade/shared";
-import { useComposerStore } from "@/lib/stores/composerStore";
+import {
+  useComposerStore,
+  type ComposerPrefill,
+} from "@/lib/stores/composerStore";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useToast } from "@/components/Toast";
-import { enqueueOp } from "@/lib/sync/enqueue";
+import { enqueueOp, removeOp } from "@/lib/sync/enqueue";
 import { Dialog } from "@/components/Dialog";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -34,6 +38,7 @@ export function ComposerSheet() {
   const [content, setContent] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [loadedDraft, setLoadedDraft] = useState<ComposerPrefill | null>(null);
 
   // Reset quando abre
   function handleOpenChange(open: boolean) {
@@ -43,11 +48,27 @@ export function ComposerSheet() {
       setTitle("");
       setContent("");
       setErrors({});
+      setLoadedDraft(null);
     }
   }
 
+  // Edição de uma partilha recusada: carregar o rascunho uma única vez.
+  if (isOpen && prefill?.replacesOpId && loadedDraft !== prefill) {
+    setLoadedDraft(prefill);
+    setCategory(prefill.category ?? "entendimento");
+    setTitle(prefill.title ?? "");
+    setContent(prefill.content ?? "");
+    setErrors({});
+  }
+
   // Re-sync when prefill changes (open from different contexts)
-  if (isOpen && prefill?.title && title === "" && !submitting) {
+  if (
+    isOpen &&
+    !prefill?.replacesOpId &&
+    prefill?.title &&
+    title === "" &&
+    !submitting
+  ) {
     setTitle(prefill.title);
   }
 
@@ -68,6 +89,14 @@ export function ComposerSheet() {
         if (!errs[key]) errs[key] = issue.message;
       }
       setErrors(errs);
+      return;
+    }
+
+    // O mesmo filtro da API: recusar já, sem perder o texto já escrito.
+    const check = checkContent(parsed.data.title, parsed.data.content);
+    if (check.reject) {
+      const hints = check.violations.map((v) => v.hint).join("; ");
+      setErrors({ _: `${hints.charAt(0).toUpperCase()}${hints.slice(1)}.` });
       return;
     }
 
@@ -108,6 +137,12 @@ export function ComposerSheet() {
         },
         localPost,
       });
+
+      // A nova já está guardada; só agora se apaga a recusada.
+      if (prefill?.replacesOpId) {
+        // Falhar aqui não anula a publicação: a antiga continua visível para apagar.
+        await removeOp(prefill.replacesOpId).catch(() => undefined);
+      }
 
       toast.push("success", "Partilha guardada.");
       handleOpenChange(false);
