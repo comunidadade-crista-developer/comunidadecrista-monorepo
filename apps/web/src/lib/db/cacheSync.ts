@@ -5,7 +5,16 @@ import { db } from "./dexie";
 export async function cacheCards(cards: GospelCard[]): Promise<void> {
   if (cards.length === 0) return;
   const now = Date.now();
-  await db.cards.bulkPut(cards.map((c) => ({ ...c, cachedAt: now })));
+  // Recebe sempre a lista completa: substituir, para não ficarem cartões
+  // removidos ou renomeados (duplicados quando não há ligação).
+  await db.transaction("rw", db.cards, async () => {
+    await db.cards.clear();
+    await db.cards.bulkPut(cards.map((c) => ({ ...c, cachedAt: now })));
+  });
+}
+
+export async function forgetCachedCard(slug: string): Promise<void> {
+  await db.cards.delete(slug);
 }
 
 export async function readCachedCards(): Promise<GospelCard[]> {

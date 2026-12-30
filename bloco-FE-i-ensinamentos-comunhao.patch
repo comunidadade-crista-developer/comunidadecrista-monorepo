@@ -1,0 +1,361 @@
+diff --git a/apps/web/src/components/content/CommunionFeed.tsx b/apps/web/src/components/content/CommunionFeed.tsx
+index cc20796..7a07364 100644
+--- a/apps/web/src/components/content/CommunionFeed.tsx
++++ b/apps/web/src/components/content/CommunionFeed.tsx
+@@ -1,4 +1,4 @@
+-import { useRef, useState } from "react";
++import { useLayoutEffect, useRef, useState } from "react";
+ import { Button } from "@/components/Button";
+ import { CategoryFilter, type CategorySelection } from "./CategoryFilter";
+ import { ApiError } from "@/lib/api/client";
+@@ -12,6 +12,8 @@ import { useLikePost } from "@/lib/hooks/mutations/useLikePost";
+ import { useDeletePost } from "@/lib/hooks/mutations/useDeletePost";
+ import { retryOp, removeOp } from "@/lib/sync/enqueue";
+ import { editRejectedOp } from "@/lib/sync/editRejected";
++import { tokenStorage } from "@/lib/auth/tokenStorage";
++import { readFeedView, rememberFeedView } from "@/lib/utils/feedViewMemory";
+ 
+ type Filter = "recent" | "top" | "liked";
+ 
+@@ -23,8 +25,18 @@ export function CommunionFeed({
+   title?: string;
+ }) {
+   const { isAuthenticated } = useAuth();
+-  const [filter, setFilter] = useState<Filter>("recent");
+-  const [category, setCategory] = useState<CategorySelection>("all");
++  // Só a Comunhão geral é recordada: num ensinamento, a partilha acabada de
++  // escrever tem de aparecer no separador «Mais recente».
++  const session = slug ? null : tokenStorage.bound();
++  const [initialView] = useState(() => readFeedView(session));
++  const [filter, setFilter] = useState<Filter>(initialView.filter);
++  const [category, setCategory] = useState<CategorySelection>(
++    initialView.category,
++  );
++  /** Posição ainda por repor; `null` depois de reposta ou anulada. */
++  const restore = useRef<{ scroll: number; pageScroll: number } | null>(
++    session ? initialView : null,
++  );
+   const scrollRegion = useRef<HTMLDivElement>(null);
+   const pending = usePendingPosts();
+   const like = useLikePost();
+@@ -78,6 +90,36 @@ export function CommunionFeed({
+         )
+       : [];
+ 
++  function resetScroll(patch: Parameters<typeof rememberFeedView>[1]) {
++    restore.current = null;
++    rememberFeedView(session, { ...patch, scroll: 0, pageScroll: 0 });
++    if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
++  }
++
++  const listReady = !query.isLoading && query.data !== undefined;
++  useLayoutEffect(() => {
++    if (!restore.current || !listReady) return;
++    const frame = requestAnimationFrame(() => {
++      const target = restore.current;
++      if (!target) return;
++      if (scrollRegion.current) scrollRegion.current.scrollTop = target.scroll;
++      window.scrollTo(0, target.pageScroll);
++      restore.current = null;
++    });
++    return () => cancelAnimationFrame(frame);
++  }, [listReady]);
++
++  // Layout effect: o listener sai antes de a navegação repor a rolagem a zero.
++  useLayoutEffect(() => {
++    if (!session) return;
++    const record = () => {
++      if (!restore.current)
++        rememberFeedView(session, { pageScroll: window.scrollY });
++    };
++    window.addEventListener("scroll", record, { passive: true });
++    return () => window.removeEventListener("scroll", record);
++  }, [session]);
++
+   return (
+     <div className={slug ? "flex flex-col gap-4" : "communion-feed"}>
+       <div className="communion-composer min-w-0">
+@@ -96,7 +138,7 @@ export function CommunionFeed({
+           value={filter}
+           onChange={(value) => {
+             setFilter(value);
+-            if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
++            resetScroll({ filter: value });
+           }}
+           ariaLabel="Filtrar partilhas"
+         />
+@@ -106,7 +148,7 @@ export function CommunionFeed({
+             value={category}
+             onChange={(value) => {
+               setCategory(value);
+-              if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
++              resetScroll({ category: value });
+             }}
+           />
+         )}
+@@ -119,6 +161,12 @@ export function CommunionFeed({
+ 
+       <div
+         ref={scrollRegion}
++        onScroll={(event) => {
++          if (!restore.current)
++            rememberFeedView(session, {
++              scroll: event.currentTarget.scrollTop,
++            });
++        }}
+         className={slug ? "min-w-0" : "communion-posts"}
+         role={slug ? undefined : "region"}
+         aria-label={slug ? undefined : "Lista de partilhas"}
+@@ -136,7 +184,7 @@ export function CommunionFeed({
+                 onClick={() => {
+                   setFilter("recent");
+                   setCategory("all");
+-                  if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
++                  resetScroll({ filter: "recent", category: "all" });
+                 }}
+               >
+                 Limpar filtros
+diff --git a/apps/web/src/lib/db/cacheSync.ts b/apps/web/src/lib/db/cacheSync.ts
+index 870700d..f045840 100644
+--- a/apps/web/src/lib/db/cacheSync.ts
++++ b/apps/web/src/lib/db/cacheSync.ts
+@@ -5,7 +5,16 @@ import { db } from "./dexie";
+ export async function cacheCards(cards: GospelCard[]): Promise<void> {
+   if (cards.length === 0) return;
+   const now = Date.now();
+-  await db.cards.bulkPut(cards.map((c) => ({ ...c, cachedAt: now })));
++  // Recebe sempre a lista completa: substituir, para não ficarem cartões
++  // removidos ou renomeados (duplicados quando não há ligação).
++  await db.transaction("rw", db.cards, async () => {
++    await db.cards.clear();
++    await db.cards.bulkPut(cards.map((c) => ({ ...c, cachedAt: now })));
++  });
++}
++
++export async function forgetCachedCard(slug: string): Promise<void> {
++  await db.cards.delete(slug);
+ }
+ 
+ export async function readCachedCards(): Promise<GospelCard[]> {
+diff --git a/apps/web/src/lib/hooks/queries/useCard.ts b/apps/web/src/lib/hooks/queries/useCard.ts
+index 72771aa..5346aa3 100644
+--- a/apps/web/src/lib/hooks/queries/useCard.ts
++++ b/apps/web/src/lib/hooks/queries/useCard.ts
+@@ -1,9 +1,17 @@
+ import { useQuery } from "@tanstack/react-query";
+ import { fetchCard } from "@/lib/api/cards";
+-import { readCachedCard } from "@/lib/db/cacheSync";
++import { ApiError } from "@/lib/api/client";
++import { forgetCachedCard, readCachedCard } from "@/lib/db/cacheSync";
+ 
+ export const cardQueryKey = (slug: string) => ["card", slug] as const;
+ 
++/** O servidor respondeu que não há ensinamento com este endereço. */
++export function isCardNotFound(error: unknown): boolean {
++  return (
++    error instanceof ApiError && (error.status === 404 || error.status === 400)
++  );
++}
++
+ export function useCard(slug: string) {
+   return useQuery({
+     queryKey: cardQueryKey(slug),
+@@ -11,12 +19,20 @@ export function useCard(slug: string) {
+       try {
+         return await fetchCard(slug);
+       } catch (err) {
++        if (isCardNotFound(err)) {
++          // Removido ou renomeado: não continuar a mostrar a cópia antiga.
++          await forgetCachedCard(slug).catch(() => undefined);
++          throw err;
++        }
+         const cached = await readCachedCard(slug);
+         if (cached) return cached;
+         throw err;
+       }
+     },
+     staleTime: 5 * 60_000,
++    networkMode: "always",
++    refetchOnReconnect: "always",
++    retry: (count, err) => !isCardNotFound(err) && count < 1,
+     enabled: slug.length > 0,
+   });
+ }
+diff --git a/apps/web/src/lib/hooks/queries/useCards.ts b/apps/web/src/lib/hooks/queries/useCards.ts
+index 116cb2f..e4bd019 100644
+--- a/apps/web/src/lib/hooks/queries/useCards.ts
++++ b/apps/web/src/lib/hooks/queries/useCards.ts
+@@ -10,7 +10,8 @@ export function useCards() {
+     queryFn: async () => {
+       try {
+         const cards = await fetchCards();
+-        await cacheCards(cards);
++        // Um erro de quota/armazenamento não invalida a resposta online.
++        await cacheCards(cards).catch(() => undefined);
+         return cards;
+       } catch (err) {
+         const cached = await readCachedCards();
+@@ -19,5 +20,8 @@ export function useCards() {
+       }
+     },
+     staleTime: 5 * 60_000,
++    // O queryFn também lê IndexedDB, portanto deve correr sem rede.
++    networkMode: "always",
++    refetchOnReconnect: "always",
+   });
+ }
+diff --git a/apps/web/src/lib/utils/feedViewMemory.ts b/apps/web/src/lib/utils/feedViewMemory.ts
+new file mode 100644
+index 0000000..268850a
+--- /dev/null
++++ b/apps/web/src/lib/utils/feedViewMemory.ts
+@@ -0,0 +1,43 @@
++import type { CategorySelection } from "@/components/content/CategoryFilter";
++import type { PostFilter } from "@/lib/api/posts";
++import { tokenStorage } from "@/lib/auth/tokenStorage";
++import { useAuthStore } from "@/lib/stores/authStore";
++
++export interface FeedView {
++  filter: PostFilter;
++  category: CategorySelection;
++  scroll: number;
++  pageScroll: number;
++}
++
++const initialFeedView: FeedView = {
++  filter: "recent",
++  category: "all",
++  scroll: 0,
++  pageScroll: 0,
++};
++
++// Só em memória, nunca na URL ou IndexedDB. Uma nova sessão não herda filtros.
++let remembered: { session: string; view: FeedView } | undefined;
++useAuthStore.subscribe((state) => {
++  if (
++    state.status === "unauthenticated" ||
++    remembered?.session !== tokenStorage.bound()
++  ) {
++    remembered = undefined;
++  }
++});
++
++export function readFeedView(session: string | null): FeedView {
++  return session && remembered?.session === session
++    ? remembered.view
++    : initialFeedView;
++}
++
++export function rememberFeedView(
++  session: string | null,
++  patch: Partial<FeedView>,
++): void {
++  if (!session || tokenStorage.bound() !== session) return;
++  remembered = { session, view: { ...readFeedView(session), ...patch } };
++}
+diff --git a/apps/web/src/lib/utils/teachingFilters.ts b/apps/web/src/lib/utils/teachingFilters.ts
+index d065d32..ceb30f0 100644
+--- a/apps/web/src/lib/utils/teachingFilters.ts
++++ b/apps/web/src/lib/utils/teachingFilters.ts
+@@ -11,12 +11,20 @@ export interface TeachingFilters {
+   progress: GospelProgress;
+ }
+ 
++/** Pesquisa sem distinguir acentos nem maiúsculas («Joao» encontra «João»). */
++function fold(text: string): string {
++  return text
++    .normalize("NFD")
++    .replace(/[\u0300-\u036f]/g, "")
++    .toLowerCase();
++}
++
+ export function filterTeachings(
+   cards: readonly GospelCardPublic[],
+   filters: TeachingFilters,
+   states: ReadonlyMap<string, ReadStateValues>,
+ ): GospelCardPublic[] {
+-  const query = filters.query.trim().toLowerCase();
++  const query = fold(filters.query.trim());
+   return cards.filter((card) => {
+     if (
+       query &&
+@@ -26,7 +34,7 @@ export function filterTeachings(
+         card.gospelReference,
+         ...card.ntReferences,
+         ...card.otReferences,
+-      ].some((text) => text.toLowerCase().includes(query))
++      ].some((text) => fold(text).includes(query))
+     ) {
+       return false;
+     }
+diff --git a/apps/web/src/routes/gospel.$slug.tsx b/apps/web/src/routes/gospel.$slug.tsx
+index 1750c26..2b3419c 100644
+--- a/apps/web/src/routes/gospel.$slug.tsx
++++ b/apps/web/src/routes/gospel.$slug.tsx
+@@ -2,15 +2,16 @@ import { createFileRoute, Link } from "@tanstack/react-router";
+ import { useState } from "react";
+ import { CommunionFeed } from "@/components/content/CommunionFeed";
+ import { usePendingPosts } from "@/lib/hooks/usePendingPosts";
+-import { ArrowLeft } from "lucide-react";
++import { ArrowLeft, BookOpen } from "lucide-react";
+ import { RequireAuth } from "@/lib/auth/RequireAuth";
+ import { AppLayout } from "@/components/layout/AppLayout";
+ import { Card } from "@/components/Card";
++import { EmptyState } from "@/components/EmptyState";
+ import { ErrorState } from "@/components/ErrorState";
+ import { Skeleton } from "@/components/Skeleton";
+ import { ShareButton } from "@/components/sections/ShareButton";
+ import { StudyCheckboxes } from "@/components/sections/StudyCheckboxes";
+-import { useCard } from "@/lib/hooks/queries/useCard";
++import { isCardNotFound, useCard } from "@/lib/hooks/queries/useCard";
+ import { useReadState } from "@/lib/hooks/useReadState";
+ import { useComposerStore } from "@/lib/stores/composerStore";
+ 
+@@ -28,7 +29,8 @@ function StudyPageGuarded() {
+ }
+ 
+ function StudyPage({ slug }: { slug: string }) {
+-  const { data: card, isLoading, isError, refetch } = useCard(slug);
++  const { data: card, isLoading, isError, error, refetch } = useCard(slug);
++  const notFound = isError && isCardNotFound(error);
+   const {
+     read,
+     understood,
+@@ -63,9 +65,16 @@ function StudyPage({ slug }: { slug: string }) {
+           </>
+         )}
+ 
+-        {isError && <ErrorState onRetry={() => refetch()} />}
++        {notFound && (
++          <EmptyState
++            icon={BookOpen}
++            title="Ensinamento não encontrado"
++            description="Este endereço não corresponde a nenhum ensinamento. Volta à biblioteca para escolher outro."
++          />
++        )}
++        {isError && !notFound && <ErrorState onRetry={() => refetch()} />}
+ 
+-        {card && (
++        {card && !notFound && (
+           <>
+             <div className="flex flex-wrap items-center justify-between gap-2">
+               <h1 className="font-serif text-[length:var(--fs-3xl)]">
+diff --git a/docs/registos/E12-c-revisao-frontend.md b/docs/registos/E12-c-revisao-frontend.md
+index 7d32efa..de3de3b 100644
+--- a/docs/registos/E12-c-revisao-frontend.md
++++ b/docs/registos/E12-c-revisao-frontend.md
+@@ -36,6 +36,14 @@ Revisão por etapas do `apps/web` contra os contratos reais da API.
+   guardada.
+ - Há um aviso quando uma partilha é recusada no envio.
+ 
++## Ensinamentos e Comunhão
++
++- Os ensinamentos lêem a cópia guardada mesmo quando a ligação cai com a app aberta.
++- A pesquisa não distingue acentos.
++- A cópia local dos cartões é substituída pela lista do servidor; um endereço inexistente mostra
++  «Ensinamento não encontrado».
++- A Comunhão recorda filtro, categoria e posição durante a sessão.
++
+ ## Como um código novo é emitido hoje
+ 
+ 1. Recuperação com o código actual (exige ter o código).

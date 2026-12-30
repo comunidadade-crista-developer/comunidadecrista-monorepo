@@ -10,7 +10,8 @@ export function useCards() {
     queryFn: async () => {
       try {
         const cards = await fetchCards();
-        await cacheCards(cards);
+        // Um erro de quota/armazenamento não invalida a resposta online.
+        await cacheCards(cards).catch(() => undefined);
         return cards;
       } catch (err) {
         const cached = await readCachedCards();
@@ -19,5 +20,8 @@ export function useCards() {
       }
     },
     staleTime: 5 * 60_000,
+    // O queryFn também lê IndexedDB, portanto deve correr sem rede.
+    networkMode: "always",
+    refetchOnReconnect: "always",
   });
 }

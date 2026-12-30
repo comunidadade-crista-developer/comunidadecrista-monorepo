@@ -39,9 +39,26 @@ export function subscribeSyncInvalidation(
         event.type === "op.applied" ? event.result : event.error,
       );
       const ownerKey = postsOwnerKey(ownerId);
+      // Um Amém confirmado só muda um estado e um contador, que o resultado já traz:
+      // não voltar a pedir todas as páginas de todas as listas.
+      const likeOnly =
+        event.type === "op.applied" &&
+        effect !== undefined &&
+        !effect.remove &&
+        "isLiked" in effect;
+      // Leituras que o cancelamento vai interromper e têm de ser retomadas.
+      const interrupted = queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ownerKey })
+        .filter(
+          (query) =>
+            query.state.fetchStatus !== "idle" ||
+            query.state.data === undefined,
+        )
+        .map((query) => query.queryKey);
       void queryClient
         .cancelQueries({ queryKey: ownerKey })
-        .then(() => {
+        .then(async () => {
           if (getActiveOwnerId() !== ownerId) return;
           if (effect) {
             for (const [key] of queryClient.getQueriesData({
@@ -64,7 +81,24 @@ export function subscribeSyncInvalidation(
               );
             }
           }
-          return queryClient.invalidateQueries({ queryKey: ownerKey });
+          if (!likeOnly) {
+            await queryClient.invalidateQueries({ queryKey: ownerKey });
+            return;
+          }
+          // Marcar como desactualizadas: cada lista actualiza quando voltar a ser aberta.
+          await queryClient.invalidateQueries({
+            queryKey: ownerKey,
+            refetchType: "none",
+          });
+          await Promise.all(
+            interrupted.map((queryKey) =>
+              queryClient.refetchQueries({
+                queryKey,
+                exact: true,
+                type: "active",
+              }),
+            ),
+          );
         })
         .catch(() => {});
       return;

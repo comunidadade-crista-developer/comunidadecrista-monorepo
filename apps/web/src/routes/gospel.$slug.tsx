@@ -2,15 +2,16 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CommunionFeed } from "@/components/content/CommunionFeed";
 import { usePendingPosts } from "@/lib/hooks/usePendingPosts";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BookOpen } from "lucide-react";
 import { RequireAuth } from "@/lib/auth/RequireAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card } from "@/components/Card";
+import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { Skeleton } from "@/components/Skeleton";
 import { ShareButton } from "@/components/sections/ShareButton";
 import { StudyCheckboxes } from "@/components/sections/StudyCheckboxes";
-import { useCard } from "@/lib/hooks/queries/useCard";
+import { isCardNotFound, useCard } from "@/lib/hooks/queries/useCard";
 import { useReadState } from "@/lib/hooks/useReadState";
 import { useComposerStore } from "@/lib/stores/composerStore";
 
@@ -28,7 +29,8 @@ function StudyPageGuarded() {
 }
 
 function StudyPage({ slug }: { slug: string }) {
-  const { data: card, isLoading, isError, refetch } = useCard(slug);
+  const { data: card, isLoading, isError, error, refetch } = useCard(slug);
+  const notFound = isError && isCardNotFound(error);
   const {
     read,
     understood,
@@ -63,9 +65,16 @@ function StudyPage({ slug }: { slug: string }) {
           </>
         )}
 
-        {isError && <ErrorState onRetry={() => refetch()} />}
+        {notFound && (
+          <EmptyState
+            icon={BookOpen}
+            title="Ensinamento não encontrado"
+            description="Este endereço não corresponde a nenhum ensinamento. Volta à biblioteca para escolher outro."
+          />
+        )}
+        {isError && !notFound && <ErrorState onRetry={() => refetch()} />}
 
-        {card && (
+        {card && !notFound && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="font-serif text-[length:var(--fs-3xl)]">

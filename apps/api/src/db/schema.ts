@@ -232,6 +232,11 @@ export const posts = pgTable(
       t.creationKey,
     ),
     index("posts_category_status_idx").on(t.category, t.status),
+    // «Mais amados». Colunas ascendentes de propósito: o Postgres percorre o índice
+    // ao contrário para servir ORDER BY ... DESC em todas as três.
+    index("posts_top_idx")
+      .on(t.likesCount, t.createdAt, t.id)
+      .where(sql`${t.status} = 'published' AND ${t.deletedAt} IS NULL`),
   ],
 );
 

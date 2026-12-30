@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { CategoryFilter, type CategorySelection } from "./CategoryFilter";
 import { ApiError } from "@/lib/api/client";
@@ -12,6 +12,8 @@ import { useLikePost } from "@/lib/hooks/mutations/useLikePost";
 import { useDeletePost } from "@/lib/hooks/mutations/useDeletePost";
 import { retryOp, removeOp } from "@/lib/sync/enqueue";
 import { editRejectedOp } from "@/lib/sync/editRejected";
+import { tokenStorage } from "@/lib/auth/tokenStorage";
+import { readFeedView, rememberFeedView } from "@/lib/utils/feedViewMemory";
 
 type Filter = "recent" | "top" | "liked";
 
@@ -23,8 +25,18 @@ export function CommunionFeed({
   title?: string;
 }) {
   const { isAuthenticated } = useAuth();
-  const [filter, setFilter] = useState<Filter>("recent");
-  const [category, setCategory] = useState<CategorySelection>("all");
+  // Só a Comunhão geral é recordada: num ensinamento, a partilha acabada de
+  // escrever tem de aparecer no separador «Mais recente».
+  const session = slug ? null : tokenStorage.bound();
+  const [initialView] = useState(() => readFeedView(session));
+  const [filter, setFilter] = useState<Filter>(initialView.filter);
+  const [category, setCategory] = useState<CategorySelection>(
+    initialView.category,
+  );
+  /** Posição ainda por repor; `null` depois de reposta ou anulada. */
+  const restore = useRef<{ scroll: number; pageScroll: number } | null>(
+    session ? initialView : null,
+  );
   const scrollRegion = useRef<HTMLDivElement>(null);
   const pending = usePendingPosts();
   const like = useLikePost();
@@ -78,6 +90,36 @@ export function CommunionFeed({
         )
       : [];
 
+  function resetScroll(patch: Parameters<typeof rememberFeedView>[1]) {
+    restore.current = null;
+    rememberFeedView(session, { ...patch, scroll: 0, pageScroll: 0 });
+    if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+  }
+
+  const listReady = !query.isLoading && query.data !== undefined;
+  useLayoutEffect(() => {
+    if (!restore.current || !listReady) return;
+    const frame = requestAnimationFrame(() => {
+      const target = restore.current;
+      if (!target) return;
+      if (scrollRegion.current) scrollRegion.current.scrollTop = target.scroll;
+      window.scrollTo(0, target.pageScroll);
+      restore.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [listReady]);
+
+  // Layout effect: o listener sai antes de a navegação repor a rolagem a zero.
+  useLayoutEffect(() => {
+    if (!session) return;
+    const record = () => {
+      if (!restore.current)
+        rememberFeedView(session, { pageScroll: window.scrollY });
+    };
+    window.addEventListener("scroll", record, { passive: true });
+    return () => window.removeEventListener("scroll", record);
+  }, [session]);
+
   return (
     <div className={slug ? "flex flex-col gap-4" : "communion-feed"}>
       <div className="communion-composer min-w-0">
@@ -96,7 +138,7 @@ export function CommunionFeed({
           value={filter}
           onChange={(value) => {
             setFilter(value);
-            if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+            resetScroll({ filter: value });
           }}
           ariaLabel="Filtrar partilhas"
         />
@@ -106,7 +148,7 @@ export function CommunionFeed({
             value={category}
             onChange={(value) => {
               setCategory(value);
-              if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+              resetScroll({ category: value });
             }}
           />
         )}
@@ -119,6 +161,12 @@ export function CommunionFeed({
 
       <div
         ref={scrollRegion}
+        onScroll={(event) => {
+          if (!restore.current)
+            rememberFeedView(session, {
+              scroll: event.currentTarget.scrollTop,
+            });
+        }}
         className={slug ? "min-w-0" : "communion-posts"}
         role={slug ? undefined : "region"}
         aria-label={slug ? undefined : "Lista de partilhas"}
@@ -136,7 +184,7 @@ export function CommunionFeed({
                 onClick={() => {
                   setFilter("recent");
                   setCategory("all");
-                  if (scrollRegion.current) scrollRegion.current.scrollTop = 0;
+                  resetScroll({ filter: "recent", category: "all" });
                 }}
               >
                 Limpar filtros

@@ -78,6 +78,13 @@
       "when": 1794300000000,
       "tag": "0010_account_access_epoch",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798614454106,
+      "tag": "0011_posts_top_idx",
+      "breakpoints": true
     }
   ]
 }

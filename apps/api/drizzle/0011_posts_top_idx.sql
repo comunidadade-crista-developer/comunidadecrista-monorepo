@@ -1,0 +1,1 @@
+CREATE INDEX "posts_top_idx" ON "posts" USING btree ("likes_count","created_at","id") WHERE "posts"."status" = 'published' AND "posts"."deleted_at" IS NULL;

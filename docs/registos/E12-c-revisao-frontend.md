@@ -36,6 +36,23 @@ Revisão por etapas do `apps/web` contra os contratos reais da API.
   guardada.
 - Há um aviso quando uma partilha é recusada no envio.
 
+## Ensinamentos e Comunhão
+
+- Os ensinamentos lêem a cópia guardada mesmo quando a ligação cai com a app aberta.
+- A pesquisa não distingue acentos.
+- A cópia local dos cartões é substituída pela lista do servidor; um endereço inexistente mostra
+  «Ensinamento não encontrado».
+- A Comunhão recorda filtro, categoria e posição durante a sessão.
+
+- Um Amém confirmado actualiza o ecrã com o resultado do servidor, sem repedir todas as páginas; as
+  outras listas actualizam quando voltarem a ser abertas.
+
+## Índice para «Mais amados»
+
+Índice parcial `posts_top_idx` em `posts`. A migração é gerada com
+`pnpm --filter @comunidade/api db:generate --name=posts_top_idx` e, em produção, aplicada com
+`db:migrate` pela ligação directa, depois de um backup.
+
 ## Como um código novo é emitido hoje
 
 1. Recuperação com o código actual (exige ter o código).

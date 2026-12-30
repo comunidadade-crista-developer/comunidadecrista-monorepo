@@ -11,12 +11,20 @@ export interface TeachingFilters {
   progress: GospelProgress;
 }
 
+/** Pesquisa sem distinguir acentos nem maiúsculas («Joao» encontra «João»). */
+function fold(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 export function filterTeachings(
   cards: readonly GospelCardPublic[],
   filters: TeachingFilters,
   states: ReadonlyMap<string, ReadStateValues>,
 ): GospelCardPublic[] {
-  const query = filters.query.trim().toLowerCase();
+  const query = fold(filters.query.trim());
   return cards.filter((card) => {
     if (
       query &&
@@ -26,7 +34,7 @@ export function filterTeachings(
         card.gospelReference,
         ...card.ntReferences,
         ...card.otReferences,
-      ].some((text) => text.toLowerCase().includes(query))
+      ].some((text) => fold(text).includes(query))
     ) {
       return false;
     }
