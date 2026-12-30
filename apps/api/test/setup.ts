@@ -1,5 +1,7 @@
-import "dotenv/config";
 import { exportJWK, generateKeyPair } from "jose";
+import { configureTestEnvironment } from "./environment.js";
+
+configureTestEnvironment();
 
 process.env.ARGON2_MEMORY_KB = "4096";
 process.env.ARGON2_TIME_COST = "1";

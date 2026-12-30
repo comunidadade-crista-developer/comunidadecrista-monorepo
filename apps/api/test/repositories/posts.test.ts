@@ -179,7 +179,7 @@ describe("postsRepo — soft delete", () => {
     ]);
     expect(await repo.countByAuthor(author.id)).toBe(1);
     expect(
-      await repo.findLatestByAuthorInFilter(author.id, {
+      await repo.findLatestOwnInFilter(author.id, {
         statuses: ["published"],
       }),
     ).toMatchObject({ id: keep.id });

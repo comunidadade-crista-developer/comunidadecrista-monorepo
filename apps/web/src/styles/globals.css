@@ -1,0 +1,160 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./animations.css";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+  }
+  html {
+    color-scheme: light dark;
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--fs-base);
+    color: var(--color-text);
+    background: var(--color-bg);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  #root {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  a {
+    color: var(--color-primary);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Escopo da autenticação: não alterar a identidade visual das restantes páginas. */
+.auth-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  --color-text-muted: #6b625c;
+  --color-border: #817970;
+}
+
+[data-theme="dark"] .auth-layout {
+  --color-text-muted: #b5aea8;
+  --color-border: #817970;
+}
+
+.auth-layout button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.auth-layout form a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* E12.A.2b: biblioteca adaptada à largura efectiva, incluindo o menu lateral. */
+.gospel-library {
+  container-type: inline-size;
+}
+.teaching-read-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+.gospel-library-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+@container (min-width: 38rem) {
+  .gospel-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 68rem) {
+  .gospel-library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Em alturas reduzidas (zoom, teclado, orientação horizontal), deixar a página
+   rolar naturalmente. Nunca esconder conteúdo atrás da navegação inferior. */
+@media (min-height: 740px) {
+  .gospel-library {
+    height: calc(
+      100vh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom)
+    );
+    height: calc(
+      100dvh - var(--header-h) - var(--navbar-h) - env(safe-area-inset-bottom)
+    );
+  }
+  .gospel-library > :not(.gospel-library-scroll) {
+    flex-shrink: 0;
+  }
+  .gospel-library-scroll {
+    flex: 1 1 0;
+    min-height: 12rem;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 0.5rem;
+  }
+}
+@media (min-height: 740px) and (min-width: 1024px) {
+  .gospel-library {
+    height: calc(100vh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
+  }
+}
+/* Escala localizada: não modificar a tipografia do restante layout. */
+@media (min-width: 1024px) {
+  .contribute-page {
+    --fs-xs: 0.875rem;
+    --fs-sm: 1rem;
+    --fs-base: 1.0625rem;
+    --fs-xl: 1.375rem;
+    --fs-3xl: 2rem;
+    font-size: var(--fs-base);
+    line-height: 1.6;
+  }
+  .contribute-page p,
+  .contribute-page span {
+    line-height: 1.6;
+  }
+}

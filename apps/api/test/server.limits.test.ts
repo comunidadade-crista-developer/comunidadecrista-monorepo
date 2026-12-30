@@ -39,6 +39,33 @@ describe("limites e CORS do servidor", () => {
     expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
   });
 
+  it("preflight da origem autorizada permite Authorization sem cookies", async () => {
+    const res = await request(app.server)
+      .options("/posts")
+      .set("Origin", "http://localhost:5173")
+      .set("Access-Control-Request-Method", "GET")
+      .set("Access-Control-Request-Headers", "authorization");
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-allow-origin"]).toBe(
+      "http://localhost:5173",
+    );
+    expect(res.headers["access-control-allow-headers"]).toContain(
+      "authorization",
+    );
+    expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+  });
+
+  it.each(["https://untrusted.example", "null"])(
+    "CORS não autoriza a origem %s",
+    async (origin) => {
+      const res = await request(app.server)
+        .get("/health")
+        .set("Origin", origin);
+      expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+    },
+  );
+
   it("/health/deep tem limite próprio (30/min) e devolve 429 ao exceder", async () => {
     let last = 200;
     for (let i = 0; i < 31; i++) {

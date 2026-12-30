@@ -10,21 +10,17 @@ Obrigado pelo interesse. Este é um projeto de código aberto sob AGPL-3.0.
 4. Lint e typecheck limpos (`pnpm lint`, `pnpm typecheck`).
 5. PR com descrição clara; referir issue se aplicável.
 
-## Setup local
+## Preparação local
 
-```bash
-corepack enable
-pnpm install
-pnpm docker:up
-cp apps/api/.env.example apps/api/.env
-pnpm dev
-```
+Segue os passos de [desenvolvimento local](README.md#desenvolvimento-local)
+para instalar dependências, configurar chaves e segredos, aplicar migrations
+e carregar o catálogo. Consulta o [guia de ambientes](docs/runbooks/ambientes-locais.md)
+antes de executar testes. Nunca uses dados ou credenciais de produção.
 
-- Web: http://localhost:5173
-
-- API: http://localhost:3000
-
-- Health: http://localhost:3000/health
+Antes de abrir um PR, executa as verificações de qualidade do README e os
+cenários E2E relevantes. Explica as alterações, os testes executados e as
+limitações conhecidas. Revê o código produzido com assistência de IA como
+qualquer outra contribuição.
 
 ## Estilo de código
 

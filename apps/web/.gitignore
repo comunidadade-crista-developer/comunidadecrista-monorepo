@@ -1,0 +1,6 @@
+src/app/routeTree.gen.ts
+.tanstack/*
+playwright-report/
+test-results/
+.playwright/
+

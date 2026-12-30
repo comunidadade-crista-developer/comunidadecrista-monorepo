@@ -196,3 +196,51 @@ describe("rate limit — Redis indisponível", () => {
     }
   });
 });
+
+it("E12.A.1c: Redis indisponível mantém o limite IP partilhado da pesquisa por código", async () => {
+  const redis = new Redis({
+    host: "127.0.0.1",
+    port: 1,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 0,
+    retryStrategy: () => null,
+  });
+  redis.on("error", () => {});
+  try {
+    const rl = createRateLimiters(
+      redis,
+      loadEnv({ NODE_ENV: "test", RATE_LIMIT_RECOVER_IP_MAX: 2 }),
+    );
+    expect(
+      (await rl.checkRecover("1.1.1.1", ":lookup:primeiro", "code")).allowed,
+    ).toBe(true);
+    expect(
+      (await rl.checkRecover("1.1.1.1", ":lookup:segundo", "code")).allowed,
+    ).toBe(true);
+    expect((await rl.checkRecover("1.1.1.1", "nome", "code")).allowed).toBe(
+      false,
+    );
+    expect(
+      (await rl.checkRecover("2.2.2.2", ":lookup:terceiro", "code")).allowed,
+    ).toBe(true);
+  } finally {
+    redis.disconnect();
+  }
+});
+
+it("E12.A.1c: o mesmo índice tem limite por código mesmo mudando de IP", async () => {
+  const rl = make({ RATE_LIMIT_RECOVER_ACCOUNT_CODE_MAX: 2 });
+  expect(
+    (await rl.checkRecover("1.1.1.1", ":lookup:indice", "code")).allowed,
+  ).toBe(true);
+  expect(
+    (await rl.checkRecover("2.2.2.2", ":lookup:indice", "code")).allowed,
+  ).toBe(true);
+  expect(
+    (await rl.checkRecover("3.3.3.3", ":lookup:indice", "code")).allowed,
+  ).toBe(false);
+  expect(
+    (await rl.checkRecover("3.3.3.3", ":lookup:outro", "code")).allowed,
+  ).toBe(true);
+});

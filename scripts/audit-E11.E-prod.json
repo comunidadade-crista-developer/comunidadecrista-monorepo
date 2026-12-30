@@ -1,0 +1,40 @@
+{
+  "advisories": {
+    "1253088": {
+      "findings": [
+        {
+          "version": "7.8.5",
+          "paths": [
+            "apps__api>fastify-type-provider-zod>fastify>semver",
+            "apps__api>fastify>semver"
+          ],
+          "dev": false,
+          "optional": false,
+          "bundled": false
+        }
+      ],
+      "id": 1253088,
+      "title": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
+      "module_name": "semver",
+      "vulnerable_versions": ">=7.0.0 <7.8.6",
+      "patched_versions": ">=7.8.6",
+      "severity": "moderate",
+      "cwe": "CWE-400, CWE-770",
+      "github_advisory_id": "GHSA-rfgr-cjwv-66j6",
+      "url": "https://github.com/advisories/GHSA-rfgr-cjwv-66j6"
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 1,
+      "high": 0,
+      "critical": 0
+    },
+    "dependencies": 161,
+    "devDependencies": 0,
+    "optionalDependencies": 37,
+    "totalDependencies": 198
+  }
+}

@@ -10,13 +10,16 @@ const CLEAN = {
   CF_ORIGIN_SECRET: undefined,
   CF_ORIGIN_SECRET_PREVIOUS: undefined,
   IP_HASH_SECRET: undefined,
+  RECOVERY_LOOKUP_SECRET: undefined,
 } as const;
 
 // Mínimo para NODE_ENV=production (testes fixam tudo para não dependerem do .env local).
 const PROD = {
   ...CLEAN,
   NODE_ENV: "production",
+  CORS_ORIGIN: "https://comunidade.example",
   IP_HASH_SECRET: LONG,
+  RECOVERY_LOOKUP_SECRET: "ab".repeat(32),
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
   REDIS_URL: "redis://localhost:6379",
   JWT_PRIVATE_JWK: "{}",
@@ -101,8 +104,32 @@ describe("loadEnv — modo Cloudflare e produção", () => {
     expect(loadEnv({ ...PROD }).NODE_ENV).toBe("production");
   });
 
+  it("produção aceita origens HTTPS exactas e loopback de smoke", () => {
+    const origins = "https://comunidade.example, http://localhost:5173";
+    expect(loadEnv({ ...PROD, CORS_ORIGIN: origins }).CORS_ORIGIN).toBe(
+      origins,
+    );
+  });
+
+  it.each([
+    "*",
+    "null",
+    "",
+    "https://comunidade.example/",
+    "https://comunidade.example/path",
+    "https://comunidade.example?x=1",
+    "https://user:pass@comunidade.example",
+    "http://comunidade.example",
+    "https://comunidade.example,",
+  ])("produção recusa CORS_ORIGIN inválido: %s", (origin) => {
+    expect(() => loadEnv({ ...PROD, CORS_ORIGIN: origin })).toThrow(
+      "Invalid environment variables",
+    );
+  });
+
   it.each([
     "IP_HASH_SECRET",
+    "RECOVERY_LOOKUP_SECRET",
     "DATABASE_URL",
     "REDIS_URL",
     "JWT_PRIVATE_JWK",
@@ -155,5 +182,22 @@ describe("loadEnv — limites do servidor", () => {
   it("recusa limites fora do intervalo", () => {
     expect(() => loadEnv({ ...CLEAN, BODY_LIMIT_BYTES: 10 })).toThrow();
     expect(() => loadEnv({ ...CLEAN, REQUEST_TIMEOUT_MS: 10 })).toThrow();
+  });
+});
+
+describe("E12.A.1c — segredo de pesquisa", () => {
+  it("recusa segredo inválido ou igual ao segredo de IP", () => {
+    expect(() =>
+      loadEnv({ ...PROD, RECOVERY_LOOKUP_SECRET: "curto" }),
+    ).toThrow();
+    expect(() =>
+      loadEnv({ ...PROD, IP_HASH_SECRET: PROD.RECOVERY_LOOKUP_SECRET }),
+    ).toThrow();
+  });
+
+  it("em desenvolvimento pode faltar, sem usar um segredo predefinido", () => {
+    expect(
+      loadEnv({ ...CLEAN, NODE_ENV: "development" }).RECOVERY_LOOKUP_SECRET,
+    ).toBeUndefined();
   });
 });

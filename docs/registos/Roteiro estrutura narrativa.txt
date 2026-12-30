@@ -1,0 +1,43 @@
+## Roteiro (estrutura narrativa)
+
+
+**Ato 1 — Convite (emoção)**
+1. **Capa**: "Comunidade Cristã — Um lugar para crescer juntos."
+2. **O que é**: App offline-first de estudo dos Evangelhos e comunhão.
+3. **Porquê**: Comunhão digital com sobriedade, sem ruído, sem ads, sem coleta de dados.
+4. **Para quem**: Cristãos evangélicos de língua portuguesa, foco em Mateus, Marcos, Lucas e João.
+
+**Ato 2 — Fundamentos (confiança)**
+5. **Princípios**: Offline-first, privacidade, sem ads, código aberto (AGPL-3.0), sem fins lucrativos.
+6. **Financiamento**: Infra gratuita (Cloudflare, Render, Neon, Upstash), contribuições, trabalho voluntário.
+7. **Governança**: Gekko Dreamers, ADRs públicas, meritocracia futura.
+8. **Tecnologia**: React + Vite, Fastify, PostgreSQL + Redis.
+
+**Ato 3 — Convite final (ação)**
+9. **Chamada**: "Seja bem-vindo. Use, contribua, ajude a manter esta obra acessível a todos."
+10. **Encerramento**: "Comunidade Cristã, por Gekko Dreamers."
+
+## Cenário por slide (o que a imagem deve transmitir)
+
+| # | Slide | Mensagem central | Imagem sugerida |
+|---|-------|-----------------|-----------------|
+| 1 | Capa | Acolhimento, pertencimento | Mãos entrelaçadas em círculo ao redor de uma Bíblia aberta, luz quente |
+| 2 | O que é | Estudo + comunhão | Pessoa lendo no celular num banco de praça, expressão serena |
+| 3 | Porquê | Sobriedade, sem ruído | Tela de celular limpa vs. tela poluída de notificações/ads (contraste) |
+| 4 | Para quem | Comunidade lusófona cristã | Grupo diverso de pessoas conversando, tom acolhedor |
+| 5 | Princípios | Simplicidade e transparência | Ícones minimalistas: nuvem offline, cadeado (privacidade), sem $, código aberto |
+| 6 | Financiamento | Sustentabilidade sem exploração | Planta crescendo em vaso simples (crescimento orgânico) |
+| 7 | Governança | Decisões abertas | Documento aberto / código visível, transparência |
+| 8 | Tecnologia | Robustez, simplicidade | Diagrama minimalista de arquitetura ou ícones de código |
+| 9 | Chamada | Participação, serviço | Mãos estendidas em gesto de convite / mãos plantando semente |
+| 10 | Encerramento | Gratidão, legado | Pôr do sol sobre uma igreja simples ou caminho iluminado |
+
+## Dicas para o deck 100% visual
+
+- **Uma ideia por imagem**: se a foto tem dois elementos fortes, o slide falha. Recorte até sobrar só o essencial.
+- **Paleta consistente**: escolha 2–3 cores e aplique um leve filtro em todas as fotos para unificar.
+- **Texto mínimo**: no máximo 3–5 palavras por slide (título curto), ou zero texto e só a imagem. O público precisa *sentir*, não *ler*.
+- **Transições suaves**: use fade entre slides para manter o tom contemplativo.
+
+
+

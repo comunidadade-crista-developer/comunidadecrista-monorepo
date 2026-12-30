@@ -37,15 +37,16 @@ Regras:
 
 ## 3. Segredos: inventário e rotação
 
-| Segredo                                 | Onde vive                   | Quem o usa           | Rotação proposta                                   | Procedimento                                      |
-| --------------------------------------- | --------------------------- | -------------------- | -------------------------------------------------- | ------------------------------------------------- |
-| `JWT_PRIVATE_JWK` / `JWT_PUBLIC_JWK`    | Render + cofre              | API                  | Anual, ou de imediato se houver suspeita           | Runbook «Rotação de chaves JWT» (sem _downtime_)  |
-| `IP_HASH_SECRET`                        | Render + cofre              | API                  | Só em incidente (reinicia os contadores de limite) | Trocar e redeploy; os baldes zeram                |
-| Palavra-passe `comunidade_app` (Neon)   | Render + cofre              | API, CLI do operador | Semestral, ou em incidente                         | `ALTER ROLE`, actualizar `DATABASE_URL`, redeploy |
-| Palavra-passe do dono (Neon)            | cofre                       | operador (migrações) | Semestral, ou em incidente                         | Console da Neon                                   |
-| `REDIS_URL` (Upstash)                   | Render + cofre              | API                  | Semestral, ou em incidente                         | Regenerar na consola, actualizar, redeploy        |
-| Token/segredo de backup (leitura da BD) | GitHub Secrets + cofre      | _workflow_ de backup | Semestral                                          | Novo role de leitura, actualizar o segredo        |
-| `CF_ORIGIN_SECRET` (futuro)             | Render + Cloudflare + cofre | API, Cloudflare      | Semestral                                          | Runbook «Rotação do segredo de origem»            |
+| Segredo                                 | Onde vive                   | Quem o usa           | Rotação proposta                                   | Procedimento                                                                 |
+| --------------------------------------- | --------------------------- | -------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `JWT_PRIVATE_JWK` / `JWT_PUBLIC_JWK`    | Render + cofre              | API                  | Anual, ou de imediato se houver suspeita           | Runbook «Rotação de chaves JWT» (sem _downtime_)                             |
+| `IP_HASH_SECRET`                        | Render + cofre              | API                  | Só em incidente (reinicia os contadores de limite) | Trocar e redeploy; os baldes zeram                                           |
+| `RECOVERY_LOOKUP_SECRET`                | Render + cofre              | API                  | Só em incidente, com plano de recuperação          | Trocar em todas as instâncias; reindexação legítima com nome ou novo código. |
+| Palavra-passe `comunidade_app` (Neon)   | Render + cofre              | API, CLI do operador | Semestral, ou em incidente                         | `ALTER ROLE`, actualizar `DATABASE_URL`, redeploy                            |
+| Palavra-passe do dono (Neon)            | cofre                       | operador (migrações) | Semestral, ou em incidente                         | Console da Neon                                                              |
+| `REDIS_URL` (Upstash)                   | Render + cofre              | API                  | Semestral, ou em incidente                         | Regenerar na consola, actualizar, redeploy                                   |
+| Token/segredo de backup (leitura da BD) | GitHub Secrets + cofre      | _workflow_ de backup | Semestral                                          | Novo role de leitura, actualizar o segredo                                   |
+| `CF_ORIGIN_SECRET` (futuro)             | Render + Cloudflare + cofre | API, Cloudflare      | Semestral                                          | Runbook «Rotação do segredo de origem»                                       |
 
 Regras: um segredo só existe nos locais da tabela; ao rodar, **apagar o antigo** de todos; registar a data da
 última rotação no cofre (campo de nota). Qualquer segredo visto num log, PR, chat ou _screenshot_ é tratado como
@@ -106,6 +107,9 @@ Segredo comprometido: revogar na origem → rodar → redeploy → procurar uso 
 | Data | Origem do backup | Destino | Resultado | Duração |
 | ---- | ---------------- | ------- | --------- | ------- |
 |      |                  |         |           |         |
+
+Os backups vivem como artefactos cifrados no repositório privado `comunidadecrista-backup` (artefactos de 7 e 28 dias); a
+chave privada `age` está só no cofre ([servico-monitorizacao](servico-monitorizacao.md) §4).
 
 Um backup sem restauro testado não conta como backup.
 

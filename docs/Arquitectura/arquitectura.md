@@ -254,7 +254,7 @@ erDiagram
 - UUID v7 em todas as PKs (ordenação temporal sem colisões).
 - `citext` para `username` (unicidade case-insensitive).
 - Índices: `posts(status, created_at)`, `posts(gospel_card_id, status)`, `posts(author_id, created_at)`, `posts(category, status)`, `post_likes(user_id)`, `reports(post_id, status)`, `reports(post_id, category, status)`, `reports(reporter_id, status)`, `outbox(status, next_attempt_at)`. `reports` tem unicidade `(post_id, reporter_id)`: uma denúncia por utilizador e post, em qualquer estado.
-- `outbox` e `idempotency_keys` têm TTL — purga periódica pelo worker (ex.: > 7 dias).
+- `outbox` e `idempotency_keys` têm TTL — purga periódica pelo worker (ex.: > 7 dias). E11.C: a identidade de criação e hash do pedido original ficam no post, separados dessa reserva temporária; removidos com purga física ou anonimização definitiva da conta.
 - Purga de conta: `posts.author_id` → NULL (partilha anónima, "[removido]"); `moderation_log.post_id` e `moderator_id` → NULL (a auditoria nunca se perde); `post_likes`, `reports`, `refresh_tokens` e `idempotency_keys` apagam-se em cascata. `idempotency_keys` tem PK `(user_id, key)`: a chave vem do cliente e só é única por utilizador.
 - Outbox: `claimBatch` empurra `next_attempt_at` para o futuro (5 min) ao reservar; um evento preso em `processing` só volta a ser reclamável depois desse prazo.
 - Apagamento de conta (ADR-012): `users.deletion_requested_at` marca a conta pendente (e `deletion_posts_mode` a escolha do utilizador); `users.deleted_at` marca a conta já purgada. A purga corre no job de manutenção. Partilhas: `author_hidden` (modo anonimizar) ou `suspended_status` (modo apagar, ocultas até à purga). Uma conta pendente não escreve (os serviços consultam a base de dados em cada escrita).
@@ -301,13 +301,13 @@ lista embebida de palavras-passe comuns recusada, não pode conter o username, s
 
 ### Conta
 
-| Método | Rota                 | Descrição                                                                     | Estado   |
-| ------ | -------------------- | ----------------------------------------------------------------------------- | -------- |
-| POST   | `/users/me/deletion` | Pede o apagamento (30 dias de graça; `postsMode`: `anonymize`\|`delete`).     | Feito    |
-| GET    | `/users/me/posts`    | Gestão de partilhas.                                                          | Planeado |
-| GET    | `/users/me/reports`  | Denúncias do utilizador.                                                      | Planeado |
-| PATCH  | `/users/me`          | Alterar username.                                                             | Planeado |
-| POST   | `/users/me/password` | Alterar palavra-passe (atual + nova; cancela recuperação pendente e sessões). | Planeado |
+| Método | Rota                 | Descrição                                                                    | Estado            |
+| ------ | -------------------- | ---------------------------------------------------------------------------- | ----------------- |
+| POST   | `/users/me/deletion` | Pede o apagamento (30 dias de graça; `postsMode`: `anonymize`\|`delete`).    | Feito             |
+| GET    | `/users/me/posts`    | Gestão de partilhas.                                                         | Planeado          |
+| GET    | `/users/me/reports`  | Denúncias do utilizador.                                                     | Planeado          |
+| PATCH  | `/users/me/username` | Alterar username com confirmação da palavra-passe actual.                    | Feito             |
+| PATCH  | `/users/me/password` | Alterar palavra-passe; cancela recuperação pendente e revoga refresh tokens. | Feito (a validar) |
 
 ### Sync
 
@@ -432,7 +432,7 @@ sequenceDiagram
 - Contadores (`likes_count`, `reports_count`) mantidos em Postgres como fonte de verdade; Redis só acelera leitura.
 - Rate limit: `rate-limiter-flexible` (Redis, com fallback em memória que nunca falha em aberto).
 - Gospel cards (E3): duas camadas. L1 em memória do processo (lista e cards montados; um hit não toca no Redis nem na BD) e L2 no Redis com chaves versionadas. A versão lê-se do Redis no máximo 1×/min por instância; invalidar = `INCR` da versão. Redis em baixo → continua com a última versão conhecida e depois vai à BD. O que vem do Redis é validado com zod. Cache negativa (60 s, máx. 1000 entradas) e _single-flight_ protegem a BD. Ver `docs/registos/E3-gospel-cards-cache.md`.
-- Feed (E4-c): só a 1.ª página (sem cursor) de `recent` e `top`; as páginas seguintes e `liked` vão sempre à base de dados. Redis em baixo → serve da BD. O valor em cache é a página anónima, validada com zod, com o `authorIds` interno (nunca serializado) para calcular `isMine`; `isLiked` junta-se por espectador numa consulta. _Single-flight_ protege a BD. O contador de likes do feed público e o nome do autor de uma conta que pediu apagamento podem atrasar-se até ao TTL.
+- Feed (E4-c): só a 1.ª página (sem cursor) de `recent` e `top`; as páginas seguintes e `liked` vão sempre à base de dados. Redis em baixo → serve da BD. O valor em cache é a página anónima, validada com zod, com o `authorIds` interno (nunca serializado) para calcular `isMine`; `isLiked` junta-se por espectador numa consulta. _Single-flight_ protege a BD. O contador de likes do feed anónimo, a ordenação de `top` e o nome do autor de uma conta que pediu apagamento podem atrasar-se até ao TTL. No feed autenticado, o contador e `isLiked` são lidos juntos da BD numa consulta por página, sem invalidar a cache pública a cada Amém.
 - Cache HTTP: só as respostas públicas dos cards (200/304) podem ser guardadas (`public, max-age=300, stale-while-revalidate=86400` + `ETag`); todo o resto é `no-store`.
 
 ## 10. Estratégia de cold start

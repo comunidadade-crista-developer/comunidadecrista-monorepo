@@ -94,6 +94,10 @@ export const users = pgTable(
     username: citext("username").notNull(),
     passwordHash: text("password_hash").notNull(),
     recoveryCodeHash: text("recovery_code_hash"),
+    recoveryLookup: text("recovery_lookup"),
+    recoveryLookupBlocked: boolean("recovery_lookup_blocked")
+      .notNull()
+      .default(false),
     securityQ1Hash: text("security_q1_hash").notNull(),
     securityQ2Hash: text("security_q2_hash").notNull(),
     securityQ3Hash: text("security_q3_hash").notNull(),
@@ -107,9 +111,12 @@ export const users = pgTable(
       withTimezone: true,
     }),
     deletionPostsMode: deletionPostsModeEnum("deletion_posts_mode"),
+    // Muda em cada pedido de apagamento e sobrevive à reactivação.
+    accessEpoch: uuid("access_epoch"),
   },
   (t) => [
     uniqueIndex("users_username_unique").on(t.username),
+    uniqueIndex("users_recovery_lookup_unique").on(t.recoveryLookup),
     index("users_role_idx").on(t.role),
     index("users_deletion_requested_idx").on(t.deletionRequestedAt),
   ],
@@ -201,6 +208,8 @@ export const posts = pgTable(
     gospelCardId: uuid("gospel_card_id").references(() => gospelCards.id, {
       onDelete: "set null",
     }),
+    creationKey: text("creation_key"),
+    creationRequestHash: text("creation_request_hash"),
     category: postCategoryEnum("category").notNull(),
     title: text("title").notNull(),
     content: text("content").notNull(),
@@ -218,7 +227,16 @@ export const posts = pgTable(
     index("posts_status_created_idx").on(t.status, t.createdAt),
     index("posts_card_status_idx").on(t.gospelCardId, t.status),
     index("posts_author_created_idx").on(t.authorId, t.createdAt),
+    uniqueIndex("posts_author_creation_key_unique").on(
+      t.authorId,
+      t.creationKey,
+    ),
     index("posts_category_status_idx").on(t.category, t.status),
+    // «Mais amados». Colunas ascendentes de propósito: o Postgres percorre o índice
+    // ao contrário para servir ORDER BY ... DESC em todas as três.
+    index("posts_top_idx")
+      .on(t.likesCount, t.createdAt, t.id)
+      .where(sql`${t.status} = 'published' AND ${t.deletedAt} IS NULL`),
   ],
 );
 

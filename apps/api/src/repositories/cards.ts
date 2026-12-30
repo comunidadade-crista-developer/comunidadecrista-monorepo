@@ -1,6 +1,6 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Executor } from "../db/client.js";
-import { gospelCards } from "../db/schema.js";
+import { gospelCards, posts } from "../db/schema.js";
 import type { GospelCard, NewGospelCard } from "../db/schema.js";
 
 export function cardsRepo(db: Executor) {
@@ -46,6 +46,45 @@ export function cardsRepo(db: Executor) {
         })
         .returning();
       return row!;
+    },
+
+    /**
+     * Endereços corrigidos: renomeia o cartão antigo (mantém o id e as partilhas) ou,
+     * se o novo já existir, passa as partilhas para ele e remove o antigo. Idempotente.
+     */
+    async retireSlugs(
+      renames: readonly { from: string; to: string }[],
+    ): Promise<number> {
+      return db.transaction(async (tx) => {
+        const idOf = async (slug: string) => {
+          const [row] = await tx
+            .select({ id: gospelCards.id })
+            .from(gospelCards)
+            .where(eq(gospelCards.slug, slug))
+            .limit(1);
+          return row?.id;
+        };
+        let retired = 0;
+        for (const { from, to } of renames) {
+          const oldId = await idOf(from);
+          if (!oldId) continue;
+          const newId = await idOf(to);
+          if (newId) {
+            await tx
+              .update(posts)
+              .set({ gospelCardId: newId })
+              .where(eq(posts.gospelCardId, oldId));
+            await tx.delete(gospelCards).where(eq(gospelCards.id, oldId));
+          } else {
+            await tx
+              .update(gospelCards)
+              .set({ slug: to })
+              .where(eq(gospelCards.id, oldId));
+          }
+          retired += 1;
+        }
+        return retired;
+      });
     },
 
     async upsertMany(

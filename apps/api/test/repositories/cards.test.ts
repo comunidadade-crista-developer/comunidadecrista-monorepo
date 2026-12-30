@@ -23,6 +23,28 @@ function sample(slug: string, orderIndex: number) {
 }
 
 describe("cardsRepo", () => {
+  it("retireSlugs renomeia o antigo ou funde-o no novo, sem repetir efeitos", async () => {
+    const db = await getTestDb();
+    const repo = cardsRepo(db);
+    const onlyOld = await repo.create(sample("antigo-a", 1));
+    await repo.create(sample("antigo-b", 2));
+    const target = await repo.create(sample("novo-b", 3));
+    const renames = [
+      { from: "antigo-a", to: "novo-a" },
+      { from: "antigo-b", to: "novo-b" },
+    ];
+
+    expect(await repo.retireSlugs(renames)).toBe(2);
+    expect(await repo.retireSlugs(renames)).toBe(0);
+
+    expect((await repo.findBySlug("novo-a"))?.id).toBe(onlyOld.id);
+    expect((await repo.findBySlug("novo-b"))?.id).toBe(target.id);
+    expect((await repo.list()).map((card) => card.slug)).toEqual([
+      "novo-a",
+      "novo-b",
+    ]);
+  });
+
   it("create + list ordenado por orderIndex", async () => {
     const db = await getTestDb();
     const repo = cardsRepo(db);

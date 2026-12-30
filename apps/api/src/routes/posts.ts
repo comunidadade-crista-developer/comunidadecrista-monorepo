@@ -6,22 +6,32 @@ import {
   LikeResponse,
   ListPostsQuery,
   ListPostsResponse,
+  OwnPostsQuery,
+  OwnPostsResponse,
+  OwnReportsQuery,
+  OwnReportsResponse,
   PostPublic,
   PostIdParams,
   ReportRequest,
   ReportResponse,
+  StudyParticipationResponse,
 } from "@comunidade/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { JwtService } from "../auth/jwt.js";
-import { optionalAuth, requireAuth } from "../auth/middleware.js";
+import {
+  activeAccount,
+  optionalAuth,
+  requireAuth,
+} from "../auth/middleware.js";
 import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
 import type { FeedCache } from "../cache/feed-cache.js";
 import type { Database } from "../db/client.js";
 import { InvalidCursorError, postsRepo } from "../repositories/posts.js";
-import { usersRepo } from "../repositories/users.js";
-import { decorateForViewer } from "../services/feed-view.js";
+import { reportsRepo } from "../repositories/reports.js";
+import { cardsRepo } from "../repositories/cards.js";
+import { decorateForViewer, pinOwnRecentPost } from "../services/feed-view.js";
 import { presentOne, presentPosts } from "../services/post-presenter.js";
 import {
   createPostService,
@@ -70,11 +80,10 @@ export async function postsRoutes(
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
   const posts = postsRepo(db);
-  const users = usersRepo(db);
   const deps = { db };
   // `preValidation`: sem sessão válida o pedido é recusado (401) antes de se olhar para o corpo.
-  const authPre = requireAuth(jwt);
-  const maybeAuth = optionalAuth(jwt);
+  const authPre = requireAuth(jwt, db);
+  const maybeAuth = optionalAuth(jwt, db);
 
   f.get(
     "/posts",
@@ -86,6 +95,7 @@ export async function postsRoutes(
           200: ListPostsResponse,
           400: ErrorResponse,
           401: ErrorResponse,
+          403: ErrorResponse,
           429: ErrorResponse,
         },
       },
@@ -94,8 +104,25 @@ export async function postsRoutes(
       const viewerId = request.user?.id;
       const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
       if (!rl.allowed) return tooMany(reply, rl);
+      // Um JWT ainda válido não mantém o acesso personalizado após apagar a conta.
+      if (viewerId) {
+        const user = await activeAccount(request, db);
+        if (!user) return sendError(reply, 401, "invalid_token");
+        if (user.deletionRequestedAt) {
+          return sendError(reply, 403, "account_inactive");
+        }
+      }
 
-      const { gospelCardId, category, filter, cursor, limit } = request.query;
+      const { gospelCardSlug, category, filter, cursor, limit } = request.query;
+      if (filter === "liked" && !viewerId) {
+        return sendError(reply, 401, "missing_token");
+      }
+      let gospelCardId = request.query.gospelCardId;
+      if (gospelCardSlug) {
+        const card = await cardsRepo(db).findBySlug(gospelCardSlug);
+        if (!card) return reply.code(200).send({ posts: [], nextCursor: null });
+        gospelCardId = card.id;
+      }
 
       try {
         // CodeQL js/user-controlled-bypass: falso positivo. `filter` só escolhe QUE lista devolver;
@@ -103,9 +130,6 @@ export async function postsRoutes(
         if (filter === "liked") {
           if (!viewerId) return sendError(reply, 401, "missing_token");
           const result = await posts.list({
-            // CodeQL js/user-controlled-bypass: falso positivo. `filter`/`cursor` só decidem se esta é a
-            // primeira página do feed; a consulta é sempre limitada ao `viewerId` do token, por isso
-            // ninguém vê posts em revisão de outro autor, qualquer que seja o valor enviado.
             filter: "liked",
             viewerId,
             limit,
@@ -127,22 +151,20 @@ export async function postsRoutes(
           cursor,
         });
 
-        let items = await decorateForViewer(page, viewerId, db);
-
-        if (viewerId && filter === "recent" && cursor === undefined) {
-          const pending = await posts.findLatestByAuthorInFilter(viewerId, {
-            statuses: ["pending_review"],
-            ...(gospelCardId ? { gospelCardId } : {}),
-            ...(category ? { category } : {}),
-          });
-          if (pending) {
-            items = [await presentOne(pending, db, viewerId), ...items];
-          }
-        }
-
+        // O espectador vem exclusivamente do token. A personalização ocorre
+        // depois de ler a página pública, sem escrever dados privados no Redis.
+        const view =
+          viewerId && filter === "recent"
+            ? await pinOwnRecentPost(page, viewerId, db, {
+                category,
+                gospelCardId,
+                cursor,
+              })
+            : page;
+        const items = await decorateForViewer(view, viewerId, db);
         return reply
           .code(200)
-          .send({ posts: items, nextCursor: page.nextCursor });
+          .send({ posts: items, nextCursor: view.nextCursor });
       } catch (err) {
         // A rota já valida o cursor; isto é a rede de segurança.
         if (err instanceof InvalidCursorError) {
@@ -150,6 +172,107 @@ export async function postsRoutes(
         }
         throw err;
       }
+    },
+  );
+
+  f.get(
+    "/reports/mine",
+    {
+      preValidation: authPre,
+      schema: {
+        querystring: OwnReportsQuery,
+        response: {
+          200: OwnReportsResponse,
+          400: ErrorResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const ownerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await activeAccount(request, db);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt || user.deletedAt)
+        return sendError(reply, 403, "account_inactive");
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(200)
+        .send(await reportsRepo(db).listOwnPage(ownerId, request.query));
+    },
+  );
+
+  f.get(
+    "/posts/mine",
+    {
+      preValidation: authPre,
+      schema: {
+        querystring: OwnPostsQuery,
+        response: {
+          200: OwnPostsResponse,
+          400: ErrorResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const ownerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, ownerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await activeAccount(request, db);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt || user.deletedAt)
+        return sendError(reply, 403, "account_inactive");
+      const page = await posts.listOwnPage(ownerId, request.query);
+      const items = await presentPosts(
+        page.rows.map((row) => row.post),
+        db,
+        ownerId,
+      );
+      return reply
+        .header("Cache-Control", "private, no-store")
+        .code(200)
+        .send({
+          posts: items.map((post, index) => ({
+            ...post,
+            moderationReason: page.rows[index]!.moderationReason,
+          })),
+          nextCursor: page.nextCursor,
+          total: page.total,
+        });
+    },
+  );
+
+  f.get(
+    "/posts/study-participation",
+    {
+      preValidation: authPre,
+      schema: {
+        response: {
+          200: StudyParticipationResponse,
+          401: ErrorResponse,
+          403: ErrorResponse,
+          429: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const viewerId = request.user!.id;
+      const rl = await limiters.checkReadFeed(request.clientIp, viewerId);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const user = await activeAccount(request, db);
+      if (!user) return sendError(reply, 401, "invalid_token");
+      if (user.deletionRequestedAt) {
+        return sendError(reply, 403, "account_inactive");
+      }
+      return reply
+        .code(200)
+        .send({ cards: await posts.studyParticipation(viewerId) });
     },
   );
 
@@ -162,6 +285,7 @@ export async function postsRoutes(
         response: {
           200: SinglePostResponse,
           401: ErrorResponse,
+          403: ErrorResponse,
           404: ErrorResponse,
           429: ErrorResponse,
         },
@@ -171,6 +295,12 @@ export async function postsRoutes(
       const viewer = request.user;
       const rl = await limiters.checkReadFeed(request.clientIp, viewer?.id);
       if (!rl.allowed) return tooMany(reply, rl);
+      const activeViewer = viewer ? await activeAccount(request, db) : null;
+      if (viewer && !activeViewer)
+        return sendError(reply, 401, "invalid_token");
+      if (activeViewer?.deletionRequestedAt) {
+        return sendError(reply, 403, "account_inactive");
+      }
 
       // `findById` nunca devolve posts apagados pelo autor.
       const post = await posts.findById(request.params.id);
@@ -180,12 +310,7 @@ export async function postsRoutes(
         let allowed = viewer !== undefined && post.authorId === viewer.id;
         if (!allowed && viewer?.role === "admin") {
           // O papel do JWT pode estar desactualizado: revalida-se na base de dados.
-          const user = await users.findById(viewer.id);
-          allowed =
-            user !== null &&
-            user.role === "admin" &&
-            user.deletedAt === null &&
-            user.deletionRequestedAt === null;
+          allowed = activeViewer?.role === "admin";
         }
         if (!allowed) return sendError(reply, 404, "not_found");
       }
@@ -209,6 +334,7 @@ export async function postsRoutes(
           400: ErrorResponse,
           401: ErrorResponse,
           403: ErrorResponse,
+          404: ErrorResponse,
           409: ErrorResponse,
           429: ErrorResponse,
         },

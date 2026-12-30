@@ -142,16 +142,28 @@ Lista completa, ordenada por `orderIndex` (no máximo 200 cards; sem paginação
 Contrato completo em `packages/shared/src/auth.ts`; fluxos em `docs/Arquitectura/arquitectura.md` §7 e
 ADR-006/011/012.
 
-| Método | Rota                   | Sucesso | Notas                                                                                                             |
-| ------ | ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                    |
-| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento.                              |
-| POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».            |
-| POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                              |
-| GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                  |
-| POST   | `/auth/recover/verify` | 200     | Código **ou** 3 perguntas → `recoverySession` (5 min).                                                            |
-| POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                    |
-| POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`. |
+| Método | Rota                   | Sucesso | Notas                                                                                                                                                                                                                                    |
+| ------ | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/auth/register`       | 201     | Devolve tokens e o `recoveryCode` (mostrado uma só vez). `409 username_taken`.                                                                                                                                                           |
+| POST   | `/auth/login`          | 200     | `401 invalid_credentials`, `401 recovery_pending`. Reactiva uma conta em apagamento dentro do prazo permitido.                                                                                                                           |
+| POST   | `/auth/refresh`        | 200     | Rotativo. `401 invalid_refresh` / `refresh_expired` / `token_reuse` (revoga a família). Ver «Refresh».                                                                                                                                   |
+| POST   | `/auth/logout`         | 200     | Termina a sessão: revoga a família do refresh token.                                                                                                                                                                                     |
+| GET    | `/auth/me`             | 200     | Dados do utilizador autenticado.                                                                                                                                                                                                         |
+| POST   | `/auth/recover/verify` | 200     | Código **ou** 3 perguntas → `recoverySession` (5 min). Código sem `username` pode devolver também `username`.                                                                                                                            |
+| POST   | `/auth/recover/reset`  | 200     | Nova palavra-passe; `completed` (código) ou `pending` (perguntas, com atraso).                                                                                                                                                           |
+| POST   | `/users/me/deletion`   | 200     | `{ password, postsMode: "anonymize" \| "delete" }` → `{ status: "pending_deletion", purgeAt }`. `409 last_admin`.                                                                                                                        |
+| PATCH  | `/users/me/username`   | 200     | `{ username, password }` → `{ user }`. Sessão e palavra-passe actual obrigatórias; `403 invalid_credentials/account_inactive`, `409 username_taken/account_changed`, `429 rate_limited`. Invalida feed público.                          |
+| PATCH  | `/users/me/password`   | 200     | `{ currentPassword, newPassword, newPasswordConfirmation }` → `{ status: "changed" }`. Sessão e confirmação obrigatórias. `400 validation_error`, `403 invalid_credentials/account_inactive`, `409 account_changed`, `429 rate_limited`. |
+
+A mudança de palavra-passe é atómica com a revogação de todos os refresh tokens
+da conta e o cancelamento do reset pendente por perguntas. Não emite novos
+tokens; o cliente pede novo login. O JWT de acesso já emitido continua válido
+até ao seu `exp` (15 minutos por omissão, `ACCESS_TOKEN_TTL`), incluindo pedidos
+concorrentes já autorizados. Não é revogação imediata de access tokens. O código
+e as perguntas de recuperação não são alterados. Uma recovery session já
+emitida continua sujeita ao prazo e às regras de uso existentes. Não há
+credenciais na outbox. A política de palavra-passe nova é a de registo/reset,
+com confirmação e recusa de reutilizar a palavra-passe actual.
 
 ## Partilhas
 
@@ -174,21 +186,53 @@ Modelo (`PostPublic`):
 }
 ```
 
+`creationKey` (string opcional, identidade de criação; mesmo formato de `Idempotency-Key`) é um campo privado acrescentado na E11.C, só devolvido ao próprio autor quando existe associação conhecida. Omissão para anónimos, outros utilizadores, administradores que não sejam o autor e registos históricos sem associação. Não integra o Redis público nem serve como credencial. O hash do pedido nunca sai da API.
+
 ### GET /posts
 
 Sessão **opcional**: sem `Authorization` o pedido é anónimo; com `Authorization` o token tem de ser válido
 (senão `401 invalid_token`, para o cliente renovar a sessão em vez de ficar sem os seus likes).
 
-Query: `category`, `gospelCardId` (uuid), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
+Query: `category`, `gospelCardId` (uuid) ou `gospelCardSlug` (slug), `filter` (`recent` por omissão, `top`, `liked`), `cursor`, `limit`
 (1–50, 20 por omissão).
 
+- Os dois identificadores do card são mutuamente exclusivos (`400 validation_error` se ambos forem fornecidos). Um slug válido mas inexistente devolve uma página vazia, sem cair no feed geral. O slug é resolvido para UUID antes da consulta/cache.
 - Só devolve partilhas `published` e não apagadas.
 - `filter=liked` exige sessão (`401 missing_token`) e devolve as que o utilizador curtiu, do like mais recente para o mais antigo.
 - **Paginação por cursor opaco** (`nextCursor`, `null` na última página). O cursor é de um filtro: usar um cursor de `recent` em `top` dá `400 validation_error` (`fields.cursor`). Em `top` o resultado é aproximado se os likes mudarem a meio.
-- Com sessão, `recent` na 1.ª página mostra no topo a partilha do próprio autor que está em revisão (ainda não é pública); essa página pode por isso ter `limit + 1` itens.
-- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: os likes do feed público podem atrasar-se esse tempo. Publicar, apagar e escalar invalidam logo.
+- Com sessão, `recent` na 1.ª página fixa no topo **uma** partilha do próprio autor, a mais recente entre as publicadas criadas nas últimas 24 h e as que aguardam revisão (sem limite de idade). Respeita categoria e contexto; não fixa posts apagados, ocultos ou rejeitados. A revisão continua privada. Se o post não pertencer à página cronológica, esta pode ter `limit + 1` itens; caso contrário apenas se move para o início.
+- O cursor de `recent` conserva a fronteira cronológica original e, quando necessário, o ID do post extra já apresentado. Nas páginas seguintes a API não o repete, mesmo se outra publicação passar a ser a mais recente do autor. Uma página pode devolver menos de `limit` itens ou estar vazia com `nextCursor` não nulo; a paginação deve continuar até ao cursor nulo. O cursor não é autorização: só se suprime o ID quando pertence ao espectador autenticado. A personalização não entra na cache pública. `top`, `liked` e leituras anónimas não são fixados.
+- A 1.ª página de `recent`/`top` vem de uma cache de 30 s: o contador do feed anónimo e a ordenação de `top` podem atrasar-se esse tempo; no feed autenticado, `likesCount` e `isLiked` são lidos juntos da BD. Publicar, apagar e escalar invalidam logo.
 
 **200** `{ "posts": [PostPublic], "nextCursor": "…" | null }` · **400** · **401** · **429**
+
+### GET /posts/study-participation
+
+Sessão obrigatória. Devolve apenas a participação do próprio utilizador, agrupada por slug, para
+partilhas da categoria `entendimento` associadas a um card. Não devolve texto, IDs de posts ou dados de outros utilizadores.
+
+- `published`: existe uma publicação com `publishedAt` preenchido (participação histórica enquanto a respectiva linha existir na BD).
+- `review`: existe uma partilha não apagada actualmente em `pending_review`.
+- Partilhas gerais, outras categorias, rejeições que nunca foram publicadas e cards sem participação não contam.
+- A leitura não é inferida nem sincronizada por este endpoint. Resposta privada `Cache-Control: no-store`; usa o rate limit de leitura autenticada.
+
+**200** `{ "cards": [{ "slug": "…", "published": true, "review": false }] }` · **401** · **403 account_inactive** · **429**
+
+### GET /posts/mine
+
+Autenticação obrigatória. Lista privada de publicações do próprio UUID, incluindo `published`, `pending_review`, `hidden` e `rejected`, excluindo soft-deleted. Não aceita ID de outro autor. Conta inactiva: 403. Aplica rate limit de leitura e `Cache-Control: no-store`; não usa Redis de feed público.
+
+Query: `search` (opcional, até 120 caracteres, pesquisa literal sem distinção de maiúsculas por título/conteúdo), `status` (opcional, PostStatus), `limit` (1–50, por omissão 20), `cursor` (opcional, tipo `own_posts`). Ordenação por `createdAt DESC, id DESC`, preservando precisão temporal do cursor. Mudanças de filtro iniciam nova paginação. O cursor não é autorização nem snapshot imutável.
+
+Resposta 200: `{ posts, nextCursor, total }`. Cada post segue `PostPublic` mais `moderationReason: string | null` exclusivamente neste endpoint: motivo do último registo de rejeição da moderação, apenas quando rejeitado. Não expõe identificadores de moderador nem detalhes das denúncias. `total` conta todos os posts próprios não apagados independentemente da pesquisa, estado e página (contagem no momento da consulta, sujeita a alterações concorrentes). Erros: 400, 401, 403, 429.
+
+### GET /reports/mine
+
+Autenticação obrigatória. Histórico exclusivamente do denunciante autenticado, inclusive quando a partilha já não está visível. Sem Redis público, `Cache-Control: no-store`, rate limit de leitura e conta activa obrigatória. Não aceita outro ID de denunciante.
+
+Query: `filter=all|open|closed` (por omissão `all`), `limit` 1–50 (por omissão 20), `cursor` opcional do tipo `own_reports`. Ordenação por `createdAt DESC, id DESC`, cursor com precisão temporal. `closed` inclui `resolved_kept`, `resolved_removed` e `withdrawn`.
+
+Resposta 200: `{ reports, nextCursor, open, closed }`. Cada denúncia contém apenas `id`, `postId`, `category`, `reason`, `status`, `createdAt`; não contém conteúdo da partilha, dados de outros denunciantes nem identidade do moderador. Os dois contadores são globais para a conta e independentes do filtro/página. São leituras separadas, não um snapshot imutável. A retirada continua através do contrato existente `DELETE /posts/:id/report` ou sync `post.unreport`. Erros: 400, 401, 403, 429.
 
 ### GET /posts/:id
 
@@ -211,10 +255,9 @@ O conteúdo passa pelo filtro anti-spam (ADR-013):
 - **201** com `status: "pending_review"` — sinais de spam: a partilha é criada mas não aparece no feed público até ser revista.
 - **400 `validation_error`** — corpo inválido, `Idempotency-Key` em falta, `gospelCardSlug` inexistente (`gospel_card_not_found`).
 
-Idempotência: repetir o pedido com a **mesma chave e o mesmo corpo** devolve **200** com a resposta original (não cria outra
-partilha). A mesma chave com outro corpo → **409 `idempotency_key_conflict`**. Contas com apagamento pendente → **403 `account_inactive`**.
+Idempotência (E11.C): repetir o pedido com a **mesma chave e o mesmo corpo** devolve **200** com a representação actual da mesma publicação (não cria outra partilha), mesmo depois de expirar/purgar a reserva temporária de sete dias, enquanto a associação estiver conservada. A chave tem âmbito por autor. A mesma chave com outro corpo → **409 `idempotency_key_conflict`**; publicação com soft delete → **404 `not_found`**, sem recriação. Após purga física e expiração da reserva não há garantia de deduplicação histórica. Contas com apagamento pendente → **403 `account_inactive`**. Publicações históricas sem associação recuperável conservam apenas a garantia da reserva existente.
 
-**201** `{ "post": PostPublic, "status": "published" | "pending_review" }` · **200** (repetição) · **400** · **401** · **403** · **409** · **429**
+**201** `{ "post": PostPublic, "status": "published" | "pending_review" }` · **200** (repetição; `status` pode ser qualquer `PostStatus` actual) · **400** · **401** · **403** · **404** · **409** · **429**
 
 ### DELETE /posts/:id
 
@@ -227,6 +270,10 @@ Só o autor. Apaga (soft delete); repetir é idempotente. Para quem não é o au
 Curtir e descurtir são idempotentes. Só se curtem partilhas publicadas e não apagadas (`404` caso contrário).
 
 **200** `{ "likesCount": 3, "isLiked": true }` · **401** · **403** · **404** · **429**
+
+### Estado privado da denúncia no feed (E10d.2)
+
+Nos posts apresentados a um utilizador autenticado, `viewerReportStatus` é `null` se nunca denunciou, ou `open`, `withdrawn`, `resolved_kept`, `resolved_removed`. O campo é omitido para leitores anónimos e não é guardado na cache pública. O `/sync` devolve o estado da própria denúncia quando disponível; a retirada não reabre denúncias encerradas.
 
 ### POST /posts/:id/report
 
@@ -254,14 +301,14 @@ Contrato em `packages/shared/src/sync.ts`. Ver ADR-007.
 Requer sessão. Corpo: `{ "operations": [ … ] }` (1 a 20 operações; `op_id` único no lote). Cada operação:
 `{ "op_id": uuid, "idempotency_key": "…", "type": "…", "payload": { … } }` (payloads estritos: campos a mais → `400`).
 
-| `type`          | `payload`                                       | `result` quando aplicada  |
-| --------------- | ----------------------------------------------- | ------------------------- |
-| `post.create`   | `{ category, title, content, gospelCardSlug? }` | `{ post, status }`        |
-| `post.delete`   | `{ postId }`                                    | `{ deleted: true }`       |
-| `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }` |
-| `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }` |
-| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome }`             |
-| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true }`     |
+| `type`          | `payload`                                       | `result` quando aplicada                   |
+| --------------- | ----------------------------------------------- | ------------------------------------------ |
+| `post.create`   | `{ category, title, content, gospelCardSlug? }` | `{ post, status }`                         |
+| `post.delete`   | `{ postId }`                                    | `{ deleted: true }`                        |
+| `post.like`     | `{ postId }`                                    | `{ likesCount, isLiked }`                  |
+| `post.unlike`   | `{ postId }`                                    | `{ likesCount, isLiked }`                  |
+| `post.report`   | `{ postId, category, reason? }`                 | `{ outcome, viewerReportStatus? }`         |
+| `post.unreport` | `{ postId }`                                    | `{ withdrawn: true, viewerReportStatus? }` |
 
 As operações correm **em série, pela ordem do cliente**, cada uma pelo mesmo serviço do REST (mesmas regras, mesmo
 filtro anti-spam) e pagando o **mesmo limite por operação** que o REST.
@@ -298,6 +345,10 @@ Nenhuma resposta traz identificadores de utilizadores: autores, denunciantes e m
 **Listas e cursores**: `limit` 1–50 (omissão 20) e `cursor` opaco (o `nextCursor` da resposta anterior; `null` na última
 página). Um cursor adulterado ou de outra lista → `400 validation_error`.
 
+### GET /admin/session
+
+Confirma autorização administrativa actual, sem dados de moderação. Exige JWT válido e role admin activa verificada na DB. Resposta `204 No Content`, `Cache-Control: no-store`; 401 sem sessão válida, 403 sem privilégios actuais, 429 por limite de leitura admin. Não promove nem renova privilégios.
+
 ### GET /admin/posts
 
 `?status=` (`pending_review` por omissão · `published` · `hidden` · `rejected`). `pending_review` é a fila de trabalho,
@@ -322,7 +373,7 @@ Corpo `{ "note"?: "…" }` (1–500 caracteres; campos a mais → `400`). Public
 ### POST /admin/posts/:id/reject
 
 Corpo `{ "reason": "…" }` (**obrigatório**, 10–500 caracteres). Passa o post a `rejected`, fecha as denúncias como
-`resolved_removed` e regista `rejected` com o motivo. O motivo não é mostrado ao autor nesta fase.
+`resolved_removed` e regista `rejected` com o motivo. O motivo é mostrado exclusivamente ao autor através de `/posts/mine` (E11.2).
 
 **200** `{ "post": { id, status: "rejected", publishedAt } }` · **400** · **404** · **409 `invalid_state`**
 
@@ -330,8 +381,12 @@ Duas decisões em simultâneo sobre o mesmo post: a segunda recebe `409`.
 
 ### GET /admin/reports
 
-`?status=` (`open` por omissão · `resolved_kept` · `resolved_removed` · `withdrawn`), das mais recentes.
+`?status=` (`open` por omissão · `resolved_kept` · `resolved_removed` · `withdrawn` · `all`), `?postId=` opcional, das denúncias mais recentes.
 **200** `{ "reports": [ { id, postId, postTitle | null, reporter, category, severity, reason, status, createdAt, resolvedAt } ], "nextCursor" }`
+
+### GET /admin/reports/groups
+
+Mesma autorização e rate limit de leitura. `status` aceita os cinco valores acima (omissão `open`); `limit` 1–50, por omissão 20; `cursor` próprio da lista agrupada. Ordenação por data de criação da publicação e UUID, descendente. Uma linha por publicação com pelo menos uma denúncia correspondente ao filtro. Inclui publicações apagadas logicamente, assinaladas por `postDeleted` (sem acesso ao detalhe), enquanto existirem as denúncias. **200** `{ groups: [{ postId, postTitle, postStatus, postDeleted, author, createdAt, total, matching, open, openByCategory }], nextCursor }`. `total` inclui todos os estados, `matching` corresponde ao filtro, `open` e `openByCategory` incluem todas as abertas independentemente do filtro. Não representam elegibilidade para escalonamento. Respostas `no-store`. Cursor de outra lista é recusado; mudar filtros inicia nova paginação no cliente. Não constitui snapshot entre páginas.
 
 ### GET /admin/moderation-log
 
@@ -348,3 +403,16 @@ pnpm --filter @comunidade/api admin:demote  <username>
 ```
 
 Saída: `0` sucesso (incluindo «nada a fazer»), `1` erro de uso ou de ambiente, `2` utilizador inexistente ou em apagamento, `3` recusado (último admin).
+
+### E12.A.3b — Pedido de apagamento
+
+`POST /users/me/deletion` aceita o contrato antigo ou
+`{ code, postsMode, confirmation: "QUERO APAGAR A MINHA CONTA" }`.
+O método por palavra-passe também aceita a frase. Não enviar ambos os
+métodos. Credencial incorrecta no contrato novo: 403 `invalid_credentials`
+(no contrato legado: 401). `409 account_changed` quando a autorização
+deixa de ser actual; `409 last_admin` protege o último administrador.
+Ambos os métodos partilham os limites de tentativas. A resposta 200
+contém `purgeAt`, não confirma purga física. JWT anteriores ao pedido
+não autorizam uma conta reactivada. Uma resposta perdida não deve provocar
+repetição automática; iniciar sessão dentro do prazo cancela o pedido.

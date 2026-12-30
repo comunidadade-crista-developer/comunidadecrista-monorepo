@@ -26,10 +26,18 @@ import { requireAuth } from "../auth/middleware.js";
 import type { PasswordService } from "../auth/password.js";
 import type { RateLimiters } from "../auth/rate-limit.js";
 import { generateRefreshToken, hashRefreshToken } from "../auth/refresh.js";
-import type { RecoveryService } from "../auth/recovery.js";
+import {
+  recoveryGeneration,
+  recoveryLookup,
+  type RecoveryService,
+} from "../auth/recovery.js";
 import type { Database } from "../db/client.js";
+import type { FeedCache } from "../cache/feed-cache.js";
 import type { Env } from "../env.js";
-import { accountDeletionRepo } from "../repositories/account-deletion.js";
+import {
+  accountDeletionRepo,
+  withinDeletionGrace,
+} from "../repositories/account-deletion.js";
 import { recoveryRepo } from "../repositories/recovery.js";
 import { refreshTokensRepo, usersRepo } from "../repositories/users.js";
 
@@ -40,6 +48,7 @@ export interface AuthRoutesOptions {
   recovery: RecoveryService;
   jwt: JwtService;
   limiters: RateLimiters;
+  feedCache: FeedCache;
 }
 
 const RECOVERY_WARNING =
@@ -50,7 +59,7 @@ export async function authRoutes(
   opts: AuthRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const { env, db, password, recovery, jwt, limiters } = opts;
+  const { env, db, password, recovery, jwt, limiters, feedCache } = opts;
   const users = usersRepo(db);
   const tokens = refreshTokensRepo(db);
   const resets = recoveryRepo(db);
@@ -92,6 +101,10 @@ export async function authRoutes(
           username: body.username,
           passwordHash,
           recoveryCodeHash,
+          recoveryLookup: recoveryLookup(
+            code.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
           securityQ1Hash: q1,
           securityQ2Hash: q2,
           securityQ3Hash: q3,
@@ -108,16 +121,23 @@ export async function authRoutes(
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      await tokens.create({
-        userId: user.id,
-        tokenHash: hashRefreshToken(refreshToken),
-        familyId,
-        expiresAt: new Date(Date.now() + refreshTtlMs),
-      });
+      const issued = await tokens.createForLogin(
+        {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          familyId,
+          expiresAt: new Date(Date.now() + refreshTtlMs),
+        },
+        user.passwordHash,
+        false,
+        user.accessEpoch,
+      );
+      if (!issued) return reply.code(409).send({ error: "account_changed" });
 
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
       });
 
       const response: RegisterResponse = {
@@ -159,19 +179,23 @@ export async function authRoutes(
             body.password,
           );
 
-      if (!user || (!currentOk && !pendingOk)) {
+      if (
+        !user ||
+        (!currentOk && !pendingOk) ||
+        !withinDeletionGrace(
+          user.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        )
+      ) {
         return reply.code(401).send({ error: "invalid_credentials" });
       }
 
-      let pendingRecoveryCancelled = false;
       let newRecoveryCode: string | null = null;
-
-      if (currentOk) {
-        // Quem sabe a palavra-passe actual não precisa de recuperar a conta: se havia um
-        // pedido pendente, não foi o dono — cancela-se e avisa-se.
-        if (pending)
-          pendingRecoveryCancelled = await resets.cancelPending(user.id);
-      } else {
+      // Aplicar um pedido pendente muda a época de acesso: revalidar contra a nova.
+      let expectedAccessEpoch = user.accessEpoch;
+      // O cancelamento de recuperação por quem conhece a password actual é feito
+      // atomicamente com a emissão da sessão, depois de revalidar o hash.
+      if (!currentOk) {
         if (!pending || pending.effectiveAt > new Date()) {
           return reply.code(401).send({
             error: "recovery_pending",
@@ -181,39 +205,65 @@ export async function authRoutes(
         const code = recovery.generate();
         const applied = await resets.applyPendingIfDue({
           userId: user.id,
+          expectedPasswordHash: pending.passwordHash,
+          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
           recoveryCodeHash: await recovery.hashCode(code.canonical),
+          recoveryLookup: recoveryLookup(
+            code.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
         });
         if (!applied) {
           return reply.code(401).send({ error: "invalid_credentials" });
         }
+        expectedAccessEpoch = applied.accessEpoch;
         newRecoveryCode = code.formatted;
       }
 
-      // Conta em apagamento: a palavra-passe está validada, por isso este login reactiva-a.
+      const verifiedHash = currentOk
+        ? user.passwordHash
+        : pending?.passwordHash;
+      if (!verifiedHash)
+        return reply.code(401).send({ error: "invalid_credentials" });
+      // Revalidar a credencial e o prazo depois do lock, não só antes de restaurar.
       let accountRestored = false;
       if (user.deletionRequestedAt) {
-        const restored = await deletion.restore(user.id);
+        const restored = await deletion.restore(user.id, {
+          passwordHash: verifiedHash,
+          accessEpoch: expectedAccessEpoch,
+          graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+        });
         if (restored === "gone") {
           return reply.code(401).send({ error: "invalid_credentials" });
         }
         accountRestored = restored === "restored";
+        if (accountRestored) await feedCache.invalidate();
       }
 
       await limiters.loginSucceeded(request.clientIp, body.username);
 
       const familyId = uuidv7();
       const refreshToken = generateRefreshToken();
-      await tokens.create({
-        userId: user.id,
-        tokenHash: hashRefreshToken(refreshToken),
-        familyId,
-        expiresAt: new Date(Date.now() + refreshTtlMs),
-      });
+      const issued = await tokens.createForLogin(
+        {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          familyId,
+          expiresAt: new Date(Date.now() + refreshTtlMs),
+        },
+        verifiedHash,
+        currentOk,
+        expectedAccessEpoch,
+      );
+      if (!issued)
+        return reply.code(401).send({ error: "invalid_credentials" });
+      const { pendingRecoveryCancelled } = issued;
       await users.touchLastLogin(user.id);
 
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(issued.accessEpoch ? { accessEpoch: issued.accessEpoch } : {}),
       });
 
       const response: LoginResponse = {
@@ -276,6 +326,7 @@ export async function authRoutes(
       const accessToken = await jwt.signAccessToken({
         sub: user.id,
         role: user.role,
+        ...(result.accessEpoch ? { accessEpoch: result.accessEpoch } : {}),
       });
 
       const response: RefreshResponse = {
@@ -291,15 +342,12 @@ export async function authRoutes(
     { schema: { body: LogoutRequest } },
     async (request, reply) => {
       const hash = hashRefreshToken(request.body.refreshToken);
-      const record = await tokens.findActiveByHash(hash);
-      // Termina a sessão inteira (a família): inclui os tokens irmãos que a tolerância possa ter
-      // criado, para um logout num separador não deixar outro token vivo.
-      if (record) await tokens.revokeFamily(record.familyId);
+      await tokens.logoutByHash(hash);
       return reply.code(200).send({ ok: true });
     },
   );
 
-  const authPre = requireAuth(jwt);
+  const authPre = requireAuth(jwt, db);
 
   f.get(
     "/auth/me",
@@ -329,9 +377,16 @@ export async function authRoutes(
     { schema: { body: RecoverVerifyRequest } },
     async (request, reply) => {
       const body = request.body;
+      const lookupOnly = body.mode === "code" && body.username === undefined;
+      const lookup =
+        body.mode === "code"
+          ? recoveryLookup(body.code, env.RECOVERY_LOOKUP_SECRET)
+          : null;
+      // Balde por código derivado, nunca pelo código em claro. O limite IP é partilhado.
+      const rateKey = body.username ?? `:lookup:${lookup ?? "invalid"}`;
       const rl = await limiters.checkRecover(
         request.clientIp,
-        body.username,
+        rateKey,
         body.mode,
       );
       if (!rl.allowed) {
@@ -341,7 +396,12 @@ export async function authRoutes(
           .send({ error: "rate_limited" });
       }
 
-      const user = await users.findByUsername(body.username);
+      const user =
+        body.username !== undefined
+          ? await users.findByUsername(body.username)
+          : lookup
+            ? await users.findByRecoveryLookup(lookup)
+            : null;
       const sentinel = await password.getSentinelHash();
 
       let ok: boolean;
@@ -362,20 +422,65 @@ export async function authRoutes(
         ok = a && b && c;
       }
 
-      if (!user || !ok) {
+      if (!user || !ok || (body.mode === "code" && !user.recoveryCodeHash)) {
         return reply.code(401).send({ error: "invalid_recovery" });
       }
 
-      await limiters.recoverSucceeded(
-        request.clientIp,
-        body.username,
-        body.mode,
-      );
+      // Revalidar após Argon2: a conta pode ter mudado entretanto.
+      let current = await users.findById(user.id);
+      if (
+        !current ||
+        !withinDeletionGrace(
+          current.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        ) ||
+        recoveryGeneration(current) !== recoveryGeneration(user) ||
+        (lookupOnly &&
+          (current.recoveryLookup !== lookup || current.recoveryLookupBlocked))
+      ) {
+        return reply.code(401).send({ error: "invalid_recovery" });
+      }
+      if (!lookupOnly) {
+        if (
+          lookup &&
+          !current.recoveryLookupBlocked &&
+          current.recoveryLookup !== lookup
+        ) {
+          try {
+            await users.indexRecoveryCode(current, lookup);
+          } catch (err) {
+            // Não escolher arbitrariamente uma das contas em caso de colisão conhecida.
+            if (!isUniqueViolation(err)) throw err;
+            await users.blockRecoveryLookupCollision(current, lookup);
+            const blocked = await users.findById(user.id);
+            if (
+              !blocked ||
+              !withinDeletionGrace(
+                blocked.deletionRequestedAt,
+                env.ACCOUNT_DELETION_GRACE_DAYS,
+              ) ||
+              blocked.accessEpoch !== user.accessEpoch ||
+              blocked.passwordHash !== user.passwordHash ||
+              blocked.recoveryCodeHash !== user.recoveryCodeHash ||
+              !blocked.recoveryLookupBlocked
+            ) {
+              return reply.code(401).send({ error: "invalid_recovery" });
+            }
+            current = blocked;
+          }
+        }
+        await limiters.recoverSucceeded(request.clientIp, rateKey, body.mode);
+      }
 
-      const recoverySession = await jwt.signRecoverySession(user.id, body.mode);
+      const recoverySession = await jwt.signRecoverySession(
+        current.id,
+        body.mode,
+        recoveryGeneration(current),
+      );
       const response: RecoverVerifyResponse = {
         recoverySession,
         expiresIn: 5 * 60,
+        ...(lookupOnly ? { username: current.username } : {}),
       };
       return reply.code(200).send(response);
     },
@@ -393,7 +498,15 @@ export async function authRoutes(
       }
 
       const user = await users.findById(session.sub);
-      if (!user)
+      if (
+        !user ||
+        !session.generation ||
+        !withinDeletionGrace(
+          user.deletionRequestedAt,
+          env.ACCOUNT_DELETION_GRACE_DAYS,
+        ) ||
+        recoveryGeneration(user) !== session.generation
+      )
         return reply.code(401).send({ error: "invalid_recovery_session" });
 
       if (containsUsername(request.body.newPassword, user.username)) {
@@ -406,7 +519,12 @@ export async function authRoutes(
       const newPasswordHash = await password.hashPassword(
         request.body.newPassword,
       );
-      const consumed = { jti: session.jti, expiresAt: session.expiresAt };
+      const consumed = {
+        jti: session.jti,
+        expiresAt: session.expiresAt,
+        generation: session.generation,
+        graceDays: env.ACCOUNT_DELETION_GRACE_DAYS,
+      };
 
       if (session.method === "code") {
         const newCode = recovery.generate();
@@ -415,6 +533,10 @@ export async function authRoutes(
           userId: user.id,
           passwordHash: newPasswordHash,
           recoveryCodeHash: await recovery.hashCode(newCode.canonical),
+          recoveryLookup: recoveryLookup(
+            newCode.canonical,
+            env.RECOVERY_LOOKUP_SECRET,
+          ),
         });
         if (outcome === "replayed") {
           return reply.code(401).send({ error: "invalid_recovery_session" });

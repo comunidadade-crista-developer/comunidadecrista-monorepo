@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createJwtService } from "../../src/auth/jwt.js";
-import { requireAdmin, requireAuth } from "../../src/auth/middleware.js";
+import {
+  activeAccount,
+  requireAdmin,
+  requireAuth,
+} from "../../src/auth/middleware.js";
 import { loadEnv } from "../../src/env.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import { makeUser, makeUserWithPassword } from "../helpers/factories.js";
@@ -23,16 +27,24 @@ describe("middleware requireAuth + requireAdmin", () => {
     app = Fastify();
     app.get(
       "/protected",
-      { preHandler: requireAuth(jwt) },
+      { preHandler: requireAuth(jwt, db) },
       async (req: FastifyRequest) => ({
         userId: req.user!.id,
       }),
     );
     app.get(
       "/admin",
-      { preHandler: [requireAuth(jwt), requireAdmin(db)] },
+      { preHandler: [requireAuth(jwt, db), requireAdmin(db)] },
       async () => ({
         ok: true,
+      }),
+    );
+    app.get(
+      "/account-role",
+      { preHandler: requireAuth(jwt, db) },
+      async (req: FastifyRequest) => ({
+        fromRequest: req.account?.role ?? null,
+        active: (await activeAccount(req, db))?.role ?? null,
       }),
     );
     await app.ready();
@@ -60,6 +72,21 @@ describe("middleware requireAuth + requireAdmin", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).userId).toBe(user.id);
+  });
+
+  it("activeAccount reutiliza o estado lido pela autenticação (papel vem da DB, não do JWT)", async () => {
+    const user = await makeUser({ role: "user" });
+    const token = await jwt.signAccessToken({ sub: user.id, role: "admin" });
+    const res = await app.inject({
+      method: "GET",
+      url: "/account-role",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      fromRequest: "user",
+      active: "user",
+    });
   });
 
   it("requireAdmin: user comum → 403", async () => {

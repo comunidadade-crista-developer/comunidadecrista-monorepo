@@ -1,6 +1,8 @@
 import { PostPublic } from "@comunidade/shared";
 import type { PostCategory } from "@comunidade/shared";
 import type { Redis } from "ioredis";
+import { eq, inArray } from "drizzle-orm";
+import { posts, users } from "../db/schema.js";
 import { z } from "zod";
 import type { Executor } from "../db/client.js";
 import { postsRepo } from "../repositories/posts.js";
@@ -47,7 +49,7 @@ export interface FeedCacheDeps {
 
 const CachedPage = z
   .object({
-    posts: z.array(PostPublic),
+    posts: z.array(PostPublic.omit({ creationKey: true })),
     authorIds: z.array(z.uuid().nullable()),
     nextCursor: z.string().nullable(),
   })
@@ -119,10 +121,52 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
   async function writePage(key: string, page: FeedPage): Promise<void> {
     if (!redis) return;
     try {
-      await redis.set(key, JSON.stringify(page), "EX", ttl);
+      await redis.set(key, JSON.stringify(CachedPage.parse(page)), "EX", ttl);
     } catch (err) {
       logger.warn(errorInfo(err), "feed-cache: write failed");
     }
+  }
+
+  // Redis não é autoridade sobre a visibilidade. Se uma invalidação falhar,
+  // uma página anterior pode reaparecer quando o Redis recuperar. Consulta
+  // apenas metadados por PK, num lote, sem ler hashes ou o conteúdo dos posts.
+  async function stillPublic(page: FeedPage): Promise<boolean> {
+    if (!page.posts.length) return true;
+    const rows = await db
+      .select({
+        id: posts.id,
+        status: posts.status,
+        deletedAt: posts.deletedAt,
+        authorId: posts.authorId,
+        authorHidden: posts.authorHidden,
+        username: users.username,
+        authorDeleted: users.deletedAt,
+        authorPending: users.deletionRequestedAt,
+      })
+      .from(posts)
+      .leftJoin(users, eq(users.id, posts.authorId))
+      .where(
+        inArray(
+          posts.id,
+          page.posts.map((post) => post.id),
+        ),
+      );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return page.posts.every((post, i) => {
+      const row = byId.get(post.id);
+      if (
+        !row ||
+        row.deletedAt ||
+        row.status !== "published" ||
+        row.authorId !== page.authorIds[i]
+      )
+        return false;
+      const username =
+        row.authorHidden || row.authorDeleted || row.authorPending
+          ? null
+          : row.username;
+      return (post.author?.username ?? null) === username;
+    });
   }
 
   return {
@@ -142,7 +186,8 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
         `${opts.category ?? "all"}:${opts.gospelCardId ?? "all"}:${opts.limit}`;
 
       const cached = await readPage(key);
-      if (cached) return { ...cached, cacheHit: true };
+      if (cached && (await stillPublic(cached)))
+        return { ...cached, cacheHit: true };
 
       // Anti-stampede: pedidos concorrentes à mesma chave fazem uma só carga.
       let running = inflight.get(key);
@@ -157,7 +202,14 @@ export function createFeedCache(deps: FeedCacheDeps): FeedCache {
         inflight.set(key, promise);
         running = promise;
       }
-      return { ...(await running), cacheHit: false };
+      const page = await running;
+      // Também proteger quem se juntou a uma carga que começou antes do apagamento.
+      if (!(await stillPublic(page))) {
+        const current = await loadFromDb(opts);
+        await writePage(key, current);
+        return { ...current, cacheHit: false };
+      }
+      return { ...page, cacheHit: false };
     },
 
     async invalidate() {

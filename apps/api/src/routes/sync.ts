@@ -115,7 +115,7 @@ export async function syncRoutes(
   { env, db, jwt, limiters, feedCache, cardsCache }: SyncRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const authPre = requireAuth(jwt);
+  const authPre = requireAuth(jwt, db);
   const deps = { db };
 
   function checkOpLimit(
@@ -180,17 +180,31 @@ export async function syncRoutes(
           op.payload.reason,
         );
         if (!r.ok) return fromFailure(op.op_id, r);
+        const report = await reportsRepo(db).findByPostAndReporter(
+          op.payload.postId,
+          userId,
+        );
         return done(
           op.op_id,
           !r.data.changed,
-          { outcome: r.data.outcome },
+          {
+            outcome: r.data.outcome,
+            ...(report ? { viewerReportStatus: report.status } : {}),
+          },
           r.data.escalated,
         );
       }
       case "post.unreport": {
         const r = await unreportPostService(deps, userId, op.payload.postId);
         if (!r.ok) return fromFailure(op.op_id, r);
-        return done(op.op_id, !r.data.changed, { withdrawn: true });
+        const report = await reportsRepo(db).findByPostAndReporter(
+          op.payload.postId,
+          userId,
+        );
+        return done(op.op_id, !r.data.changed, {
+          withdrawn: true,
+          ...(report ? { viewerReportStatus: report.status } : {}),
+        });
       }
     }
   }
@@ -204,6 +218,8 @@ export async function syncRoutes(
     if (earlierType !== undefined && earlierType !== op.type) return true;
     keysInBatch.set(op.idempotency_key, earlierType ?? op.type);
     if (op.type === "post.create") return false; // o serviço trata deste caso
+    if (await postsRepo(db).findByCreationKey(userId, op.idempotency_key))
+      return true;
     const stored = await idempotencyKeysRepo(db).get(
       userId,
       op.idempotency_key,

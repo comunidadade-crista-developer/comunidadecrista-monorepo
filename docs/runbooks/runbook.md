@@ -25,7 +25,7 @@ pnpm --filter @comunidade/api db:seed
 2. Runtime: Node 24, fixado com `NODE_VERSION=24.22.3` (ver [servico-render](servico-render.md)).
 3. Build command: `pnpm install --frozen-lockfile && pnpm --filter @comunidade/api build`
 4. Start command: `node apps/api/dist/index.js`
-5. Env vars obrigatórias: `NODE_ENV=production`, `APP_VERSION`, `LOG_LEVEL=info`, `CORS_ORIGIN`, `DATABASE_URL`, `REDIS_URL`, `JWT_PRIVATE_JWK`, `JWT_PUBLIC_JWK`, `IP_HASH_SECRET`; com Cloudflare, também `EDGE_MODE=cloudflare` e `CF_ORIGIN_SECRET` (ver "IP do cliente, proxy e Cloudflare").
+5. Env vars obrigatórias: `NODE_ENV=production`, `APP_VERSION`, `LOG_LEVEL=info`, `CORS_ORIGIN`, `DATABASE_URL`, `REDIS_URL`, `JWT_PRIVATE_JWK`, `JWT_PUBLIC_JWK`, `IP_HASH_SECRET`, `RECOVERY_LOOKUP_SECRET`; com Cloudflare, também `EDGE_MODE=cloudflare` e `CF_ORIGIN_SECRET` (ver "IP do cliente, proxy e Cloudflare").
    Opcionais: `JWT_PUBLIC_JWK_PREVIOUS` (só durante uma rotação), `ACCOUNT_DELETION_GRACE_DAYS` (30), `MAINTENANCE_INTERVAL_MINUTES` (60), `DB_POOL_MAX` e `DB_QUERY_TIMEOUT_MS`.
    Partilhas e `/sync` (E4): `POSTS_DELETED_RETENTION_DAYS` (30; dias até purgar as partilhas apagadas pelo autor), `FEED_CACHE_TTL_S` (30), `SYNC_BATCH_TIMEOUT_MS` (8000; manter abaixo do timeout do proxy), `OUTBOX_WORKER_INTERVAL_MS` (5000), `OUTBOX_WORKER_BATCH_SIZE` (50), `REFRESH_REUSE_GRACE_S` (10; tolerância ao reenvio do refresh token, 0 desliga) e os limites `RATE_LIMIT_FEED_*`, `RATE_LIMIT_POSTS_CREATE_*`, `RATE_LIMIT_POSTS_DELETE_*`, `RATE_LIMIT_LIKES_*`, `RATE_LIMIT_REPORTS_*`, `RATE_LIMIT_SYNC_*`, `RATE_LIMIT_ADMIN_READ_*` e `RATE_LIMIT_ADMIN_WRITE_*` (valores por omissão em `.env.example`).
    Neon: definir os timeouts ao nível do role (`ALTER ROLE <role> SET statement_timeout='10s'; ALTER ROLE <role> SET idle_in_transaction_session_timeout='15s';`), não por parâmetros de ligação (o pooler não os aceita).
@@ -128,7 +128,7 @@ pnpm --filter @comunidade/api admin:demote  <username>
 
 - **API fora**: verificar dashboard Render; ver logs; confirmar Neon e Upstash operacionais.
 - **Cold start prolongado**: verificar cron-job.org; confirmar que `/health` responde em < 1s quando acordado.
-- **Feed desactualizado**: a 1.ª página vem de uma cache de `FEED_CACHE_TTL_S` segundos; publicar, apagar e escalar invalidam logo, os likes não. Se uma publicação não aparece, confirmar o Redis (a invalidação é um `INCR` de `cc:v1:feed:version`; se falhar, só se resolve ao fim do TTL). Para forçar: `INCR cc:v1:feed:version` no Redis.
+- **Feed desactualizado**: a 1.ª página vem de uma cache de `FEED_CACHE_TTL_S` segundos; publicar, apagar e escalar invalidam logo, os likes não. O contador e o Amém do espectador no feed autenticado são lidos juntos da BD; a ordenação em cache pode atrasar-se até ao TTL. Se uma publicação não aparece, confirmar o Redis (a invalidação é um `INCR` de `cc:v1:feed:version`; se falhar, só se resolve ao fim do TTL). Para forçar: `INCR cc:v1:feed:version` no Redis.
 - **Tabela `outbox` a crescer**: o worker corre no processo da API. Sem consumidores, os eventos passam a `done` e são purgados pela manutenção. Eventos em `failed` indicam um _handler_ a falhar; ver logs `outbox: handler failed` (só tipo e nome do erro).
 - **`/sync` devolve muitos `deferred`**: limite por operação (`rate_limited`, com `retryAfter`) ou prazo do lote; o cliente repete sozinho. Confirmar `SYNC_BATCH_TIMEOUT_MS` e a latência da base de dados.
 - **Fila de moderação parada**: `GET /admin/posts` mostra os `pending_review` do mais antigo. Um post que não se consegue aprovar com `409 invalid_state` já foi decidido ou está `hidden` (conta em apagamento). `429` no painel: limites `RATE_LIMIT_ADMIN_*`.
@@ -151,7 +151,7 @@ nunca `request.ip` nem `X-Forwarded-For`.
 | Produção com Cloudflare à frente (recomendado) | `EDGE_MODE=cloudflare`, `CF_ORIGIN_SECRET`, `IP_HASH_SECRET`; `TRUST_PROXY` desligado |
 | Outro proxy (VPS, Fly) sem Cloudflare          | `EDGE_MODE=none`, `TRUST_PROXY=true`, `TRUST_PROXY_HOPS=<n>`                          |
 
-Em produção a API **recusa arrancar** sem `DATABASE_URL`, `REDIS_URL`, `IP_HASH_SECRET`,
+Em produção a API **recusa arrancar** sem `DATABASE_URL`, `REDIS_URL`, `IP_HASH_SECRET`, `RECOVERY_LOOKUP_SECRET`,
 `JWT_PRIVATE_JWK` e `JWT_PUBLIC_JWK`, e com `ARGON2_MEMORY_KB` < 19456 ou `ARGON2_TIME_COST` < 2.
 Com `EDGE_MODE=none` e `TRUST_PROXY=false` em produção, a API avisa no arranque: atrás de um proxy
 todos os clientes partilhariam o IP do proxy e os limites por IP bloqueariam toda a gente.

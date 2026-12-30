@@ -4,7 +4,12 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { users } from "../../src/db/schema.js";
 import { loadEnv } from "../../src/env.js";
+import { cardsRepo } from "../../src/repositories/cards.js";
 import { postsRepo } from "../../src/repositories/posts.js";
+import {
+  moderationLogRepo,
+  reportsRepo,
+} from "../../src/repositories/reports.js";
 import { buildServer } from "../../src/server.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import {
@@ -71,7 +76,482 @@ beforeEach(async () => {
   }
 });
 
+async function studyCard(slug: string, orderIndex: number) {
+  return cardsRepo(await getTestDb()).create({
+    slug,
+    orderIndex,
+    title: slug,
+    gospelReference: "Mateus 5",
+    summary: "Resumo.",
+    otReferences: [],
+    ntReferences: [],
+  });
+}
+
+describe("PATCH /users/me/username", () => {
+  it("actualiza o perfil, o feed em cache e o login sem mudar o ID", async () => {
+    const { user, plainPassword } = await makeUserWithPassword({
+      username: "nome-antigo",
+    });
+    const login = await request(app.server)
+      .post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
+    expect(login.status).toBe(200);
+    const token = login.body.accessToken as string;
+    const post = await makePost(user.id);
+    const before = await request(app.server).get("/posts");
+    expect(
+      before.body.posts.find((p: { id: string }) => p.id === post.id)?.author
+        .username,
+    ).toBe(user.username);
+    const updated = await request(app.server)
+      .patch("/users/me/username")
+      .set(bearer(token))
+      .send({ username: "nome-renovado", password: plainPassword });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toEqual({
+      user: { id: user.id, username: "nome-renovado", role: user.role },
+    });
+    expect(updated.headers["cache-control"]).toBe("no-store");
+    const me = await request(app.server).get("/auth/me").set(bearer(token));
+    expect(me.body.user.username).toBe("nome-renovado");
+    const after = await request(app.server).get("/posts");
+    expect(
+      after.body.posts.find((p: { id: string }) => p.id === post.id)?.author
+        .username,
+    ).toBe("nome-renovado");
+    const oldLogin = await request(app.server)
+      .post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await request(app.server)
+      .post("/auth/login")
+      .send({ username: "nome-renovado", password: plainPassword });
+    expect(newLogin.status).toBe(200);
+    expect(newLogin.body.user.id).toBe(user.id);
+  });
+
+  it("recusa sem sessão, com palavra-passe errada, nome inválido ou ocupado", async () => {
+    const { user, plainPassword } = await makeUserWithPassword({
+      username: "nome-original",
+    });
+    await makeUserWithPassword({ username: "nome-ocupado" });
+    const login = await request(app.server)
+      .post("/auth/login")
+      .send({ username: user.username, password: plainPassword });
+    expect(login.status).toBe(200);
+    const token = login.body.accessToken as string;
+    const change = (username: string, password = plainPassword) =>
+      request(app.server)
+        .patch("/users/me/username")
+        .set(bearer(token))
+        .send({ username, password });
+    expect(
+      (
+        await request(app.server)
+          .patch("/users/me/username")
+          .send({ username: "novo-nome", password: plainPassword })
+      ).status,
+    ).toBe(401);
+    const wrong = await change("novo-nome", "incorrecta");
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.error).toBe("invalid_credentials");
+    expect((await change("a b")).status).toBe(400);
+    const taken = await change("NOME-OCUPADO");
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toBe("username_taken");
+    const me = await request(app.server).get("/auth/me").set(bearer(token));
+    expect(me.body.user.username).toBe(user.username);
+  });
+});
+
+describe("GET /reports/mine", () => {
+  it("lista apenas denúncias próprias sem conteúdo privado e mantém os estados após resolução ou retirada", async () => {
+    const author = await account();
+    const a = await account();
+    const b = await account();
+    const moderator = await account("admin");
+    const first = await makePost(author.user.id, {
+      title: "Título reservado para teste",
+    });
+    const second = await makePost(author.user.id);
+    const third = await makePost(author.user.id);
+    const fourth = await makePost(author.user.id);
+    const file = (token: string, postId: string, reason: string) =>
+      request(app.server)
+        .post(`/posts/${postId}/report`)
+        .set(bearer(token))
+        .send({ category: "other", reason });
+    expect((await file(a.token, first.id, "Motivo privado A")).status).toBe(
+      200,
+    );
+    expect((await file(b.token, first.id, "Motivo privado B")).status).toBe(
+      200,
+    );
+    expect((await file(a.token, second.id, "Motivo retirado")).status).toBe(
+      200,
+    );
+    expect((await file(a.token, third.id, "Motivo mantido")).status).toBe(200);
+    expect((await file(a.token, fourth.id, "Motivo removido")).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await request(app.server)
+          .delete(`/posts/${second.id}/report`)
+          .set(bearer(a.token))
+      ).status,
+    ).toBe(200);
+    await reportsRepo(await getTestDb()).resolveAllForPost(
+      third.id,
+      "resolved_kept",
+      moderator.user.id,
+    );
+    await reportsRepo(await getTestDb()).resolveAllForPost(
+      fourth.id,
+      "resolved_removed",
+      moderator.user.id,
+    );
+    await postsRepo(await getTestDb()).softDelete(first.id, author.user.id);
+    expect((await request(app.server).get("/reports/mine")).status).toBe(401);
+    const own = await request(app.server)
+      .get("/reports/mine")
+      .set(bearer(a.token));
+    expect(own.status).toBe(200);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.body).toMatchObject({ open: 1, closed: 3 });
+    expect(own.body.reports).toHaveLength(4);
+    expect(own.body.reports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          postId: first.id,
+          status: "open",
+          reason: "Motivo privado A",
+        }),
+        expect.objectContaining({ postId: second.id, status: "withdrawn" }),
+        expect.objectContaining({ postId: third.id, status: "resolved_kept" }),
+        expect.objectContaining({
+          postId: fourth.id,
+          status: "resolved_removed",
+        }),
+      ]),
+    );
+    for (const report of own.body.reports) {
+      expect(Object.keys(report).sort()).toEqual([
+        "category",
+        "createdAt",
+        "id",
+        "postId",
+        "reason",
+        "status",
+      ]);
+    }
+    expect(JSON.stringify(own.body)).not.toContain("Motivo privado B");
+    expect(JSON.stringify(own.body)).not.toContain(
+      "Título reservado para teste",
+    );
+    const other = await request(app.server)
+      .get("/reports/mine")
+      .set(bearer(b.token));
+    expect(other.body.reports).toEqual([
+      expect.objectContaining({ reason: "Motivo privado B" }),
+    ]);
+    expect(
+      (await request(app.server).get("/reports/mine").set(bearer(author.token)))
+        .body.reports,
+    ).toEqual([]);
+    const closed = await request(app.server)
+      .get("/reports/mine?filter=closed")
+      .set(bearer(a.token));
+    expect(closed.body.reports).toHaveLength(3);
+    expect(
+      closed.body.reports.every((r: { status: string }) => r.status !== "open"),
+    ).toBe(true);
+    const open = await request(app.server)
+      .get("/reports/mine?filter=open")
+      .set(bearer(a.token));
+    expect(open.body.reports).toEqual([
+      expect.objectContaining({ postId: first.id }),
+    ]);
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 4; i++) {
+      const page: request.Response = await request(app.server)
+        .get("/reports/mine")
+        .query({ limit: 1, ...(cursor ? { cursor } : {}) })
+        .set(bearer(a.token));
+      expect(page.status).toBe(200);
+      expect(page.body.reports).toHaveLength(1);
+      ids.push(page.body.reports[0].id);
+      cursor = page.body.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(new Set(ids).size).toBe(4);
+    expect(
+      (
+        await request(app.server)
+          .get("/reports/mine?cursor=bad")
+          .set(bearer(a.token))
+      ).status,
+    ).toBe(400);
+  });
+});
+
+describe("GET /posts/mine", () => {
+  it("lista apenas posts próprios incluindo estados privados, exclui apagados e revela o motivo só ao autor", async () => {
+    const a = await account();
+    const b = await account();
+    const moderator = await account("admin");
+    const published = await makePost(a.user.id, { title: "Publicado" });
+    const review = await makePost(a.user.id, { status: "pending_review" });
+    const rejected = await makePost(a.user.id, { status: "pending_review" });
+    const hidden = await makePost(a.user.id, { status: "hidden" });
+    const deleted = await makePost(a.user.id);
+    await postsRepo(await getTestDb()).softDelete(deleted.id, a.user.id);
+    const other = await makePost(b.user.id, { status: "pending_review" });
+    const reason = "Motivo de moderação reservado ao autor.";
+    const otherReason = "Outro motivo, reservado à segunda conta.";
+    expect(
+      (
+        await request(app.server)
+          .post(`/admin/posts/${rejected.id}/reject`)
+          .set(bearer(moderator.token))
+          .send({ reason })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await request(app.server)
+          .post(`/admin/posts/${other.id}/reject`)
+          .set(bearer(moderator.token))
+          .send({ reason: otherReason })
+      ).status,
+    ).toBe(200);
+    const log = moderationLogRepo(await getTestDb());
+    expect(await log.listByPost(rejected.id)).toEqual([
+      expect.objectContaining({
+        postId: rejected.id,
+        action: "rejected",
+        reason,
+      }),
+    ]);
+    expect(await log.listByPost(other.id)).toEqual([
+      expect.objectContaining({
+        postId: other.id,
+        action: "rejected",
+        reason: otherReason,
+      }),
+    ]);
+    expect((await request(app.server).get("/posts/mine")).status).toBe(401);
+    const own = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(a.token));
+    expect(own.status).toBe(200);
+    expect(
+      own.headers["cache-control"]
+        ?.split(",")
+        .map((directive: string) => directive.trim().toLowerCase()),
+    ).toContain("no-store");
+    expect(own.body.total).toBe(4);
+    expect(own.body.posts.map((p: { id: string }) => p.id).sort()).toEqual(
+      [published.id, review.id, rejected.id, hidden.id].sort(),
+    );
+    expect(
+      own.body.posts.find((p: { id: string }) => p.id === rejected.id),
+    ).toMatchObject({
+      isMine: true,
+      status: "rejected",
+      moderationReason: reason,
+    });
+    expect(
+      own.body.posts.find((p: { id: string }) => p.id === published.id)
+        .moderationReason,
+    ).toBeNull();
+    const otherPage = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(b.token));
+    expect(otherPage.body.total).toBe(1);
+    expect(otherPage.body.posts[0]).toMatchObject({
+      id: other.id,
+      status: "rejected",
+      moderationReason: otherReason,
+    });
+    expect(JSON.stringify(otherPage.body)).not.toContain(reason);
+    const publicFeed = await request(app.server).get("/posts");
+    expect(
+      publicFeed.body.posts.every((p: object) => !("moderationReason" in p)),
+    ).toBe(true);
+    const privateDetail = await request(app.server)
+      .get(`/posts/${rejected.id}`)
+      .set(bearer(a.token));
+    expect(privateDetail.body.post).not.toHaveProperty("moderationReason");
+    expect(
+      (
+        await request(app.server)
+          .get(`/posts/${rejected.id}`)
+          .set(bearer(b.token))
+      ).status,
+    ).toBe(404);
+  });
+
+  it("pesquisa literal por título ou conteúdo, filtra estado e pagina sem duplicados", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await makePost(a.user.id, {
+      title: "Graça 100%",
+      content: "Outro texto",
+    });
+    const second = await makePost(a.user.id, {
+      title: "Partilha",
+      content: "graça 100%",
+    });
+    await makePost(a.user.id, { title: "Graça 100x" });
+    await makePost(a.user.id, {
+      title: "Graça 100%",
+      status: "pending_review",
+    });
+    await makePost(b.user.id, { title: "Graça 100%" });
+    const get = (cursor?: string) =>
+      request(app.server)
+        .get("/posts/mine")
+        .set(bearer(a.token))
+        .query({
+          search: "GRAÇA 100%",
+          status: "published",
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        });
+    const page1 = await get();
+    expect(page1.status).toBe(200);
+    expect(page1.body.total).toBe(4);
+    expect(page1.body.posts).toHaveLength(1);
+    expect(page1.body.nextCursor).toBeTruthy();
+    const page2 = await get(page1.body.nextCursor);
+    expect(page2.status).toBe(200);
+    expect(page2.body.nextCursor).toBeNull();
+    expect([page1.body.posts[0].id, page2.body.posts[0].id].sort()).toEqual(
+      [first.id, second.id].sort(),
+    );
+    expect((await get("inválido")).status).toBe(400);
+    expect(
+      (
+        await request(app.server)
+          .get("/posts/mine")
+          .set(bearer(a.token))
+          .query({ status: "bad" })
+      ).status,
+    ).toBe(400);
+  });
+});
+
+describe("GET /posts/study-participation", () => {
+  it("é privado, agrega por card, distingue revisão e exclui partilhas gerais e outras categorias", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const third = await studyCard("terceiro", 3);
+    await makePost(a.user.id, { gospelCardId: first.id });
+    await makePost(a.user.id, { gospelCardId: first.id });
+    const pending = await makePost(a.user.id, {
+      gospelCardId: second.id,
+      status: "pending_review",
+    });
+    await makePost(a.user.id, { gospelCardId: third.id, status: "rejected" });
+    await makePost(a.user.id, {
+      gospelCardId: third.id,
+      category: "ensinamento",
+    });
+    await makePost(a.user.id);
+    await makePost(b.user.id, { gospelCardId: third.id });
+    expect(
+      (await request(app.server).get("/posts/study-participation")).status,
+    ).toBe(401);
+    const read = (token: string) =>
+      request(app.server).get("/posts/study-participation").set(bearer(token));
+    const asA = await read(a.token);
+    expect(asA.status).toBe(200);
+    expect(asA.headers["cache-control"]).toBe("no-store");
+    expect(asA.body.cards).toHaveLength(2);
+    expect(asA.body.cards).toEqual(
+      expect.arrayContaining([
+        { slug: first.slug, published: true, review: false },
+        { slug: second.slug, published: false, review: true },
+      ]),
+    );
+    expect((await read(b.token)).body.cards).toEqual([
+      { slug: third.slug, published: true, review: false },
+    ]);
+    const repo = postsRepo(await getTestDb());
+    await repo.setStatus(pending.id, "published");
+    expect((await read(a.token)).body.cards).toContainEqual({
+      slug: second.slug,
+      published: true,
+      review: false,
+    });
+    await repo.softDelete(pending.id, a.user.id);
+    expect((await read(a.token)).body.cards).toContainEqual({
+      slug: second.slug,
+      published: true,
+      review: false,
+    });
+  });
+});
+
 describe("GET /posts", () => {
+  it("filtra pelo slug sem misturar cards, preserva UUID e recusa identificadores simultâneos", async () => {
+    const a = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const included = await makePost(a.user.id, { gospelCardId: first.id });
+    const other = await makePost(a.user.id, { gospelCardId: second.id });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      category: "ensinamento",
+    });
+    await makePost(a.user.id);
+    const bySlug = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardSlug: first.slug, category: "entendimento" });
+    expect(bySlug.status).toBe(200);
+    expect(bySlug.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
+    const byId = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardId: first.id, category: "entendimento" });
+    expect(byId.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
+    await makeLike(included.id, a.user.id);
+    await makeLike(other.id, a.user.id);
+    const liked = await request(app.server)
+      .get("/posts")
+      .set(bearer(a.token))
+      .query({ gospelCardSlug: first.slug, filter: "liked" });
+    expect(liked.status).toBe(200);
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      included.id,
+    ]);
+    expect(
+      (
+        await request(app.server)
+          .get("/posts")
+          .query({ gospelCardSlug: first.slug, gospelCardId: first.id })
+      ).status,
+    ).toBe(400);
+    const unknown = await request(app.server)
+      .get("/posts")
+      .query({ gospelCardSlug: "nao-existe" });
+    expect(unknown.body).toEqual({ posts: [], nextCursor: null });
+    expect(
+      (
+        await request(app.server)
+          .get("/posts")
+          .query({ gospelCardSlug: "nao-existe", filter: "liked" })
+      ).status,
+    ).toBe(401);
+  });
   it("anónimo: só publicados, sem authorId, isLiked/isMine a false", async () => {
     const { user } = await account();
     await makePost(user.id, { title: "visível" });
@@ -138,6 +618,144 @@ describe("GET /posts", () => {
     expect(others.body.posts).toHaveLength(1);
   });
 
+  it("fixa a publicação recente do autor sem repetir IDs nem saltar a página cronológica", async () => {
+    const a = await account();
+    const b = await account();
+    const now = Date.now();
+    const older = await makePost(b.user.id, {
+      createdAt: new Date(now - 4000),
+    });
+    const own = await makePost(a.user.id, { createdAt: new Date(now - 3000) });
+    const newer = await makePost(b.user.id, {
+      createdAt: new Date(now - 2000),
+    });
+    const newest = await makePost(b.user.id, {
+      createdAt: new Date(now - 1000),
+    });
+    const read = (token?: string, cursor?: string) => {
+      const r = request(app.server)
+        .get("/posts")
+        .query({ limit: 1, ...(cursor ? { cursor } : {}) });
+      return token ? r.set(bearer(token)) : r;
+    };
+    const ids = (response: request.Response) =>
+      response.body.posts.map((p: { id: string }) => p.id);
+    const publicPage = await read(); // Aquecer Redis com a página pública.
+    expect(publicPage.status).toBe(200);
+    expect(ids(publicPage)).toEqual([newest.id]);
+    const first = await read(a.token);
+    expect(first.status).toBe(200);
+    expect(ids(first)).toEqual([own.id, newest.id]);
+    expect(first.body.posts[0]).toMatchObject({
+      isMine: true,
+      status: "published",
+    });
+    expect(first.body.nextCursor).toBeTruthy();
+    const second = await read(a.token, first.body.nextCursor);
+    expect(second.status).toBe(200);
+    expect(ids(second)).toEqual([newer.id]);
+    expect(second.body.nextCursor).toBeTruthy();
+    const third = await read(a.token, second.body.nextCursor);
+    expect(third.status).toBe(200);
+    expect(ids(third)).toEqual([]); // Item já mostrado; o cursor tem de avançar.
+    expect(third.body.nextCursor).toBeTruthy();
+    const fourth = await read(a.token, third.body.nextCursor);
+    expect(fourth.status).toBe(200);
+    expect(ids(fourth)).toEqual([older.id]);
+    expect(fourth.body.nextCursor).toBeNull();
+    expect(ids(await read())).toEqual([newest.id]); // Não personalizar a cache pública.
+    expect(ids(await read(b.token))).toEqual([newest.id]); // Já estava na página, sem duplicar.
+    // Cursor de A não pode ocultar um post alheio para B.
+    expect(ids(await read(b.token, second.body.nextCursor))).toEqual([own.id]);
+  });
+
+  it("fixação respeita contexto, categoria, estado e restantes filtros", async () => {
+    const a = await account();
+    const b = await account();
+    const first = await studyCard("primeiro", 1);
+    const second = await studyCard("segundo", 2);
+    const now = Date.now();
+    const own = await makePost(a.user.id, {
+      gospelCardId: first.id,
+      createdAt: new Date(now - 5000),
+    });
+    const other = await makePost(b.user.id, {
+      gospelCardId: first.id,
+      createdAt: new Date(now - 4000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: second.id,
+      createdAt: new Date(now - 3000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      category: "ensinamento",
+      createdAt: new Date(now - 2000),
+    });
+    await makePost(a.user.id, {
+      gospelCardId: first.id,
+      status: "hidden",
+      createdAt: new Date(now - 1000),
+    });
+    await makeLike(other.id, a.user.id);
+    const read = (filter: string) =>
+      request(app.server).get("/posts").set(bearer(a.token)).query({
+        filter,
+        gospelCardSlug: first.slug,
+        category: "entendimento",
+      });
+    const recent = await read("recent");
+    expect(recent.status).toBe(200);
+    expect(recent.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      own.id,
+      other.id,
+    ]);
+    const top = await read("top");
+    expect(top.status).toBe(200);
+    expect(top.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      other.id,
+      own.id,
+    ]);
+    const liked = await read("liked");
+    expect(liked.status).toBe(200);
+    expect(liked.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      other.id,
+    ]);
+  });
+
+  it("não fixa publicados antigos ou indisponíveis; revisão continua elegível", async () => {
+    const a = await account();
+    const b = await account();
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const expired = await makePost(a.user.id, { createdAt: old });
+    const newest = await makePost(b.user.id);
+    await makePost(a.user.id, { status: "rejected" });
+    const gone = await makePost(a.user.id);
+    await postsRepo(await getTestDb()).softDelete(gone.id, a.user.id);
+    const read = () => request(app.server).get("/posts").set(bearer(a.token));
+    const initial = await read();
+    expect(initial.status).toBe(200);
+    expect(initial.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      newest.id,
+      expired.id,
+    ]);
+    const review = await makePost(a.user.id, {
+      status: "pending_review",
+      createdAt: old,
+    });
+    const pending = await read();
+    expect(pending.status).toBe(200);
+    expect(pending.body.posts.map((p: { id: string }) => p.id)).toEqual([
+      review.id,
+      newest.id,
+      expired.id,
+    ]);
+    expect(pending.body.posts[0]).toMatchObject({
+      isMine: true,
+      status: "pending_review",
+    });
+  });
+
   it("pagina por cursor sem repetir nem saltar; limite respeitado", async () => {
     const { user } = await account();
     for (let i = 0; i < 5; i++) await makePost(user.id, { title: `P${i}` });
@@ -197,6 +815,50 @@ describe("GET /posts", () => {
     expect(res.body.posts[0].isLiked).toBe(true);
   });
 
+  it.each(["pending", "deleted"] as const)(
+    "JWT ainda válido de conta %s não devolve leituras personalizadas",
+    async (state) => {
+      const a = await account();
+      const b = await account();
+      const pending = await makePost(a.user.id, { status: "pending_review" });
+      const published = await makePost(b.user.id);
+      await makeLike(published.id, a.user.id);
+      const paths = [
+        "/posts",
+        "/posts?filter=liked",
+        `/posts/${pending.id}`,
+        `/posts/${published.id}`,
+      ];
+      for (const path of paths) {
+        const res = await request(app.server).get(path).set(bearer(a.token));
+        expect(res.status).toBe(200);
+      }
+      const db = await getTestDb();
+      await db
+        .update(users)
+        .set(
+          state === "pending"
+            ? { deletionRequestedAt: new Date() }
+            : { deletedAt: new Date() },
+        )
+        .where(eq(users.id, a.user.id));
+      for (const path of paths) {
+        const res = await request(app.server).get(path).set(bearer(a.token));
+        expect(res.status).toBe(state === "pending" ? 403 : 401);
+        expect(res.body).toEqual({
+          error: state === "pending" ? "account_inactive" : "invalid_token",
+        });
+        expect(res.headers["cache-control"]).toBe("no-store");
+      }
+      const anonymous = await request(app.server).get(`/posts/${published.id}`);
+      expect(anonymous.status).toBe(200);
+      expect(anonymous.body.post.isMine).toBe(false);
+      expect(
+        (await request(app.server).get(`/posts/${pending.id}`)).status,
+      ).toBe(404);
+    },
+  );
+
   it("autor com conta em apagamento aparece como [removido] (author null)", async () => {
     const a = await account();
     await makePost(a.user.id);
@@ -242,6 +904,77 @@ describe("POST /posts", () => {
     expect(res.body.error).toBe("idempotency_key_conflict");
   });
 
+  it("Gate E11.C: identidade apenas para o autor, incluindo após leitura da cache pública", async () => {
+    const author = await account();
+    const other = await account();
+    const key = idem();
+    const created = await create(author.token, {}, key);
+    expect(created.status).toBe(201);
+    const id = created.body.post.id as string;
+    expect(created.body.post).toMatchObject({
+      id,
+      creationKey: key,
+      isMine: true,
+    });
+    expect(created.body.post).not.toHaveProperty("creationRequestHash");
+    const anon = await request(app.server).get("/posts");
+    expect(anon.status).toBe(200);
+    expect(anon.body.posts[0]).toMatchObject({ id, isMine: false });
+    expect(anon.body.posts[0]).not.toHaveProperty("creationKey");
+    const own = await request(app.server)
+      .get("/posts")
+      .set(bearer(author.token));
+    expect(own.status).toBe(200);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.body.posts[0]).toMatchObject({
+      id,
+      isMine: true,
+      creationKey: key,
+    });
+    const mine = await request(app.server)
+      .get("/posts/mine")
+      .set(bearer(author.token));
+    expect(mine.status).toBe(200);
+    expect(mine.body.posts[0]).toMatchObject({ id, creationKey: key });
+    const outsider = await request(app.server)
+      .get("/posts")
+      .set(bearer(other.token));
+    expect(outsider.status).toBe(200);
+    expect(outsider.body.posts[0]).toMatchObject({ id, isMine: false });
+    expect(outsider.body.posts[0]).not.toHaveProperty("creationKey");
+    for (const token of [author.token, other.token]) {
+      const detail = await request(app.server)
+        .get(`/posts/${id}`)
+        .set(bearer(token));
+      expect(detail.status).toBe(200);
+      if (token === author.token)
+        expect(detail.body.post.creationKey).toBe(key);
+      else expect(detail.body.post).not.toHaveProperty("creationKey");
+      expect(detail.body.post).not.toHaveProperty("creationRequestHash");
+      const bootstrap = await request(app.server)
+        .get("/sync/bootstrap")
+        .set(bearer(token));
+      expect(bootstrap.status).toBe(200);
+      expect(JSON.stringify(bootstrap.body)).not.toContain(
+        "creationRequestHash",
+      );
+      if (token === author.token)
+        expect(bootstrap.body.myPosts).toContainEqual(
+          expect.objectContaining({ id, creationKey: key }),
+        );
+      else expect(JSON.stringify(bootstrap.body)).not.toContain(key);
+    }
+    if (redis) {
+      const keys = await redis.keys("cc:v1:feed:*");
+      const values = await Promise.all(
+        keys.map((cacheKey) => redis!.get(cacheKey)),
+      );
+      expect(values.some((value) => value?.includes(id))).toBe(true);
+      expect(JSON.stringify(values)).not.toContain(key);
+      expect(JSON.stringify(values)).not.toContain("creationRequestHash");
+    }
+  });
+
   it("sem Idempotency-Key → 400 validation_error", async () => {
     const { token } = await account();
     const res = await request(app.server)
@@ -275,16 +1008,32 @@ describe("POST /posts", () => {
 
   it("sinal de spam → pending_review: fora do feed público, visível ao autor", async () => {
     const { token } = await account();
-    const res = await create(token, {
-      title: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      content: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-    });
+    const key = idem();
+    const res = await create(
+      token,
+      {
+        title: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        content: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      },
+      key,
+    );
     expect(res.status).toBe(201);
     expect(res.body.status).toBe("pending_review");
     const pub = await request(app.server).get("/posts");
     expect(pub.body.posts).toHaveLength(0);
     const mine = await request(app.server).get("/posts").set(bearer(token));
     expect(mine.body.posts).toHaveLength(1);
+    expect(mine.body.posts[0]).toMatchObject({
+      id: res.body.post.id,
+      status: "pending_review",
+      creationKey: key,
+    });
+    const admin = await account("admin");
+    const detail = await request(app.server)
+      .get(`/posts/${res.body.post.id}`)
+      .set(bearer(admin.token));
+    expect(detail.status).toBe(200);
+    expect(detail.body.post).not.toHaveProperty("creationKey");
   });
 
   it("conta em apagamento não escreve → 403 account_inactive", async () => {
@@ -440,7 +1189,7 @@ describe("likes", () => {
     ).toBe(401);
   });
 
-  it("curtir não invalida a cache pública (D7), mas o espectador vê o seu isLiked", async () => {
+  it("curtir não invalida a cache pública (D7), mas o feed autenticado vê o estado e contador actuais", async () => {
     const author = await account();
     const fan = await account();
     const post = await makePost(author.user.id);
@@ -452,7 +1201,26 @@ describe("likes", () => {
     const anon = await request(app.server).get("/posts");
     expect(anon.body.posts[0].likesCount).toBe(redis ? 0 : 1);
     const mine = await request(app.server).get("/posts").set(bearer(fan.token));
-    expect(mine.body.posts[0].isLiked).toBe(true);
+    expect(mine.body.posts[0]).toMatchObject({ isLiked: true, likesCount: 1 });
+    const authorFeed = await request(app.server)
+      .get("/posts")
+      .set(bearer(author.token));
+    expect(authorFeed.body.posts[0]).toMatchObject({
+      isLiked: false,
+      likesCount: 1,
+    });
+
+    const removed = await request(app.server)
+      .delete(`/posts/${post.id}/like`)
+      .set(bearer(fan.token));
+    expect(removed.status).toBe(200);
+    const after = await request(app.server)
+      .get("/posts")
+      .set(bearer(fan.token));
+    expect(after.body.posts[0]).toMatchObject({
+      isLiked: false,
+      likesCount: 0,
+    });
   });
 });
 
@@ -516,6 +1284,46 @@ describe("denúncias", () => {
     expect((await del()).body).toEqual({ withdrawn: true });
     // Retirada continua a contar como «já denunciou» (D2).
     expect((await send()).body).toEqual({ outcome: "duplicate" });
+  });
+
+  it("estado da denúncia no feed é privado e actualizado sem esperar pela cache", async () => {
+    const author = await account();
+    const reporter = await account();
+    const post = await makePost(author.user.id);
+    const read = async (token?: string) => {
+      const req = request(app.server).get("/posts");
+      const res = await (token ? req.set(bearer(token)) : req);
+      expect(res.status).toBe(200);
+      return res.body.posts.find((p: { id: string }) => p.id === post.id);
+    };
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: null,
+    });
+    expect(
+      (
+        await request(app.server)
+          .post(`/posts/${post.id}/report`)
+          .set(bearer(reporter.token))
+          .send({ category: "spam" })
+      ).status,
+    ).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: "open",
+    });
+    expect(await read(author.token)).toMatchObject({
+      viewerReportStatus: null,
+    });
+    expect(await read()).not.toHaveProperty("viewerReportStatus");
+    expect(
+      (
+        await request(app.server)
+          .delete(`/posts/${post.id}/report`)
+          .set(bearer(reporter.token))
+      ).status,
+    ).toBe(200);
+    expect(await read(reporter.token)).toMatchObject({
+      viewerReportStatus: "withdrawn",
+    });
   });
 
   it("retirar sem nunca ter denunciado → 404", async () => {

@@ -1,0 +1,108 @@
+/* A Comunhão mantém uma única coluna de leitura, em qualquer ecrã. */
+@media (max-width: 1279px) {
+  .communion-page {
+    max-width: 48rem;
+  }
+}
+
+.communion-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.communion-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.communion-filters [role="tablist"] {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.communion-filters [role="tab"] {
+  min-height: 2.75rem;
+  white-space: normal;
+}
+
+.communion-filters select {
+  border-color: #817970;
+}
+
+.communion-posts {
+  min-width: 0;
+  padding: 0.25rem;
+}
+
+@media (min-width: 1280px) {
+  .communion-feed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
+    grid-template-rows: auto 1fr;
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .communion-composer {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .communion-filters {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+
+  .communion-filters [role="tablist"] {
+    flex-direction: column;
+  }
+
+  .communion-filters [role="tab"] {
+    text-align: start;
+  }
+
+  .communion-filters select {
+    width: 100%;
+  }
+
+  .communion-posts {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+/* Ecrãs baixos, zoom e mobile mantêm a rolagem natural da página. */
+@media (min-width: 1280px) and (min-height: 740px) {
+  .communion-page {
+    height: calc(100vh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
+  }
+
+  .communion-feed {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: auto minmax(12rem, 1fr);
+    align-items: stretch;
+  }
+
+  .communion-posts {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 0.5rem;
+  }
+
+  .communion-filters {
+    align-self: start;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}

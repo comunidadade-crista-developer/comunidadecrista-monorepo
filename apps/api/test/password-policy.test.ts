@@ -5,7 +5,10 @@ import {
   PASSWORD_MESSAGES,
   PASSWORD_MIN_LENGTH,
   RecoverResetRequest,
+  RecoverVerifyRequest,
+  RegisterCredentials,
   RegisterRequest,
+  normalizeRegistrationUsername,
   containsUsername,
   isCommonPassword,
 } from "@comunidade/shared";
@@ -192,6 +195,102 @@ describe("RegisterRequest", () => {
         r.error.issues.some((i) => i.path[0] === "passwordConfirmation"),
       ).toBe(true);
     }
+  });
+});
+
+describe("E12.A.1b: validação partilhada do cadastro", () => {
+  it("normaliza a pré-visualização sem alterar a política dos nomes existentes", () => {
+    expect(normalizeRegistrationUsername("  E2E  Teste ")).toBe("e2e-teste");
+    expect(normalizeRegistrationUsername("maria_silva.2")).toBe(
+      "maria_silva.2",
+    );
+    expect(normalizeRegistrationUsername("João Silva")).toBe("joão-silva");
+    expect(
+      RegisterCredentials.safeParse(registerBody({ username: "joão-silva" }))
+        .success,
+    ).toBe(false);
+    expect(
+      RegisterRequest.safeParse(registerBody({ username: "ruben silva" }))
+        .success,
+    ).toBe(false);
+  });
+
+  it("a primeira etapa e o contrato final preservam as regras cruzadas", () => {
+    const valid = registerBody();
+    expect(
+      RegisterCredentials.safeParse({
+        username: valid.username,
+        password: valid.password,
+        passwordConfirmation: valid.passwordConfirmation,
+      }).success,
+    ).toBe(true);
+    for (const invalid of [
+      registerBody({ passwordConfirmation: "outra-frase" }),
+      registerBody({
+        password: "ruben-silva-2026!",
+        passwordConfirmation: "ruben-silva-2026!",
+      }),
+      registerBody({ username: "admin" }),
+      registerBody({
+        password: "Password123!",
+        passwordConfirmation: "Password123!",
+      }),
+    ]) {
+      expect(RegisterCredentials.safeParse(invalid).success).toBe(false);
+      expect(RegisterRequest.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it("devolve mensagens PT-PT para respostas em falta", () => {
+    const result = RegisterRequest.safeParse(
+      registerBody({ securityQ1: "", securityQ2: "", securityQ3: "" }),
+    );
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("Respostas vazias aceites");
+    expect(result.error.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: ["securityQ1"],
+          message: "Indica a tua cor favorita.",
+        }),
+        expect.objectContaining({
+          path: ["securityQ2"],
+          message: "Introduz um número entre 0 e 999.",
+        }),
+        expect.objectContaining({
+          path: ["securityQ3"],
+          message: "Indica o nome da tua igreja ou uma resposta que recordes.",
+        }),
+      ]),
+    );
+  });
+
+  it("recusa respostas novas compostas só por espaços ou demasiado longas", () => {
+    for (const invalid of [
+      { securityQ1: "   " },
+      { securityQ3: "\t " },
+      { securityQ1: "a".repeat(101) },
+      { securityQ3: "a".repeat(101) },
+      { securityQ2: "1000" },
+    ])
+      expect(RegisterRequest.safeParse(registerBody(invalid)).success).toBe(
+        false,
+      );
+    expect(
+      RegisterRequest.safeParse(
+        registerBody({ securityQ3: "Uma resposta privada" }),
+      ).success,
+    ).toBe(true);
+    // Não bloquear a recuperação de contas antigas com respostas antes aceites.
+    expect(
+      RecoverVerifyRequest.safeParse({
+        mode: "questions",
+        username: "ruben-silva",
+        answer1: "  ",
+        answer2: "7",
+        answer3: "  ",
+      }).success,
+    ).toBe(true);
   });
 });
 
