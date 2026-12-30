@@ -4,23 +4,32 @@
 **Estratégia**: backend-first, com _test gate_ obrigatório entre etapas
 **Princípio**: nenhuma etapa avança sem a suite de testes verde e o deploy de preview a funcionar
 
-## Estado actual (2026-11-20)
+## Estado actual (2026-12-27)
 
-| Etapa  | Estado                                       | Registo                                                                                                                                                             |
-| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E0–E2  | Feitas                                       | —                                                                                                                                                                   |
-| E3     | Feita                                        | [E3](registos/E3-gospel-cards-cache.md)                                                                                                                             |
-| E4     | Feita                                        | [E4a](registos/E4a-base-posts-denuncias.md) · [E4b](registos/E4b-servicos-posts.md) · [E4c](registos/E4c-rotas-cache-sync.md) · [E4d](registos/E4d-documentacao.md) |
-| E5     | Feita                                        | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
-| E6     | Feita (backend do admin; ADR-015)            | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
-| RB     | Revisão do backend: RB-a, RB-b, RB-c         | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
-| E7–E12 | **Por fazer** (frontend); contrato congelado | —                                                                                                                                                                   |
+E11 e E12.A validadas funcionalmente em ambiente local. Baseline: 811 testes
+API e 106 E2E (917). E12.B — comunicação, identidade linguística, acolhimento e continuidade; E12.C —
+preparação operacional e E12.D — gate de entrega pendentes.
 
-**Backend fechado e revisto.** Em falta no backend, fora do caminho crítico: `/users/me/*`
-(alterar username e palavra-passe, listas de posts e denúncias), necessário para o T11.1–T11.3.
+Consultar o [registo E12.A.4](registos/E12-a4-administracao.md) e o
+[registo E12.B](registos/E12-b-comunicacao-documentacao.md). Os resultados
+locais não substituem a validação de produção.
+
+## Estado histórico (2026-12-17)
+
+| Etapa  | Estado                               | Registo                                                                                                                                                             |
+| ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E0–E2  | Feitas                               | —                                                                                                                                                                   |
+| E3     | Feita                                | [E3](registos/E3-gospel-cards-cache.md)                                                                                                                             |
+| E4     | Feita                                | [E4a](registos/E4a-base-posts-denuncias.md) · [E4b](registos/E4b-servicos-posts.md) · [E4c](registos/E4c-rotas-cache-sync.md) · [E4d](registos/E4d-documentacao.md) |
+| E5     | Feita                                | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
+| E6     | Feita (backend do admin; ADR-015)    | [E5+E6](registos/E5-E6-sync-worker-admin.md)                                                                                                                        |
+| RB     | Revisão do backend: RB-a, RB-b, RB-c | [RB](registos/RB-revisao-backend.md)                                                                                                                                |
+| E7–E10 | Implementadas e validadas localmente | [Gate E10](registos/E10-gate-final.md)                                                                                                                              |
+
+**Histórico da E11 (antes do fecho).** E11.1a validada localmente (727/727 API, 42/42 E2E). [E11.1b](registos/E11.1b-palavra-passe.md) validada localmente (731/731 API, 44/44 E2E). [E11.2](registos/E11.2-gestao-partilhas.md) validada localmente (733/733 API, 46/46 E2E). [E11.2a/E11.3](registos/E11.3-subpaginas-denuncias.md) validada localmente (734/734 API, 48/48 E2E). [E11.4](registos/E11.4-suporte.md) validada localmente (2/2 específicos, 50/50 E2E; API 734/734 da E11.3). [E11.5](registos/E11.5-contribuir.md) validada (52/52 E2E). [E11.6](registos/E11.6-plano-administracao.md) aprovada; [E11.6a](registos/E11.6a-infraestrutura-admin.md) validada (735/735 API, 54/54 E2E); [E11.6b](registos/E11.6b-fila-revisao.md) validada (4/4 administrativos, 56/56 E2E); [E11.6c](registos/E11.6c-decisoes-moderacao.md) validada (7/7 administrativos, 59/59 E2E); [E11.6d](registos/E11.6d-gestao-denuncias.md) validada (737/737 API, 60/60 E2E); [E11.6e](registos/E11.6e-auditoria.md) validada (738/738 API, 61/61 E2E). [Gate E11.6](registos/E11.6-gate.md) com regressão validada (740/740 API, 62/62 E2E, 27/27 execuções críticas); [verificação complementar](registos/E11.6-gate-complementar.md) validada (745/745 API, 63/63 E2E, 24/24 críticos complementares, 20/20 locks, benchmark aceite); [Gate E11](registos/E11-gate-integral.md) em curso: A validada (63/63 E2E); [B — sessões concorrentes](registos/E11-gate-b-sessoes.md) validada (749/749 API, 69/69 E2E, 18/18 corridas repetidas); [C — identidade estável](registos/E11-gate-c-identidade.md) validada (757/757 API, 71/71 E2E); [D — integração funcional](registos/E11-gate-d-integracao.md) validada (73/73 E2E); [E — segurança transversal](registos/E11-gate-e-seguranca.md) validada funcionalmente até E11.E.4 (774/774 API, 75/75 E2E, auditorias sem avisos conhecidos); [E11.E.5 — fecho local](registos/E11-gate-e-fecho.md) em validação. E12 permanece por fazer.
 
 **Desvios face ao plano** (decisões tomadas ao implementar; o texto das etapas abaixo mantém-se
-como foi planeado):
+como foi planeado, salvo actualização explícita de T11.5 conforme ADR-016):
 
 | Plano                                        | Realidade                                                                                     |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -392,6 +401,8 @@ Escala de esforço relativo: **XS** (< ½ dia) · **S** (½–1 dia) · **M** (1
 
 **Gate**: zero duplicados em cenários de rede intermitente.
 
+Registo de evidência e execução: [Gate final E10](registos/E10-gate-final.md).
+
 **Riscos**:
 
 - Sincronização é o ponto mais frágil do sistema → testes Playwright com throttling de rede são obrigatórios.
@@ -406,7 +417,7 @@ Escala de esforço relativo: **XS** (< ½ dia) · **S** (½–1 dia) · **M** (1
 | T11.2 | Gestão de posts (pesquisa, estado por post)                                   | M       |
 | T11.3 | Gestão de denúncias (abertas/fechadas, cancelar)                              | S       |
 | T11.4 | Suporte: fala connosco, FAQ, como funcionam as denúncias                      | S       |
-| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira via env)           | S       |
+| T11.5 | Contribuir: intro + formas (técnica, sugestões, financeira conforme ADR-016)  | S       |
 | T11.6 | Admin UI: `/admin` lazy-loaded, protegido, fila de revisão + aprovar/rejeitar | M       |
 
 **Testes obrigatórios**

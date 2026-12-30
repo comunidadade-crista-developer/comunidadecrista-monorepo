@@ -40,6 +40,14 @@ const BaseEnvSchema = z.object({
   CF_ORIGIN_SECRET_PREVIOUS: optionalSecret,
 
   IP_HASH_SECRET: optionalSecret,
+  // 32 bytes aleatórios, representados em hexadecimal. Sem segredo, só o método antigo.
+  RECOVERY_LOOKUP_SECRET: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/, "usar 32 bytes aleatórios em hexadecimal")
+      .optional(),
+  ),
 
   ACCOUNT_DELETION_GRACE_DAYS: z.coerce
     .number()
@@ -176,7 +184,7 @@ const BaseEnvSchema = z.object({
   RATE_LIMIT_REPORTS_MAX: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_REPORTS_WINDOW_S: z.coerce.number().int().positive().default(3600),
   // Pedidos /sync por utilizador (cada um com até 20 operações, já limitadas acima).
-  RATE_LIMIT_SYNC_MAX: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_SYNC_MAX: z.coerce.number().int().positive().default(240),
   RATE_LIMIT_SYNC_WINDOW_S: z.coerce.number().int().positive().default(3600),
 
   // Painel admin, por administrador: leituras (listas e detalhe) e decisões (aprovar/rejeitar).
@@ -214,6 +222,19 @@ const BaseEnvSchema = z.object({
 const ARGON2_MIN_MEMORY_KB = 19_456;
 const ARGON2_MIN_TIME_COST = 2;
 
+// O CORS compara origens serializadas pelo browser, não URLs de páginas.
+function isProductionCorsOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (origin !== url.origin) return false;
+    // Excepção explícita para o smoke local do backend remoto (runbook Render).
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return url.protocol === "https:" || (url.protocol === "http:" && loopback);
+  } catch {
+    return false;
+  }
+}
+
 const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
   if (env.EDGE_MODE === "cloudflare" && !env.CF_ORIGIN_SECRET) {
     ctx.addIssue({
@@ -229,11 +250,32 @@ const EnvSchema = BaseEnvSchema.superRefine((env, ctx) => {
       message: "não combinar TRUST_PROXY com EDGE_MODE=cloudflare",
     });
   }
+  if (
+    env.RECOVERY_LOOKUP_SECRET &&
+    env.RECOVERY_LOOKUP_SECRET === env.IP_HASH_SECRET
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["RECOVERY_LOOKUP_SECRET"],
+      message: "usar um segredo independente",
+    });
+  }
   if (env.NODE_ENV === "production") {
+    if (
+      !env.CORS_ORIGIN.split(",").every((s) => isProductionCorsOrigin(s.trim()))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CORS_ORIGIN"],
+        message:
+          "usar origens HTTPS exactas, sem caminho; HTTP apenas em loopback",
+      });
+    }
     // Sem estes, a API arrancaria «a meio»: sem base de dados as rotas de auth não existem e
     // sem Redis o rate limit fica só em memória (por instância).
     for (const key of [
       "IP_HASH_SECRET",
+      "RECOVERY_LOOKUP_SECRET",
       "DATABASE_URL",
       "REDIS_URL",
       "JWT_PRIVATE_JWK",

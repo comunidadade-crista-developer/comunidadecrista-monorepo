@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { PasswordService } from "./password.js";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -33,6 +33,43 @@ export function generateRecoveryCode(): GeneratedRecoveryCode {
 
 export function normalizeRecoveryCode(code: string): string {
   return code.replace(/[\s-]/g, "").toUpperCase();
+}
+
+// Não expor hashes de credenciais no JWT. A impressão muda quando mudam as
+// credenciais ou o estado de bloqueio da pesquisa.
+export function recoveryGeneration(user: {
+  passwordHash: string;
+  recoveryCodeHash: string | null;
+  recoveryLookupBlocked?: boolean;
+  accessEpoch?: string | null;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        user.passwordHash,
+        user.recoveryCodeHash,
+        user.recoveryLookupBlocked ?? false,
+        ...(user.accessEpoch ? [user.accessEpoch] : []),
+      ]),
+    )
+    .digest("hex");
+}
+
+export function recoveryLookup(
+  code: string,
+  secret: string | undefined,
+): string | null {
+  const canonical = normalizeRecoveryCode(code);
+  if (
+    !secret ||
+    !/^[a-fA-F0-9]{64}$/.test(secret) ||
+    !/^[A-Z2-7]{16}$/.test(canonical)
+  )
+    return null;
+  return createHmac("sha256", Buffer.from(secret, "hex"))
+    .update("recovery-lookup:v1:")
+    .update(canonical)
+    .digest("hex");
 }
 
 export interface RecoveryService {

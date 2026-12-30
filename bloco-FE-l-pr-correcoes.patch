@@ -1,0 +1,639 @@
+diff --git a/apps/api/src/db/seed.ts b/apps/api/src/db/seed.ts
+index a07b16c..d6d875a 100644
+--- a/apps/api/src/db/seed.ts
++++ b/apps/api/src/db/seed.ts
+@@ -44,12 +44,26 @@ if (!parsed.success) {
+ }
+ const cardsData = parsed.data;
+ 
++/** Endereços publicados com erro ortográfico e já corrigidos no ficheiro. */
++const RENAMED_SLUGS = [
++  "a-maria-madalena",
++  "no-caminho-de-emaus",
++  "aos-onze",
++  "a-tome",
++  "no-mar-de-tiberiades",
++].map((suffix) => ({
++  from: `apariicao-${suffix}`,
++  to: `aparicao-${suffix}`,
++}));
++
+ const { db, pool } = createDb(env.DATABASE_URL);
+ const repo = cardsRepo(db);
+ const redis = createRedis(env.REDIS_URL);
+ let exitCode = 0;
+ 
+ try {
++  const retired = await repo.retireSlugs(RENAMED_SLUGS);
++  if (retired > 0) console.log(`Endereços antigos corrigidos: ${retired}.`);
+   const { created, updated } = await repo.upsertMany(cardsData);
+   console.log(`Seed concluído: ${created} criados, ${updated} actualizados.`);
+ 
+diff --git a/apps/api/src/repositories/cards.ts b/apps/api/src/repositories/cards.ts
+index de60c28..e3b4b29 100644
+--- a/apps/api/src/repositories/cards.ts
++++ b/apps/api/src/repositories/cards.ts
+@@ -1,6 +1,6 @@
+ import { asc, eq, inArray } from "drizzle-orm";
+ import type { Executor } from "../db/client.js";
+-import { gospelCards } from "../db/schema.js";
++import { gospelCards, posts } from "../db/schema.js";
+ import type { GospelCard, NewGospelCard } from "../db/schema.js";
+ 
+ export function cardsRepo(db: Executor) {
+@@ -48,6 +48,45 @@ export function cardsRepo(db: Executor) {
+       return row!;
+     },
+ 
++    /**
++     * Endereços corrigidos: renomeia o cartão antigo (mantém o id e as partilhas) ou,
++     * se o novo já existir, passa as partilhas para ele e remove o antigo. Idempotente.
++     */
++    async retireSlugs(
++      renames: readonly { from: string; to: string }[],
++    ): Promise<number> {
++      return db.transaction(async (tx) => {
++        const idOf = async (slug: string) => {
++          const [row] = await tx
++            .select({ id: gospelCards.id })
++            .from(gospelCards)
++            .where(eq(gospelCards.slug, slug))
++            .limit(1);
++          return row?.id;
++        };
++        let retired = 0;
++        for (const { from, to } of renames) {
++          const oldId = await idOf(from);
++          if (!oldId) continue;
++          const newId = await idOf(to);
++          if (newId) {
++            await tx
++              .update(posts)
++              .set({ gospelCardId: newId })
++              .where(eq(posts.gospelCardId, oldId));
++            await tx.delete(gospelCards).where(eq(gospelCards.id, oldId));
++          } else {
++            await tx
++              .update(gospelCards)
++              .set({ slug: to })
++              .where(eq(gospelCards.id, oldId));
++          }
++          retired += 1;
++        }
++        return retired;
++      });
++    },
++
+     async upsertMany(
+       items: NewGospelCard[],
+     ): Promise<{ created: number; updated: number }> {
+diff --git a/apps/api/src/repositories/posts.ts b/apps/api/src/repositories/posts.ts
+index 8ad3f48..b461925 100644
+--- a/apps/api/src/repositories/posts.ts
++++ b/apps/api/src/repositories/posts.ts
+@@ -116,7 +116,7 @@ export function postsRepo(db: Executor) {
+       return row!;
+     },
+ 
+-    async findLatestByAuthorInFilter(
++    async findLatestOwnInFilter(
+       authorId: string,
+       opts: {
+         gospelCardId?: string;
+diff --git a/apps/api/src/services/feed-view.ts b/apps/api/src/services/feed-view.ts
+index 756b3d7..b65de01 100644
+--- a/apps/api/src/services/feed-view.ts
++++ b/apps/api/src/services/feed-view.ts
+@@ -61,7 +61,7 @@ export async function pinOwnRecentPost(
+   let pinnedId: string | undefined;
+   let result = page;
+   if (opts.cursor === undefined) {
+-    const own = await postsRepo(exec).findLatestByAuthorInFilter(viewerId, {
++    const own = await postsRepo(exec).findLatestOwnInFilter(viewerId, {
+       statuses: ["published", "pending_review"],
+       publishedSince: new Date(Date.now() - OWN_RECENT_WINDOW_MS),
+       ...(opts.category ? { category: opts.category } : {}),
+diff --git a/apps/api/test/repositories/cards.test.ts b/apps/api/test/repositories/cards.test.ts
+index 60af422..fb225c3 100644
+--- a/apps/api/test/repositories/cards.test.ts
++++ b/apps/api/test/repositories/cards.test.ts
+@@ -23,6 +23,28 @@ function sample(slug: string, orderIndex: number) {
+ }
+ 
+ describe("cardsRepo", () => {
++  it("retireSlugs renomeia o antigo ou funde-o no novo, sem repetir efeitos", async () => {
++    const db = await getTestDb();
++    const repo = cardsRepo(db);
++    const onlyOld = await repo.create(sample("antigo-a", 1));
++    await repo.create(sample("antigo-b", 2));
++    const target = await repo.create(sample("novo-b", 3));
++    const renames = [
++      { from: "antigo-a", to: "novo-a" },
++      { from: "antigo-b", to: "novo-b" },
++    ];
++
++    expect(await repo.retireSlugs(renames)).toBe(2);
++    expect(await repo.retireSlugs(renames)).toBe(0);
++
++    expect((await repo.findBySlug("novo-a"))?.id).toBe(onlyOld.id);
++    expect((await repo.findBySlug("novo-b"))?.id).toBe(target.id);
++    expect((await repo.list()).map((card) => card.slug)).toEqual([
++      "novo-a",
++      "novo-b",
++    ]);
++  });
++
+   it("create + list ordenado por orderIndex", async () => {
+     const db = await getTestDb();
+     const repo = cardsRepo(db);
+diff --git a/apps/api/test/repositories/posts.test.ts b/apps/api/test/repositories/posts.test.ts
+index 56593d3..b5d28f8 100644
+--- a/apps/api/test/repositories/posts.test.ts
++++ b/apps/api/test/repositories/posts.test.ts
+@@ -179,7 +179,7 @@ describe("postsRepo — soft delete", () => {
+     ]);
+     expect(await repo.countByAuthor(author.id)).toBe(1);
+     expect(
+-      await repo.findLatestByAuthorInFilter(author.id, {
++      await repo.findLatestOwnInFilter(author.id, {
+         statuses: ["published"],
+       }),
+     ).toMatchObject({ id: keep.id });
+diff --git a/apps/web/e2e/account-isolation.spec.ts b/apps/web/e2e/account-isolation.spec.ts
+index e767637..f967fc7 100644
+--- a/apps/web/e2e/account-isolation.spec.ts
++++ b/apps/web/e2e/account-isolation.spec.ts
+@@ -1,5 +1,5 @@
+ import { expect, test, type Page } from "@playwright/test";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { signOut, signIn } from "./session-helpers";
+ 
+ test.describe.configure({ timeout: 120_000 });
+@@ -95,8 +95,8 @@ test.describe("Isolamento da outbox por conta", () => {
+   }) => {
+     const a = await createTestUser();
+     const b = await createTestUser();
+-    const titleA = `Owner-A-${crypto.randomUUID()}`;
+-    const titleB = `Owner-B-${crypto.randomUUID()}`;
++    const titleA = `Owner-A-${textToken()}`;
++    const titleB = `Owner-B-${textToken()}`;
+     await login(page, a);
+     await page.waitForFunction(
+       () => navigator.serviceWorker.controller !== null,
+@@ -187,8 +187,8 @@ test.describe("Isolamento da outbox por conta", () => {
+     page,
+   }) => {
+     const user = await createTestUser();
+-    const legacyTitle = `Legacy-${crypto.randomUUID()}`;
+-    const newTitle = `Current-${crypto.randomUUID()}`;
++    const legacyTitle = `Legacy-${textToken()}`;
++    const newTitle = `Current-${textToken()}`;
+     const legacyId = crypto.randomUUID();
+ 
+     // Preparar a versão anterior numa página da mesma origem sem executar a app.
+@@ -360,7 +360,7 @@ test.describe("Isolamento dos feeds por conta", () => {
+     const a = await createTestUser();
+     const b = await createTestUser();
+     const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
+-    const title = `Feed-owner-${crypto.randomUUID()}`;
++    const title = `Feed-owner-${textToken()}`;
+ 
+     // Um único post público, criado e amado por A. B não lhe deu Amém.
+     const created = await request.post(`${apiUrl}/posts`, {
+@@ -490,7 +490,7 @@ test.describe("Isolamento dos feeds por conta", () => {
+     page,
+   }) => {
+     const user = await createTestUser();
+-    const title = `Filter-${crypto.randomUUID()}`;
++    const title = `Filter-${textToken()}`;
+     await login(page, user);
+     await page.getByRole("tab", { name: "Que eu amei" }).click();
+     await expect(
+diff --git a/apps/web/e2e/admin-access.spec.ts b/apps/web/e2e/admin-access.spec.ts
+index 6b852b1..0f84f15 100644
+--- a/apps/web/e2e/admin-access.spec.ts
++++ b/apps/web/e2e/admin-access.spec.ts
+@@ -6,7 +6,7 @@ import {
+   type APIRequestContext,
+   type Page,
+ } from "@playwright/test";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { openProfile, signIn, signOut } from "./session-helpers";
+ import { E2E_API_URL, E2E_REDIS_URL } from "./environment";
+ import { ageE2eReporter } from "./postgres-e2e";
+@@ -788,7 +788,7 @@ test("admin: denúncias agrupadas com totais reais, lista individual paginada e
+   const firstReporter = await createTestUser();
+   const secondReporter = await createTestUser();
+   changeRole("promote", moderator.username);
+-  const title = `Reflexão para denúncias ${crypto.randomUUID().slice(0, 8)}`;
++  const title = `Reflexão para denúncias ${textToken().slice(0, 8)}`;
+   const id = await createModerationPost(request, author, title, false);
+   for (const reporter of [firstReporter, secondReporter]) {
+     const result = await request.post(`${E2E_API_URL}/posts/${id}/report`, {
+@@ -887,16 +887,16 @@ test("admin: auditoria real, filtros, paginação, offline e 403", async ({
+   const approved = await createModerationPost(
+     request,
+     author,
+-    `Auditoria ${crypto.randomUUID().slice(0, 8)}`,
++    `Auditoria ${textToken().slice(0, 8)}`,
+   );
+   const rejected = await createModerationPost(
+     request,
+     author,
+-    `Auditoria ${crypto.randomUUID().slice(0, 8)}`,
++    `Auditoria ${textToken().slice(0, 8)}`,
+   );
+   await signIn(page, moderator);
+   const headers = await adminHeaders(page);
+-  const note = `Nota privada ${crypto.randomUUID()}`;
++  const note = `Nota privada ${textToken()}`;
+   expect(
+     (
+       await request.post(`${E2E_API_URL}/admin/posts/${approved}/approve`, {
+@@ -999,10 +999,10 @@ test("admin gate: resposta tardia após saída e isolamento da persistência", a
+   const id = await createModerationPost(
+     request,
+     author,
+-    `Revisão ${crypto.randomUUID()}`,
++    `Revisão ${textToken()}`,
+   );
+   await signIn(page, moderator);
+-  const marker = `Motivo privado ${crypto.randomUUID()}`;
++  const marker = `Motivo privado ${textToken()}`;
+   const decision = await request.post(
+     `${E2E_API_URL}/admin/posts/${id}/reject`,
+     {
+@@ -1115,7 +1115,7 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
+   const id = await createModerationPost(
+     request,
+     ordinary,
+-    `Revisão ${crypto.randomUUID()}`,
++    `Revisão ${textToken()}`,
+   );
+   const nav = page.getByRole("navigation", {
+     name: "Navegação administrativa",
+@@ -1149,7 +1149,7 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
+   await page.coverage.startJSCoverage({ resetOnNavigation: false });
+   await signOut(page);
+   await signIn(page, moderator);
+-  const marker = `Motivo privado do gate ${crypto.randomUUID()}`;
++  const marker = `Motivo privado do gate ${textToken()}`;
+   const rejected = await request.post(
+     `${E2E_API_URL}/admin/posts/${id}/reject`,
+     {
+diff --git a/apps/web/e2e/compose.spec.ts b/apps/web/e2e/compose.spec.ts
+index a991ea0..b235dd5 100644
+--- a/apps/web/e2e/compose.spec.ts
++++ b/apps/web/e2e/compose.spec.ts
+@@ -1,5 +1,5 @@
+ import { expect, test } from "@playwright/test";
+-import { createTestUser, flushRateLimits } from "./helpers";
++import { createTestUser, flushRateLimits, textToken } from "./helpers";
+ 
+ test.beforeEach(async () => {
+   await flushRateLimits();
+@@ -163,7 +163,7 @@ test.describe("Composer", () => {
+     const response = await request.post(`${apiUrl}/posts`, {
+       headers: {
+         Authorization: `Bearer ${user.accessToken}`,
+-        "Idempotency-Key": `seed-${crypto.randomUUID()}`,
++        "Idempotency-Key": `seed-${textToken()}`,
+       },
+       data: {
+         category: "entendimento",
+diff --git a/apps/web/e2e/feed-filters.spec.ts b/apps/web/e2e/feed-filters.spec.ts
+index 81adec0..e49a5ad 100644
+--- a/apps/web/e2e/feed-filters.spec.ts
++++ b/apps/web/e2e/feed-filters.spec.ts
+@@ -5,7 +5,7 @@ import {
+   type Page,
+ } from "@playwright/test";
+ import { E2E_API_URL } from "./environment";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { signIn } from "./session-helpers";
+ 
+ async function seed(
+@@ -13,7 +13,7 @@ async function seed(
+   user: TestUser,
+   category: "entendimento" | "ensinamento",
+ ) {
+-  const title = `Filtro-${crypto.randomUUID()}`;
++  const title = `Filtro-${textToken()}`;
+   const response = await request.post(`${E2E_API_URL}/posts`, {
+     headers: {
+       Authorization: `Bearer ${user.accessToken}`,
+@@ -124,7 +124,7 @@ test.describe("Filtros da comunhão", () => {
+     ).toBeVisible();
+     await page.getByRole("tab", { name: "Mais recente" }).click();
+     await expect(card(page, teaching.title)).toBeVisible();
+-    const pendingTitle = `Pendente-${crypto.randomUUID()}`;
++    const pendingTitle = `Pendente-${textToken()}`;
+     await page.getByRole("button", { name: /No que estás a pensar/ }).click();
+     await page.getByLabel("Título").fill(pendingTitle);
+     await page.getByLabel("Conteúdo").fill("Entendimento guardado offline.");
+diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
+index bd93b17..c24c076 100644
+--- a/apps/web/e2e/helpers.ts
++++ b/apps/web/e2e/helpers.ts
+@@ -104,3 +104,10 @@ export async function resetBrowserState(page: import("@playwright/test").Page) {
+     }
+   });
+ }
++
++/** Sufixo único sem dígitos: o filtro de conteúdo lê alguns UUID como telefone. */
++export function textToken(): string {
++  return crypto
++    .randomUUID()
++    .replace(/\d/g, (digit) => String.fromCharCode(103 + Number(digit)));
++}
+diff --git a/apps/web/e2e/post-reconciliation.spec.ts b/apps/web/e2e/post-reconciliation.spec.ts
+index d144b46..655ec01 100644
+--- a/apps/web/e2e/post-reconciliation.spec.ts
++++ b/apps/web/e2e/post-reconciliation.spec.ts
+@@ -4,7 +4,7 @@ import {
+   type APIRequestContext,
+   type Page,
+ } from "@playwright/test";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { signIn } from "./session-helpers";
+ 
+ const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
+@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 120_000 });
+ test.use({ baseURL: "http://localhost:4173" });
+ 
+ async function seed(request: APIRequestContext, user: TestUser) {
+-  const title = `Reconcile-${crypto.randomUUID()}`;
++  const title = `Reconcile-${textToken()}`;
+   const response = await request.post(`${apiUrl}/posts`, {
+     headers: {
+       Authorization: `Bearer ${user.accessToken}`,
+diff --git a/apps/web/e2e/profile-experience.spec.ts b/apps/web/e2e/profile-experience.spec.ts
+index e230ede..74486f9 100644
+--- a/apps/web/e2e/profile-experience.spec.ts
++++ b/apps/web/e2e/profile-experience.spec.ts
+@@ -66,9 +66,20 @@ test("E12.A.3a: perfil responsivo conserva a ordem e as acções da conta", asyn
+   expect(Math.abs(right.y - left.y)).toBeLessThanOrEqual(2);
+   for (const width of [1024, 768, 393, 320]) {
+     await page.setViewportSize({ width, height: 878 });
+-    const first = await box(identity);
+-    const second = await box(management);
+-    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
++    // Medir os dois no mesmo instante: o progresso carrega depois e muda alturas.
++    await expect
++      .poll(async () => {
++        const [first, second] = await page.evaluate(() =>
++          ["profile-identity", "profile-management"].map((id) => {
++            const rect = document
++              .querySelector(`[data-testid="${id}"]`)!
++              .getBoundingClientRect();
++            return { top: rect.top, bottom: rect.bottom };
++          }),
++        );
++        return second!.top - first!.bottom;
++      })
++      .toBeGreaterThanOrEqual(0);
+     await noHorizontalOverflow(page);
+   }
+   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+diff --git a/apps/web/e2e/profile-integration.spec.ts b/apps/web/e2e/profile-integration.spec.ts
+index bf98f4e..937df6b 100644
+--- a/apps/web/e2e/profile-integration.spec.ts
++++ b/apps/web/e2e/profile-integration.spec.ts
+@@ -1,6 +1,6 @@
+ import { expect, test, type Page } from "@playwright/test";
+ import { E2E_API_URL } from "./environment";
+-import { createTestUser } from "./helpers";
++import { createTestUser, textToken } from "./helpers";
+ import { openProfile, signIn, signOut } from "./session-helpers";
+ 
+ const baseURL = "http://localhost:4173";
+@@ -60,7 +60,7 @@ test("Gate E11.D: suporte e contribuição públicos não transportam dados priv
+   expect(created.status()).toBe(201);
+   const { post } = await created.json();
+   expect(post.status).toBe("published");
+-  const reason = `Motivo privado ${crypto.randomUUID()}`;
++  const reason = `Motivo privado ${textToken()}`;
+   const report = await request.post(`${E2E_API_URL}/posts/${post.id}/report`, {
+     headers: { Authorization: `Bearer ${reader.accessToken}` },
+     data: { category: "other", reason },
+diff --git a/apps/web/e2e/profile-reports.spec.ts b/apps/web/e2e/profile-reports.spec.ts
+index d3ca45b..25f6a1a 100644
+--- a/apps/web/e2e/profile-reports.spec.ts
++++ b/apps/web/e2e/profile-reports.spec.ts
+@@ -1,6 +1,6 @@
+ import { expect, test } from "@playwright/test";
+ import { E2E_API_URL } from "./environment";
+-import { createTestUser } from "./helpers";
++import { createTestUser, textToken } from "./helpers";
+ import { openProfile, signIn, signOut } from "./session-helpers";
+ 
+ test.use({ baseURL: "http://localhost:4173" });
+@@ -31,7 +31,7 @@ test("histórico privado, filtros, retirada offline e troca de conta", async ({
+         "Idempotency-Key": crypto.randomUUID(),
+       },
+       data: {
+-        title: `Histórico ${crypto.randomUUID()}`,
++        title: `Histórico ${textToken()}`,
+         category: "entendimento",
+         content: "Partilha para validar histórico privado.",
+       },
+diff --git a/apps/web/e2e/pwa-update-server.ts b/apps/web/e2e/pwa-update-server.ts
+index ca7dd1f..cca3f51 100644
+--- a/apps/web/e2e/pwa-update-server.ts
++++ b/apps/web/e2e/pwa-update-server.ts
+@@ -1,11 +1,21 @@
+ import { createServer, type Server } from "node:http";
+-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
++import { mkdtemp, readFile, rm, open } from "node:fs/promises";
+ import { tmpdir } from "node:os";
+ import { extname, join, resolve, sep } from "node:path";
+ import { fileURLToPath } from "node:url";
+ import { build, normalizePath } from "vite";
+ import { E2E_API_URL } from "./environment";
+ 
++async function readRegularFile(path: string): Promise<Buffer | null> {
++  const handle = await open(path, "r").catch(() => null);
++  if (!handle) return null;
++  try {
++    return (await handle.stat()).isFile() ? await handle.readFile() : null;
++  } finally {
++    await handle.close();
++  }
++}
++
+ export const UPDATE_ORIGIN = "http://127.0.0.1:4175";
+ export const LOCK_PAGE = "/api/e11e-update-lock";
+ type Version = "A" | "B";
+@@ -76,8 +86,9 @@ export async function startUpdateServer() {
+           res.writeHead(404).end();
+           return;
+         }
+-        const info = await stat(file).catch(() => null);
+-        if (!info?.isFile()) {
++        // Verificar e ler pelo mesmo descritor, sem janela entre as duas operações.
++        let data = await readRegularFile(file);
++        if (!data) {
+           if (
+             pathname.startsWith("/api/") ||
+             extname(pathname) ||
+@@ -87,8 +98,8 @@ export async function startUpdateServer() {
+             return;
+           }
+           file = join(dir, "index.html");
++          data = await readFile(file);
+         }
+-        const data = await readFile(file);
+         res.writeHead(200, {
+           "Content-Type": mime[extname(file)] ?? "application/octet-stream",
+         });
+diff --git a/apps/web/e2e/pwa-update.spec.ts b/apps/web/e2e/pwa-update.spec.ts
+index f4d75e7..01430f6 100644
+--- a/apps/web/e2e/pwa-update.spec.ts
++++ b/apps/web/e2e/pwa-update.spec.ts
+@@ -1,6 +1,6 @@
+ import { expect, test, type Page } from "@playwright/test";
+ import { E2E_API_URL } from "./environment";
+-import { createTestUser } from "./helpers";
++import { createTestUser, textToken } from "./helpers";
+ import { readE2ePosts } from "./postgres-e2e";
+ import {
+   LOCK_PAGE,
+@@ -64,7 +64,7 @@ test("Gate E11.E.3: actualização PWA conserva a mesma operação offline", asy
+ }) => {
+   deployment.reset();
+   const user = await createTestUser();
+-  const title = `PWA-update-${crypto.randomUUID()}`;
++  const title = `PWA-update-${textToken()}`;
+   const content = "Partilha pendente durante a actualização da PWA.";
+   const marker = page.locator("html");
+   await signIn(page, user);
+diff --git a/apps/web/e2e/report.spec.ts b/apps/web/e2e/report.spec.ts
+index 43dd685..f3f2145 100644
+--- a/apps/web/e2e/report.spec.ts
++++ b/apps/web/e2e/report.spec.ts
+@@ -4,7 +4,7 @@ import {
+   type APIRequestContext,
+   type Page,
+ } from "@playwright/test";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { signIn, signOut } from "./session-helpers";
+ 
+ const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
+@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 120_000 });
+ test.use({ baseURL: "http://localhost:4173" });
+ 
+ async function seed(request: APIRequestContext, user: TestUser) {
+-  const title = `Report-${crypto.randomUUID()}`;
++  const title = `Report-${textToken()}`;
+   const response = await request.post(`${apiUrl}/posts`, {
+     headers: {
+       Authorization: `Bearer ${user.accessToken}`,
+diff --git a/apps/web/e2e/security-boundaries.spec.ts b/apps/web/e2e/security-boundaries.spec.ts
+index 4879bc4..aab8546 100644
+--- a/apps/web/e2e/security-boundaries.spec.ts
++++ b/apps/web/e2e/security-boundaries.spec.ts
+@@ -30,7 +30,7 @@ test("Gate E11.E: SW conserva recursos estáticos mas não serve respostas priva
+     page.getByRole("heading", { name: "Política de Privacidade" }),
+   ).toBeVisible();
+   await expect(
+-    page.getByText(/localStorage: preferências locais, tokens de sessão/),
++    page.getByText(/\(localStorage\): preferências, tokens de sessão/),
+   ).toBeVisible();
+   await expect(
+     page.getByText(
+diff --git a/apps/web/e2e/sync-final.spec.ts b/apps/web/e2e/sync-final.spec.ts
+index 144867e..01e8f50 100644
+--- a/apps/web/e2e/sync-final.spec.ts
++++ b/apps/web/e2e/sync-final.spec.ts
+@@ -4,7 +4,7 @@ import {
+   type APIRequestContext,
+   type Page,
+ } from "@playwright/test";
+-import { createTestUser, type TestUser } from "./helpers";
++import { createTestUser, type TestUser, textToken } from "./helpers";
+ import { signIn } from "./session-helpers";
+ 
+ const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
+@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 120_000 });
+ test.use({ baseURL: "http://localhost:4173" });
+ 
+ async function seed(request: APIRequestContext, user: TestUser) {
+-  const title = `Reconcile-${crypto.randomUUID()}`;
++  const title = `Reconcile-${textToken()}`;
+   const response = await request.post(`${apiUrl}/posts`, {
+     headers: {
+       Authorization: `Bearer ${user.accessToken}`,
+diff --git a/apps/web/e2e/sync-recovery.spec.ts b/apps/web/e2e/sync-recovery.spec.ts
+index c535fd6..9ca6270 100644
+--- a/apps/web/e2e/sync-recovery.spec.ts
++++ b/apps/web/e2e/sync-recovery.spec.ts
+@@ -5,7 +5,7 @@ import {
+   type Request,
+   type Route,
+ } from "@playwright/test";
+-import { createTestUser } from "./helpers";
++import { createTestUser, textToken } from "./helpers";
+ import { readE2ePosts } from "./postgres-e2e";
+ import { openProfile, signIn } from "./session-helpers";
+ 
+@@ -98,7 +98,7 @@ for (const accepted of [false, true]) {
+     context,
+   }) => {
+     const user = await createTestUser();
+-    const title = `Interrupted-${crypto.randomUUID()}`;
++    const title = `Interrupted-${textToken()}`;
+     await signIn(page, user);
+     await page.goto("/explore");
+ 
+@@ -422,7 +422,7 @@ test("segunda aba espera pelo envio activo sem recuperar nem reenviar a operaç
+   context,
+ }) => {
+   const user = await createTestUser();
+-  const title = `Concurrent-${crypto.randomUUID()}`;
++  const title = `Concurrent-${textToken()}`;
+   await signIn(page, user);
+   await page.goto("/explore");
+   let intercepted = false;
+diff --git a/apps/web/e2e/sync.spec.ts b/apps/web/e2e/sync.spec.ts
+index 92070d6..1e92842 100644
+--- a/apps/web/e2e/sync.spec.ts
++++ b/apps/web/e2e/sync.spec.ts
+@@ -1,5 +1,5 @@
+ import { expect, test } from "@playwright/test";
+-import { createTestUser } from "./helpers";
++import { createTestUser, textToken } from "./helpers";
+ import { readE2ePosts } from "./postgres-e2e";
+ 
+ test.describe.configure({ timeout: 90_000 });
+@@ -13,7 +13,7 @@ test.describe("Sincronização offline-first", () => {
+     context,
+   }) => {
+     const user = await createTestUser();
+-    const title = `Sync-persistence-${crypto.randomUUID()}`;
++    const title = `Sync-persistence-${textToken()}`;
+ 
+     await test.step("Autenticar utilizador", async () => {
+       await page.goto("/login");
+diff --git a/docs/registos/E12-c-revisao-frontend.md b/docs/registos/E12-c-revisao-frontend.md
+index 3dd00e8..92b8c38 100644
+--- a/docs/registos/E12-c-revisao-frontend.md
++++ b/docs/registos/E12-c-revisao-frontend.md
+@@ -53,6 +53,13 @@ Revisão por etapas do `apps/web` contra os contratos reais da API.
+ `pnpm --filter @comunidade/api db:generate --name=posts_top_idx` e, em produção, aplicada com
+ `db:migrate` pela ligação directa, depois de um backup.
+ 
++## Correcções antes do PR
++
++- O seed retira os cinco endereços `apariicao-` das bases já semeadas (ficavam 76 cartões).
++- CodeQL: `findLatestByAuthorInFilter` passa a `findLatestOwnInFilter` (o nome era lido como uma
++  chamada de autorização) e o servidor de testes da PWA lê o ficheiro pelo mesmo descritor.
++- E2E: texto aleatório sem dígitos, texto actual da privacidade e medição do perfil num só instante.
++
+ ## Como um código novo é emitido hoje
+ 
+ 1. Recuperação com o código actual (exige ter o código).

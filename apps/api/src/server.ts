@@ -54,6 +54,19 @@ export interface BuildServerOptions {
 
 const LOG_REDACT_PATHS = [
   "req.headers.authorization",
+  "req.body.currentPassword",
+  "req.body.newPassword",
+  "req.body.newPasswordConfirmation",
+  "req.body.password",
+  "req.body.passwordConfirmation",
+  "req.body.code",
+  "req.body.recoverySession",
+  "req.body.answer1",
+  "req.body.answer2",
+  "req.body.answer3",
+  "req.body.securityQ1",
+  "req.body.securityQ2",
+  "req.body.securityQ3",
   "req.headers.cookie",
   'req.headers["x-origin-auth"]',
   'req.headers["x-forwarded-for"]',
@@ -130,6 +143,9 @@ export async function buildServer({
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, {
     origin: env.CORS_ORIGIN.split(",").map((s) => s.trim()),
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
+    // A PWA precisa de ler o Retry-After para não insistir durante um 429.
+    exposedHeaders: ["Retry-After"],
     // Sem `credentials`: a autenticação é por Authorization: Bearer, não por cookies.
   });
   await app.register(rateLimit, {
@@ -159,7 +175,7 @@ export async function buildServer({
   if (redis) attachRedisErrorLogging(redis, app.log);
   if (redis && !(await waitUntilReady(redis))) {
     app.log.warn(
-      "Redis indisponível no arranque — rate limit pode falhar em aberto.",
+      "Redis indisponível no arranque — rate limits específicos recorrem a memória por processo.",
     );
   }
   if (redis) {
@@ -194,21 +210,6 @@ export async function buildServer({
   });
 
   if (dbBundle) {
-    await app.register(authRoutes, {
-      env,
-      db: dbBundle.db,
-      password,
-      recovery,
-      jwt,
-      limiters,
-    });
-    await app.register(accountRoutes, {
-      env,
-      db: dbBundle.db,
-      password,
-      jwt,
-      limiters,
-    });
     const cardsCache = createCardsCache({
       redis,
       cards: cardsRepo(dbBundle.db),
@@ -219,6 +220,23 @@ export async function buildServer({
       db: dbBundle.db,
       logger: app.log,
       ttlSeconds: env.FEED_CACHE_TTL_S,
+    });
+    await app.register(authRoutes, {
+      env,
+      db: dbBundle.db,
+      password,
+      recovery,
+      jwt,
+      limiters,
+      feedCache,
+    });
+    await app.register(accountRoutes, {
+      env,
+      db: dbBundle.db,
+      password,
+      jwt,
+      limiters,
+      feedCache,
     });
     await app.register(cardsRoutes, { cache: cardsCache, limiters });
     await app.register(postsRoutes, {
@@ -252,6 +270,16 @@ export async function buildServer({
           log: app.log,
           intervalMs: env.OUTBOX_WORKER_INTERVAL_MS,
           batchSize: env.OUTBOX_WORKER_BATCH_SIZE,
+          handlers: {
+            "user.deletion_requested": async () => {
+              if (!(await feedCache.invalidate()))
+                throw new Error("feed_cache_invalidation_failed");
+            },
+            "user.deletion_cancelled": async () => {
+              if (!(await feedCache.invalidate()))
+                throw new Error("feed_cache_invalidation_failed");
+            },
+          },
         });
       });
       app.addHook("onClose", async () => {

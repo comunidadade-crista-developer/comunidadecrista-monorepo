@@ -3,6 +3,8 @@ import {
   AdminListPostsQuery,
   AdminListPostsResponse,
   AdminListReportsQuery,
+  AdminReportGroupsQuery,
+  AdminReportGroupsResponse,
   AdminModerationLogQuery,
   AdminModerationLogResponse,
   AdminModerationResponse,
@@ -14,6 +16,7 @@ import {
 } from "@comunidade/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
 import type { JwtService } from "../auth/jwt.js";
 import { requireAdmin, requireAuth } from "../auth/middleware.js";
 import type { RateLimitResult, RateLimiters } from "../auth/rate-limit.js";
@@ -25,6 +28,7 @@ import {
   listAdminModerationLog,
   listAdminPosts,
   listAdminReports,
+  listAdminReportGroups,
   rejectPost,
   type AdminServiceError,
 } from "../services/admin.js";
@@ -80,7 +84,24 @@ export async function adminRoutes(
   { db, jwt, limiters, feedCache }: AdminRoutesOptions,
 ): Promise<void> {
   const f = app.withTypeProvider<ZodTypeProvider>();
-  const adminPre = [requireAuth(jwt), requireAdmin(db)];
+  const adminPre = [requireAuth(jwt, db), requireAdmin(db)];
+
+  // Prova de autorização sem devolver conteúdo de moderação.
+  f.get(
+    "/admin/session",
+    {
+      preValidation: adminPre,
+      schema: { response: { 204: z.undefined(), ...ReadErrors } },
+    },
+    async (request, reply) => {
+      const rl = await limiters.checkAdminRead(request.user!.id);
+      if (!rl.allowed) return tooMany(reply, rl);
+      return reply
+        .header("Cache-Control", "no-store")
+        .code(204)
+        .send(undefined);
+    },
+  );
 
   f.get(
     "/admin/posts",
@@ -157,6 +178,24 @@ export async function adminRoutes(
       const r = await rejectPost(db, adminId, request.params.id, request.body);
       if (!r.ok) return sendServiceError(reply, r.error);
       // Um post em revisão nunca esteve no feed público: não há nada a invalidar.
+      return reply.code(200).send(r.data);
+    },
+  );
+
+  f.get(
+    "/admin/reports/groups",
+    {
+      preValidation: adminPre,
+      schema: {
+        querystring: AdminReportGroupsQuery,
+        response: { 200: AdminReportGroupsResponse, ...ReadErrors },
+      },
+    },
+    async (request, reply) => {
+      const rl = await limiters.checkAdminRead(request.user!.id);
+      if (!rl.allowed) return tooMany(reply, rl);
+      const r = await listAdminReportGroups(db, request.query);
+      if (!r.ok) return sendServiceError(reply, r.error);
       return reply.code(200).send(r.data);
     },
   );

@@ -44,12 +44,26 @@ if (!parsed.success) {
 }
 const cardsData = parsed.data;
 
+/** Endereços publicados com erro ortográfico e já corrigidos no ficheiro. */
+const RENAMED_SLUGS = [
+  "a-maria-madalena",
+  "no-caminho-de-emaus",
+  "aos-onze",
+  "a-tome",
+  "no-mar-de-tiberiades",
+].map((suffix) => ({
+  from: `apariicao-${suffix}`,
+  to: `aparicao-${suffix}`,
+}));
+
 const { db, pool } = createDb(env.DATABASE_URL);
 const repo = cardsRepo(db);
 const redis = createRedis(env.REDIS_URL);
 let exitCode = 0;
 
 try {
+  const retired = await repo.retireSlugs(RENAMED_SLUGS);
+  if (retired > 0) console.log(`Endereços antigos corrigidos: ${retired}.`);
   const { created, updated } = await repo.upsertMany(cardsData);
   console.log(`Seed concluído: ${created} criados, ${updated} actualizados.`);
 

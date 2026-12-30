@@ -8,22 +8,51 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "typecheck:e2e": "tsc --project tsconfig.e2e.json --noEmit",
     "lint": "eslint src --max-warnings 0",
-    "test": "echo 'no tests yet' && exit 0",
-    "test:ci": "echo 'no tests yet' && exit 0"
+    "test": "echo 'no unit tests yet' && exit 0",
+    "test:ci": "echo 'no unit tests yet' && exit 0",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:auth": "playwright test auth.spec.ts",
+    "test:e2e:offline": "playwright test offline.spec.ts"
   },
   "dependencies": {
     "@comunidade/shared": "workspace:*",
+    "@radix-ui/react-dialog": "^1.1.4",
+    "@radix-ui/react-dropdown-menu": "^2.2.1",
+    "@radix-ui/react-tooltip": "^1.1.5",
+    "@tanstack/react-query": "^5.62.7",
+    "@tanstack/react-router": "^1.87.0",
+    "clsx": "^2.1.1",
+    "dexie": "^4.0.10",
+    "dexie-react-hooks": "^1.1.7",
+    "lucide-react": "^0.468.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.54.2",
+    "tailwind-merge": "^2.6.0",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@comunidade/config": "workspace:*",
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/postcss": "^4.0.0",
+    "@tanstack/router-devtools": "^1.87.0",
+    "@tanstack/router-plugin": "^1.87.0",
+    "@types/node": "^24.19.2",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.3.0",
+    "autoprefixer": "^10.4.20",
     "eslint": "^10.15.0",
+    "ioredis": "^5.4.1",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vite-plugin-pwa": "^1.3.0",
+    "workbox-window": "^7.4.1"
   }
 }

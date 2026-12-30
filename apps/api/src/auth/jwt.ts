@@ -13,6 +13,7 @@ import type { Env } from "../env.js";
 export interface AccessTokenPayload {
   sub: string;
   role: "user" | "admin";
+  accessEpoch?: string;
 }
 
 export type RecoveryMethod = "code" | "questions";
@@ -21,6 +22,7 @@ export interface RecoverySessionPayload {
   sub: string;
   jti: string;
   method: RecoveryMethod;
+  generation?: string;
   expiresAt: Date;
 }
 
@@ -28,7 +30,11 @@ export interface JwtService {
   readonly keyId: string;
   signAccessToken(payload: AccessTokenPayload): Promise<string>;
   verifyAccessToken(token: string): Promise<AccessTokenPayload>;
-  signRecoverySession(userId: string, method?: RecoveryMethod): Promise<string>;
+  signRecoverySession(
+    userId: string,
+    method?: RecoveryMethod,
+    generation?: string,
+  ): Promise<string>;
   verifyRecoverySession(token: string): Promise<RecoverySessionPayload>;
 }
 
@@ -129,6 +135,7 @@ export async function createJwtService(env: Env): Promise<JwtService> {
         const { payload } = await jwtVerify(token, candidate.key, {
           ...opts,
           algorithms: ["EdDSA"],
+          requiredClaims: ["exp"],
         });
         return payload;
       } catch (err) {
@@ -151,8 +158,8 @@ export async function createJwtService(env: Env): Promise<JwtService> {
 
   return {
     keyId: current.kid,
-    async signAccessToken({ sub, role }) {
-      return new SignJWT({ role })
+    async signAccessToken({ sub, role, accessEpoch }) {
+      return new SignJWT({ role, ...(accessEpoch ? { accessEpoch } : {}) })
         .setProtectedHeader(header)
         .setSubject(sub)
         .setIssuedAt()
@@ -165,10 +172,25 @@ export async function createJwtService(env: Env): Promise<JwtService> {
       const payload = await verify(token, accessOpts);
       if (typeof payload.sub !== "string") throw new Error("invalid_subject");
       const role = payload.role === "admin" ? "admin" : "user";
-      return { sub: payload.sub, role };
+      if (
+        payload.accessEpoch !== undefined &&
+        typeof payload.accessEpoch !== "string"
+      )
+        throw new Error("invalid_access_epoch");
+      return {
+        sub: payload.sub,
+        role,
+        ...(typeof payload.accessEpoch === "string"
+          ? { accessEpoch: payload.accessEpoch }
+          : {}),
+      };
     },
-    async signRecoverySession(userId, method = "questions") {
-      return new SignJWT({ purpose: "recovery", method })
+    async signRecoverySession(userId, method = "questions", generation) {
+      return new SignJWT({
+        purpose: "recovery",
+        method,
+        ...(generation ? { generation } : {}),
+      })
         .setProtectedHeader(header)
         .setSubject(userId)
         .setJti(randomUUID())
@@ -193,6 +215,9 @@ export async function createJwtService(env: Env): Promise<JwtService> {
         sub: payload.sub,
         jti: payload.jti,
         method: payload.method,
+        ...(typeof payload.generation === "string"
+          ? { generation: payload.generation }
+          : {}),
         expiresAt: new Date(payload.exp * 1000),
       };
     },

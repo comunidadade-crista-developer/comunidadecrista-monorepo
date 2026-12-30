@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createFeedCache } from "../../src/cache/feed-cache.js";
+import { accountDeletionRepo } from "../../src/repositories/account-deletion.js";
 import { closeTestDb, getTestDb, truncateAll } from "../helpers/db.js";
 import { makePost, makeUser } from "../helpers/factories.js";
 
@@ -76,6 +77,30 @@ describe("feed-cache", () => {
     const b = await cache.list(first);
     expect(b.cacheHit).toBe(true);
     expect(b.posts.map((p) => p.title)).toEqual(["A"]);
+  });
+
+  it("Gate E11.C: cache pública nunca contém identidade de criação nem hash", async () => {
+    const redis = new FakeRedis();
+    const cache = await build(redis);
+    const author = await makeUser();
+    const creationKey = crypto.randomUUID();
+    const creationRequestHash = "a".repeat(64);
+    const post = await makePost(author.id, {
+      creationKey,
+      creationRequestHash,
+    });
+    const page = await cache.list(first);
+    expect(page.posts[0]).toMatchObject({ id: post.id, isMine: false });
+    expect(page.posts[0]).not.toHaveProperty("creationKey");
+    expect(JSON.stringify([...redis.store.values()])).not.toContain(
+      creationKey,
+    );
+    expect(JSON.stringify([...redis.store.values()])).not.toContain(
+      creationRequestHash,
+    );
+    expect((await cache.list(first)).posts[0]).not.toHaveProperty(
+      "creationKey",
+    );
   });
 
   it("invalidar muda a versão: a leitura seguinte vê o estado novo", async () => {
@@ -204,3 +229,31 @@ describe("feed-cache", () => {
     expect(page.posts.map((p) => p.title)).toEqual(["visível"]);
   });
 });
+
+for (const postsMode of ["anonymize", "delete"] as const) {
+  it(`E12.A.3b: cache antiga após falha de invalidação (${postsMode}) não expõe a conta`, async () => {
+    const redis = new FakeRedis();
+    const cache = await build(redis);
+    const author = await makeUser({ username: "autor-apagamento" });
+    const post = await makePost(author.id);
+    expect((await cache.list(first)).posts[0]?.author?.username).toBe(
+      author.username,
+    );
+    expect((await cache.list(first)).cacheHit).toBe(true);
+    await accountDeletionRepo(await getTestDb()).request({
+      userId: author.id,
+      postsMode,
+    });
+    redis.failWith = new Error("Redis indisponível");
+    expect(await cache.invalidate()).toBe(false);
+    redis.failWith = null;
+    const page = await cache.list(first);
+    expect(page.cacheHit).toBe(false);
+    if (postsMode === "delete") expect(page.posts).toHaveLength(0);
+    else
+      expect(page.posts).toEqual([
+        expect.objectContaining({ id: post.id, author: null }),
+      ]);
+    expect(JSON.stringify(page.posts)).not.toContain(author.username);
+  });
+}

@@ -1,4 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { recoveryGeneration } from "../auth/recovery.js";
+import {
+  ACCOUNT_DELETION_GRACE_DAYS,
+  withinDeletionGrace,
+} from "./account-deletion.js";
 import type { Database } from "../db/client.js";
 import {
   pendingPasswordResets,
@@ -13,9 +19,34 @@ type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export interface ConsumedSession {
   jti: string;
   expiresAt: Date;
+  generation?: string;
+  graceDays?: number;
 }
 
 export type ResetOutcome = "ok" | "replayed";
+
+async function lockRecoveryAccount(
+  tx: Tx,
+  userId: string,
+  session: ConsumedSession,
+): Promise<boolean> {
+  const [user] = await tx
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  return (
+    !!user &&
+    !user.deletedAt &&
+    withinDeletionGrace(
+      user.deletionRequestedAt,
+      session.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
+    ) &&
+    !!session.generation &&
+    session.expiresAt > new Date() &&
+    recoveryGeneration(user) === session.generation
+  );
+}
 
 async function consumeSession(
   tx: Tx,
@@ -49,8 +80,11 @@ export function recoveryRepo(db: Database) {
       userId: string;
       passwordHash: string;
       recoveryCodeHash: string;
+      recoveryLookup: string | null;
     }): Promise<ResetOutcome> {
       return db.transaction(async (tx) => {
+        if (!(await lockRecoveryAccount(tx, args.userId, args.session)))
+          return "replayed" as const;
         if (!(await consumeSession(tx, args.session)))
           return "replayed" as const;
         await tx
@@ -58,6 +92,9 @@ export function recoveryRepo(db: Database) {
           .set({
             passwordHash: args.passwordHash,
             recoveryCodeHash: args.recoveryCodeHash,
+            recoveryLookup: args.recoveryLookup,
+            recoveryLookupBlocked: false,
+            accessEpoch: randomUUID(),
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));
@@ -76,6 +113,8 @@ export function recoveryRepo(db: Database) {
       effectiveAt: Date;
     }): Promise<ResetOutcome> {
       return db.transaction(async (tx) => {
+        if (!(await lockRecoveryAccount(tx, args.userId, args.session)))
+          return "replayed" as const;
         if (!(await consumeSession(tx, args.session)))
           return "replayed" as const;
         await tx
@@ -116,22 +155,51 @@ export function recoveryRepo(db: Database) {
 
     async applyPendingIfDue(args: {
       userId: string;
+      expectedPasswordHash: string;
+      graceDays?: number;
       recoveryCodeHash: string;
-    }): Promise<boolean> {
+      recoveryLookup: string | null;
+    }): Promise<{ accessEpoch: string } | null> {
       return db.transaction(async (tx) => {
+        const [user] = await tx
+          .select({
+            deletedAt: users.deletedAt,
+            deletionRequestedAt: users.deletionRequestedAt,
+          })
+          .from(users)
+          .where(eq(users.id, args.userId))
+          .for("update");
+        if (
+          !user ||
+          user.deletedAt ||
+          !withinDeletionGrace(
+            user.deletionRequestedAt,
+            args.graceDays ?? ACCOUNT_DELETION_GRACE_DAYS,
+          )
+        )
+          return null;
         const [pending] = await tx
           .select()
           .from(pendingPasswordResets)
           .where(eq(pendingPasswordResets.userId, args.userId))
           .for("update")
           .limit(1);
-        if (!pending || pending.effectiveAt > new Date()) return false;
+        if (
+          !pending ||
+          pending.passwordHash !== args.expectedPasswordHash ||
+          pending.effectiveAt > new Date()
+        )
+          return null;
 
+        const accessEpoch = randomUUID();
         await tx
           .update(users)
           .set({
             passwordHash: pending.passwordHash,
             recoveryCodeHash: args.recoveryCodeHash,
+            recoveryLookup: args.recoveryLookup,
+            recoveryLookupBlocked: false,
+            accessEpoch,
             updatedAt: new Date(),
           })
           .where(eq(users.id, args.userId));
@@ -139,7 +207,7 @@ export function recoveryRepo(db: Database) {
         await tx
           .delete(pendingPasswordResets)
           .where(eq(pendingPasswordResets.userId, args.userId));
-        return true;
+        return { accessEpoch };
       });
     },
   };

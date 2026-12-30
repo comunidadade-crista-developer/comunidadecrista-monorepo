@@ -3,17 +3,25 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  ne,
+  or,
   sql,
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { decodeCursor, encodeCursor } from "@comunidade/shared";
-import type { FeedFilter, PostCategory, PostStatus } from "@comunidade/shared";
+import type {
+  FeedFilter,
+  OwnPostsQuery,
+  PostCategory,
+  PostStatus,
+} from "@comunidade/shared";
 import type { Executor } from "../db/client.js";
-import { postLikes, posts } from "../db/schema.js";
+import { gospelCards, moderationLog, postLikes, posts } from "../db/schema.js";
 import type { NewPost, Post } from "../db/schema.js";
 
 export type { FeedFilter };
@@ -46,6 +54,58 @@ export function exactTs(column: AnyPgColumn) {
 
 export function postsRepo(db: Executor) {
   return {
+    async studyParticipation(
+      authorId: string,
+    ): Promise<{ slug: string; published: boolean; review: boolean }[]> {
+      return db
+        .select({
+          slug: gospelCards.slug,
+          published: sql<boolean>`bool_or(${posts.publishedAt} is not null)`,
+          review: sql<boolean>`bool_or(${posts.status} = 'pending_review' and ${posts.deletedAt} is null)`,
+        })
+        .from(posts)
+        .innerJoin(gospelCards, eq(posts.gospelCardId, gospelCards.id))
+        .where(
+          and(
+            eq(posts.authorId, authorId),
+            eq(posts.category, "entendimento"),
+            or(
+              isNotNull(posts.publishedAt),
+              and(eq(posts.status, "pending_review"), isNull(posts.deletedAt)),
+            ),
+          ),
+        )
+        .groupBy(gospelCards.slug);
+    },
+
+    /** Inclui soft deletes: uma criação apagada não pode ser recriada por retry. */
+    async findByCreationKey(
+      authorId: string,
+      key: string,
+    ): Promise<Post | null> {
+      const [row] = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.authorId, authorId), eq(posts.creationKey, key)))
+        .limit(1);
+      return row ?? null;
+    },
+
+    async findOwnCreationKeys(authorId: string, ids: string[]) {
+      if (ids.length === 0) return [];
+      return db
+        .select({ id: posts.id, key: posts.creationKey })
+        .from(posts)
+        .where(
+          and(
+            eq(posts.authorId, authorId),
+            eq(posts.authorHidden, false),
+            isNull(posts.deletedAt),
+            inArray(posts.id, ids),
+          ),
+        );
+    },
+
     async create(data: NewPost): Promise<Post> {
       const now = new Date();
       const publishedAt = data.status === "published" ? now : null;
@@ -56,12 +116,13 @@ export function postsRepo(db: Executor) {
       return row!;
     },
 
-    async findLatestByAuthorInFilter(
+    async findLatestOwnInFilter(
       authorId: string,
       opts: {
         gospelCardId?: string;
         category?: PostCategory;
         statuses?: PostStatus[];
+        publishedSince?: Date;
       } = {},
     ): Promise<Post | null> {
       const conds = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
@@ -72,6 +133,16 @@ export function postsRepo(db: Executor) {
       conds.push(
         inArray(posts.status, opts.statuses ?? ["published", "pending_review"]),
       );
+      // Só limitar a idade das publicações confirmadas; as que aguardam
+      // revisão continuam elegíveis até serem resolvidas.
+      if (opts.publishedSince) {
+        conds.push(
+          or(
+            ne(posts.status, "published"),
+            gte(posts.createdAt, opts.publishedSince),
+          )!,
+        );
+      }
       const [row] = await db
         .select()
         .from(posts)
@@ -237,6 +308,59 @@ export function postsRepo(db: Executor) {
       };
     },
 
+    async listOwnPage(authorId: string, opts: OwnPostsQuery) {
+      const scope = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
+      const conditions = [...scope];
+      if (opts.status) conditions.push(eq(posts.status, opts.status));
+      if (opts.search)
+        conditions.push(sql`(
+        strpos(lower(${posts.title}), lower(${opts.search})) > 0 OR
+        strpos(lower(${posts.content}), lower(${opts.search})) > 0
+      )`);
+      const cursor =
+        opts.cursor === undefined
+          ? null
+          : decodeCursor(opts.cursor, "own_posts");
+      if (opts.cursor !== undefined && cursor?.k !== "own_posts")
+        throw new InvalidCursorError();
+      if (cursor?.k === "own_posts")
+        conditions.push(
+          sql`(${posts.createdAt}, ${posts.id}) < (${cursor.t}::timestamptz, ${cursor.id}::uuid)`,
+        );
+      const rows = await db
+        .select({
+          post: posts,
+          ts: exactTs(posts.createdAt),
+          // Drizzle remove qualificadores de colunas na projecção de uma tabela.
+          // Preservar explicitamente a referência à linha exterior da subconsulta.
+          moderationReason: sql<
+            string | null
+          >`case when ${posts.status} = 'rejected' then (
+          select ${moderationLog.reason} from ${moderationLog}
+          where "moderation_log"."post_id" = "posts"."id" and ${moderationLog.action} = 'rejected'
+          order by ${moderationLog.createdAt} desc, ${moderationLog.id} desc limit 1
+        ) else null end`,
+        })
+        .from(posts)
+        .where(and(...conditions))
+        .orderBy(desc(posts.createdAt), desc(posts.id))
+        .limit(opts.limit + 1);
+      const [summary] = await db
+        .select({ total: count() })
+        .from(posts)
+        .where(and(...scope));
+      const page = rows.slice(0, opts.limit);
+      const last = page[page.length - 1];
+      return {
+        rows: page,
+        total: summary?.total ?? 0,
+        nextCursor:
+          rows.length > opts.limit && last
+            ? encodeCursor({ k: "own_posts", t: last.ts, id: last.post.id })
+            : null,
+      };
+    },
+
     /** Os posts do próprio autor (qualquer estado, menos apagados), mais recentes primeiro. */
     async listByAuthor(authorId: string, limit = 50): Promise<Post[]> {
       return db
@@ -309,6 +433,28 @@ export function postLikesRepo(db: Executor) {
         .where(and(eq(postLikes.postId, postId), eq(postLikes.userId, userId)))
         .returning({ postId: postLikes.postId });
       return result.length > 0;
+    },
+
+    /** Contador e Amém do espectador na mesma leitura da BD (uma consulta por página). */
+    async findViewerLikeStates(userId: string, postIds: string[]) {
+      if (postIds.length === 0) return [];
+      const rows = await db
+        .select({
+          postId: posts.id,
+          likesCount: posts.likesCount,
+          likedPostId: postLikes.postId,
+        })
+        .from(posts)
+        .leftJoin(
+          postLikes,
+          and(eq(postLikes.postId, posts.id), eq(postLikes.userId, userId)),
+        )
+        .where(inArray(posts.id, postIds));
+      return rows.map((row) => ({
+        postId: row.postId,
+        likesCount: row.likesCount,
+        isLiked: row.likedPostId !== null,
+      }));
     },
 
     /** Dos `postIds` dados, quais o utilizador curtiu (decorar uma página do feed). */
