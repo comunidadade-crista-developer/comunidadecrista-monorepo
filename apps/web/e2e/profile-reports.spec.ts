@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { E2E_API_URL } from "./environment";
-import { createTestUser } from "./helpers";
+import { createTestUser, textToken } from "./helpers";
 import { openProfile, signIn, signOut } from "./session-helpers";
 
 test.use({ baseURL: "http://localhost:4173" });
@@ -31,7 +31,7 @@ test("histórico privado, filtros, retirada offline e troca de conta", async ({
         "Idempotency-Key": crypto.randomUUID(),
       },
       data: {
-        title: `Histórico ${crypto.randomUUID()}`,
+        title: `Histórico ${textToken()}`,
         category: "entendimento",
         content: "Partilha para validar histórico privado.",
       },

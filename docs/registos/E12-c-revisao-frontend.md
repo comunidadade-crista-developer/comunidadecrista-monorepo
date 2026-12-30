@@ -53,6 +53,13 @@ Revisão por etapas do `apps/web` contra os contratos reais da API.
 `pnpm --filter @comunidade/api db:generate --name=posts_top_idx` e, em produção, aplicada com
 `db:migrate` pela ligação directa, depois de um backup.
 
+## Correcções antes do PR
+
+- O seed retira os cinco endereços `apariicao-` das bases já semeadas (ficavam 76 cartões).
+- CodeQL: `findLatestByAuthorInFilter` passa a `findLatestOwnInFilter` (o nome era lido como uma
+  chamada de autorização) e o servidor de testes da PWA lê o ficheiro pelo mesmo descritor.
+- E2E: texto aleatório sem dígitos, texto actual da privacidade e medição do perfil num só instante.
+
 ## Como um código novo é emitido hoje
 
 1. Recuperação com o código actual (exige ter o código).

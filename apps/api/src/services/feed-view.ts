@@ -61,7 +61,7 @@ export async function pinOwnRecentPost(
   let pinnedId: string | undefined;
   let result = page;
   if (opts.cursor === undefined) {
-    const own = await postsRepo(exec).findLatestByAuthorInFilter(viewerId, {
+    const own = await postsRepo(exec).findLatestOwnInFilter(viewerId, {
       statuses: ["published", "pending_review"],
       publishedSince: new Date(Date.now() - OWN_RECENT_WINDOW_MS),
       ...(opts.category ? { category: opts.category } : {}),

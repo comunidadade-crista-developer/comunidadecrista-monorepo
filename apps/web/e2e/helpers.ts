@@ -104,3 +104,10 @@ export async function resetBrowserState(page: import("@playwright/test").Page) {
     }
   });
 }
+
+/** Sufixo único sem dígitos: o filtro de conteúdo lê alguns UUID como telefone. */
+export function textToken(): string {
+  return crypto
+    .randomUUID()
+    .replace(/\d/g, (digit) => String.fromCharCode(103 + Number(digit)));
+}

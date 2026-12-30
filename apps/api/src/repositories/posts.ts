@@ -116,7 +116,7 @@ export function postsRepo(db: Executor) {
       return row!;
     },
 
-    async findLatestByAuthorInFilter(
+    async findLatestOwnInFilter(
       authorId: string,
       opts: {
         gospelCardId?: string;

@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { E2E_API_URL } from "./environment";
-import { createTestUser, type TestUser } from "./helpers";
+import { createTestUser, type TestUser, textToken } from "./helpers";
 import { signIn } from "./session-helpers";
 
 async function seed(
@@ -13,7 +13,7 @@ async function seed(
   user: TestUser,
   category: "entendimento" | "ensinamento",
 ) {
-  const title = `Filtro-${crypto.randomUUID()}`;
+  const title = `Filtro-${textToken()}`;
   const response = await request.post(`${E2E_API_URL}/posts`, {
     headers: {
       Authorization: `Bearer ${user.accessToken}`,
@@ -124,7 +124,7 @@ test.describe("Filtros da comunhão", () => {
     ).toBeVisible();
     await page.getByRole("tab", { name: "Mais recente" }).click();
     await expect(card(page, teaching.title)).toBeVisible();
-    const pendingTitle = `Pendente-${crypto.randomUUID()}`;
+    const pendingTitle = `Pendente-${textToken()}`;
     await page.getByRole("button", { name: /No que estás a pensar/ }).click();
     await page.getByLabel("Título").fill(pendingTitle);
     await page.getByLabel("Conteúdo").fill("Entendimento guardado offline.");

@@ -5,7 +5,7 @@ import {
   type Request,
   type Route,
 } from "@playwright/test";
-import { createTestUser } from "./helpers";
+import { createTestUser, textToken } from "./helpers";
 import { readE2ePosts } from "./postgres-e2e";
 import { openProfile, signIn } from "./session-helpers";
 
@@ -98,7 +98,7 @@ for (const accepted of [false, true]) {
     context,
   }) => {
     const user = await createTestUser();
-    const title = `Interrupted-${crypto.randomUUID()}`;
+    const title = `Interrupted-${textToken()}`;
     await signIn(page, user);
     await page.goto("/explore");
 
@@ -422,7 +422,7 @@ test("segunda aba espera pelo envio activo sem recuperar nem reenviar a operaÃ§Ã
   context,
 }) => {
   const user = await createTestUser();
-  const title = `Concurrent-${crypto.randomUUID()}`;
+  const title = `Concurrent-${textToken()}`;
   await signIn(page, user);
   await page.goto("/explore");
   let intercepted = false;

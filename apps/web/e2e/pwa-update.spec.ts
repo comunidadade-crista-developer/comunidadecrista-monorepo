@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./environment";
-import { createTestUser } from "./helpers";
+import { createTestUser, textToken } from "./helpers";
 import { readE2ePosts } from "./postgres-e2e";
 import {
   LOCK_PAGE,
@@ -64,7 +64,7 @@ test("Gate E11.E.3: actualização PWA conserva a mesma operação offline", asy
 }) => {
   deployment.reset();
   const user = await createTestUser();
-  const title = `PWA-update-${crypto.randomUUID()}`;
+  const title = `PWA-update-${textToken()}`;
   const content = "Partilha pendente durante a actualização da PWA.";
   const marker = page.locator("html");
   await signIn(page, user);

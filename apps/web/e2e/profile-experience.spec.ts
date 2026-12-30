@@ -66,9 +66,20 @@ test("E12.A.3a: perfil responsivo conserva a ordem e as acções da conta", asyn
   expect(Math.abs(right.y - left.y)).toBeLessThanOrEqual(2);
   for (const width of [1024, 768, 393, 320]) {
     await page.setViewportSize({ width, height: 878 });
-    const first = await box(identity);
-    const second = await box(management);
-    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    // Medir os dois no mesmo instante: o progresso carrega depois e muda alturas.
+    await expect
+      .poll(async () => {
+        const [first, second] = await page.evaluate(() =>
+          ["profile-identity", "profile-management"].map((id) => {
+            const rect = document
+              .querySelector(`[data-testid="${id}"]`)!
+              .getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+          }),
+        );
+        return second!.top - first!.bottom;
+      })
+      .toBeGreaterThanOrEqual(0);
     await noHorizontalOverflow(page);
   }
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);

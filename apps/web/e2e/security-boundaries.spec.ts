@@ -30,7 +30,7 @@ test("Gate E11.E: SW conserva recursos estáticos mas não serve respostas priva
     page.getByRole("heading", { name: "Política de Privacidade" }),
   ).toBeVisible();
   await expect(
-    page.getByText(/localStorage: preferências locais, tokens de sessão/),
+    page.getByText(/\(localStorage\): preferências, tokens de sessão/),
   ).toBeVisible();
   await expect(
     page.getByText(

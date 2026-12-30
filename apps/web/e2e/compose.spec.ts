@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createTestUser, flushRateLimits } from "./helpers";
+import { createTestUser, flushRateLimits, textToken } from "./helpers";
 
 test.beforeEach(async () => {
   await flushRateLimits();
@@ -163,7 +163,7 @@ test.describe("Composer", () => {
     const response = await request.post(`${apiUrl}/posts`, {
       headers: {
         Authorization: `Bearer ${user.accessToken}`,
-        "Idempotency-Key": `seed-${crypto.randomUUID()}`,
+        "Idempotency-Key": `seed-${textToken()}`,
       },
       data: {
         category: "entendimento",

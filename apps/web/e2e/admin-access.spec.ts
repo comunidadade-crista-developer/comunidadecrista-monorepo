@@ -6,7 +6,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { createTestUser, type TestUser } from "./helpers";
+import { createTestUser, type TestUser, textToken } from "./helpers";
 import { openProfile, signIn, signOut } from "./session-helpers";
 import { E2E_API_URL, E2E_REDIS_URL } from "./environment";
 import { ageE2eReporter } from "./postgres-e2e";
@@ -788,7 +788,7 @@ test("admin: denúncias agrupadas com totais reais, lista individual paginada e 
   const firstReporter = await createTestUser();
   const secondReporter = await createTestUser();
   changeRole("promote", moderator.username);
-  const title = `Reflexão para denúncias ${crypto.randomUUID().slice(0, 8)}`;
+  const title = `Reflexão para denúncias ${textToken().slice(0, 8)}`;
   const id = await createModerationPost(request, author, title, false);
   for (const reporter of [firstReporter, secondReporter]) {
     const result = await request.post(`${E2E_API_URL}/posts/${id}/report`, {
@@ -887,16 +887,16 @@ test("admin: auditoria real, filtros, paginação, offline e 403", async ({
   const approved = await createModerationPost(
     request,
     author,
-    `Auditoria ${crypto.randomUUID().slice(0, 8)}`,
+    `Auditoria ${textToken().slice(0, 8)}`,
   );
   const rejected = await createModerationPost(
     request,
     author,
-    `Auditoria ${crypto.randomUUID().slice(0, 8)}`,
+    `Auditoria ${textToken().slice(0, 8)}`,
   );
   await signIn(page, moderator);
   const headers = await adminHeaders(page);
-  const note = `Nota privada ${crypto.randomUUID()}`;
+  const note = `Nota privada ${textToken()}`;
   expect(
     (
       await request.post(`${E2E_API_URL}/admin/posts/${approved}/approve`, {
@@ -999,10 +999,10 @@ test("admin gate: resposta tardia após saída e isolamento da persistência", a
   const id = await createModerationPost(
     request,
     author,
-    `Revisão ${crypto.randomUUID()}`,
+    `Revisão ${textToken()}`,
   );
   await signIn(page, moderator);
-  const marker = `Motivo privado ${crypto.randomUUID()}`;
+  const marker = `Motivo privado ${textToken()}`;
   const decision = await request.post(
     `${E2E_API_URL}/admin/posts/${id}/reject`,
     {
@@ -1115,7 +1115,7 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
   const id = await createModerationPost(
     request,
     ordinary,
-    `Revisão ${crypto.randomUUID()}`,
+    `Revisão ${textToken()}`,
   );
   const nav = page.getByRole("navigation", {
     name: "Navegação administrativa",
@@ -1149,7 +1149,7 @@ test("admin gate: bundles reais e execução lazy apenas após autorização", a
   await page.coverage.startJSCoverage({ resetOnNavigation: false });
   await signOut(page);
   await signIn(page, moderator);
-  const marker = `Motivo privado do gate ${crypto.randomUUID()}`;
+  const marker = `Motivo privado do gate ${textToken()}`;
   const rejected = await request.post(
     `${E2E_API_URL}/admin/posts/${id}/reject`,
     {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createTestUser, type TestUser } from "./helpers";
+import { createTestUser, type TestUser, textToken } from "./helpers";
 import { signOut, signIn } from "./session-helpers";
 
 test.describe.configure({ timeout: 120_000 });
@@ -95,8 +95,8 @@ test.describe("Isolamento da outbox por conta", () => {
   }) => {
     const a = await createTestUser();
     const b = await createTestUser();
-    const titleA = `Owner-A-${crypto.randomUUID()}`;
-    const titleB = `Owner-B-${crypto.randomUUID()}`;
+    const titleA = `Owner-A-${textToken()}`;
+    const titleB = `Owner-B-${textToken()}`;
     await login(page, a);
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
@@ -187,8 +187,8 @@ test.describe("Isolamento da outbox por conta", () => {
     page,
   }) => {
     const user = await createTestUser();
-    const legacyTitle = `Legacy-${crypto.randomUUID()}`;
-    const newTitle = `Current-${crypto.randomUUID()}`;
+    const legacyTitle = `Legacy-${textToken()}`;
+    const newTitle = `Current-${textToken()}`;
     const legacyId = crypto.randomUUID();
 
     // Preparar a versão anterior numa página da mesma origem sem executar a app.
@@ -360,7 +360,7 @@ test.describe("Isolamento dos feeds por conta", () => {
     const a = await createTestUser();
     const b = await createTestUser();
     const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
-    const title = `Feed-owner-${crypto.randomUUID()}`;
+    const title = `Feed-owner-${textToken()}`;
 
     // Um único post público, criado e amado por A. B não lhe deu Amém.
     const created = await request.post(`${apiUrl}/posts`, {
@@ -490,7 +490,7 @@ test.describe("Isolamento dos feeds por conta", () => {
     page,
   }) => {
     const user = await createTestUser();
-    const title = `Filter-${crypto.randomUUID()}`;
+    const title = `Filter-${textToken()}`;
     await login(page, user);
     await page.getByRole("tab", { name: "Que eu amei" }).click();
     await expect(

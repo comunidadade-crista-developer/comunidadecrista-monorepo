@@ -1,10 +1,20 @@
 import { createServer, type Server } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, normalizePath } from "vite";
 import { E2E_API_URL } from "./environment";
+
+async function readRegularFile(path: string): Promise<Buffer | null> {
+  const handle = await open(path, "r").catch(() => null);
+  if (!handle) return null;
+  try {
+    return (await handle.stat()).isFile() ? await handle.readFile() : null;
+  } finally {
+    await handle.close();
+  }
+}
 
 export const UPDATE_ORIGIN = "http://127.0.0.1:4175";
 export const LOCK_PAGE = "/api/e11e-update-lock";
@@ -76,8 +86,9 @@ export async function startUpdateServer() {
           res.writeHead(404).end();
           return;
         }
-        const info = await stat(file).catch(() => null);
-        if (!info?.isFile()) {
+        // Verificar e ler pelo mesmo descritor, sem janela entre as duas operações.
+        let data = await readRegularFile(file);
+        if (!data) {
           if (
             pathname.startsWith("/api/") ||
             extname(pathname) ||
@@ -87,8 +98,8 @@ export async function startUpdateServer() {
             return;
           }
           file = join(dir, "index.html");
+          data = await readFile(file);
         }
-        const data = await readFile(file);
         res.writeHead(200, {
           "Content-Type": mime[extname(file)] ?? "application/octet-stream",
         });

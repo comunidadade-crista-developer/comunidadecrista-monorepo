@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./environment";
-import { createTestUser } from "./helpers";
+import { createTestUser, textToken } from "./helpers";
 import { openProfile, signIn, signOut } from "./session-helpers";
 
 const baseURL = "http://localhost:4173";
@@ -60,7 +60,7 @@ test("Gate E11.D: suporte e contribuição públicos não transportam dados priv
   expect(created.status()).toBe(201);
   const { post } = await created.json();
   expect(post.status).toBe("published");
-  const reason = `Motivo privado ${crypto.randomUUID()}`;
+  const reason = `Motivo privado ${textToken()}`;
   const report = await request.post(`${E2E_API_URL}/posts/${post.id}/report`, {
     headers: { Authorization: `Bearer ${reader.accessToken}` },
     data: { category: "other", reason },

@@ -4,7 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { createTestUser, type TestUser } from "./helpers";
+import { createTestUser, type TestUser, textToken } from "./helpers";
 import { signIn } from "./session-helpers";
 
 const apiUrl = process.env.VITE_API_URL ?? "http://localhost:3000";
@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 120_000 });
 test.use({ baseURL: "http://localhost:4173" });
 
 async function seed(request: APIRequestContext, user: TestUser) {
-  const title = `Reconcile-${crypto.randomUUID()}`;
+  const title = `Reconcile-${textToken()}`;
   const response = await request.post(`${apiUrl}/posts`, {
     headers: {
       Authorization: `Bearer ${user.accessToken}`,

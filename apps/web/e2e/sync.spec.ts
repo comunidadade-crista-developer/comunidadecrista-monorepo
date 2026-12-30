@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createTestUser } from "./helpers";
+import { createTestUser, textToken } from "./helpers";
 import { readE2ePosts } from "./postgres-e2e";
 
 test.describe.configure({ timeout: 90_000 });
@@ -13,7 +13,7 @@ test.describe("Sincronização offline-first", () => {
     context,
   }) => {
     const user = await createTestUser();
-    const title = `Sync-persistence-${crypto.randomUUID()}`;
+    const title = `Sync-persistence-${textToken()}`;
 
     await test.step("Autenticar utilizador", async () => {
       await page.goto("/login");
